@@ -3,12 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import YAML from 'yaml';
 import {syncTargetOptions} from '../scripts/commands/sync.mjs';
 import {normalizedSkill} from '../scripts/lib/workspace.mjs';
 import {createWorkspaceFixture} from './fixtures/workspace.mjs';
-import {installTargetInfo,ownTargetConfigDir,HARNESS_PATHS,harnessSyncZones,harnessAuditDirs,adoptionScanDirs} from '../scripts/lib/harness-paths.mjs';
+import {HARNESS_PATHS,harnessSyncZones,harnessAuditDirs,adoptionScanDirs} from '../scripts/lib/harness-paths.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 const ids=['codex','claude-code','opencode','pi','github-copilot','cursor'];
@@ -24,7 +24,8 @@ function fixture(){
     const file=path.join(dir,'skills','active','meta',name,'skill.yaml');
     fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]',`targets: [${ids.join(', ')}]`));
   }
-  for(const id of ['pi','opencode','cursor','github-copilot'])fs.mkdirSync(ownTargetConfigDir(id,dir),{recursive:true});
+  // Match the child env below, not the test runner's XDG_CONFIG_HOME.
+  for(const folder of ['.pi','.config/opencode','.cursor','.copilot'])fs.mkdirSync(path.join(dir,folder),{recursive:true});
   const bin=path.join(dir,'fake-bin');fs.mkdirSync(bin);
   const runner=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
   // A bounded fake installer verifies argv/env and models physical destinations independently of production code.
@@ -48,15 +49,39 @@ for(const target of targets)for(const name of names){
   if(process.platform!=='win32')fs.chmodSync(runner,0o755);
   fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.7.4"));\n');
   if(process.platform!=='win32')fs.chmodSync(path.join(bin,'npm'),0o755);
-  const env={...process.env,PITBOX_ROOT:dir,USERPROFILE:dir,HOME:dir,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',...(process.platform==='win32'?{PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+  const temp=path.join(dir,'tmp');fs.mkdirSync(temp);
+  const env={...process.env,PITBOX_ROOT:dir,USERPROFILE:dir,HOME:dir,TEMP:temp,TMP:temp,TMPDIR:temp,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',...(process.platform==='win32'?{PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
   const run=(args,extra={},json=true)=>{
+    const started=Date.now();
     const r=spawnSync(process.execPath,[cli,...args,...(json?['--json']:[])],{env:{...env,...extra},encoding:'utf8',timeout:20000});
-    return {...r,body:json?JSON.parse(r.stdout):null};
+    return {...r,elapsedMs:Date.now()-started,body:json?JSON.parse(r.stdout):null};
   };
   return {dir,run,env};
 }
 
+function assertAdoptionTextPreview(result){
+  const diagnostic='Adoption text preview '+JSON.stringify({
+    status:result.status,error:result.error?{code:result.error.code??null,message:result.error.message}:null,
+    signal:result.signal,stderr:result.stderr,stdout:result.stdout,elapsedMs:result.elapsedMs
+  });
+  expect(result.error,diagnostic).toBeUndefined();
+  expect(result.signal,diagnostic).toBeNull();
+  expect(result.status,diagnostic).toBe(0);
+  expect(result.stdout.trim(),diagnostic).toMatch(/Next: pitbox adopt --path .* --yes --expect [a-f0-9]{64}/);
+}
+
 describe('verified six-harness coverage',()=>{
+  it('prepares OpenCode in the child home without writing caller XDG configuration',()=>{
+    const caller=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-caller-config-'));workspaces.push(caller);
+    fs.writeFileSync(path.join(caller,'keep.txt'),'Caller configuration');
+    vi.stubEnv('XDG_CONFIG_HOME',path.join(caller,'xdg'));
+    const {run}=fixture();
+    const preview=run(['sync','sample-skill','--target','opencode']);
+    expect(preview.status,preview.stdout).toBe(0);
+    expect(preview.body.data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
+    expect(fs.readdirSync(caller)).toEqual(['keep.txt']);
+    expect(fs.readFileSync(path.join(caller,'keep.txt'),'utf8')).toBe('Caller configuration');
+  });
   it('offers storage groups with readable labels in the interactive picker',()=>{
     // A home without harness config folders offers only the two always-present targets.
     const home=fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()),'pitbox-picker-'));workspaces.push(home);
@@ -107,14 +132,19 @@ describe('verified six-harness coverage',()=>{
   });
 
   it.each(ids)('syncs, audits, detects drift, adopts and deactivates %s',id=>{
+    const caller=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-caller-config-'));workspaces.push(caller);
+    vi.stubEnv('XDG_CONFIG_HOME',path.join(caller,'xdg'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR',path.join(caller,'claude'));
     const {dir,run}=fixture();
     const preview=run(['sync','sample-skill','--target',id]);
+    expect(preview.status,preview.stdout).toBe(0);
     const applied=run(['sync','sample-skill','--target',id,'--yes','--expect',preview.body.data.plan_ref]);
     expect(applied.status,applied.stdout).toBe(0);
     const audit=run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-skill');
     expect(audit.targets[id==='codex'?'agents':id].kind).toBe('copy');
     if(id==='codex')expect(audit.present).toEqual(sharedIds);
-    const base=installTargetInfo(id==='codex'?'agents':id,dir).destination;
+    const folders={codex:'.agents/skills','claude-code':'.claude/skills',opencode:'.config/opencode/skills',pi:'.pi/agent/skills',cursor:'.cursor/skills','github-copilot':'.copilot/skills'};
+    const base=path.join(dir,folders[id]);
     fs.appendFileSync(path.join(base,'sample-skill','SKILL.md'),'\nChanged locally.\n');
     expect(run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-skill').targets[id==='codex'?'agents':id].drift.kind).toBe('content');
     fs.cpSync(path.join(dir,'skills','active','meta','sample-skill','SKILL.md'),path.join(base,'sample-skill','SKILL.md'));
@@ -142,6 +172,7 @@ describe('verified six-harness coverage',()=>{
     expect(removed.status,removed.stdout).toBe(0);
     expect(fs.existsSync(path.join(base,'sample-skill'))).toBe(false);
     expect(fs.existsSync(external)).toBe(true);
+    expect(fs.readdirSync(caller)).toEqual([]);
   });
 
   it('surfaces Pi own-folder state without legacy move hints',()=>{
@@ -391,6 +422,62 @@ describe('verified six-harness coverage',()=>{
     }
   });
 
+  it.each(['ENOSPC','EACCES'])('diagnoses adoption text preview preparation failure %s without changing source',code=>{
+    const {dir,run,env}=fixture();
+    const source=fs.mkdtempSync(path.join(path.dirname(dir),'pitbox-preview-fault-'));workspaces.push(source);
+    const md='---\nname: path-note\ndescription: Synthetic preview fault fixture.\n---\n';
+    fs.writeFileSync(path.join(source,'SKILL.md'),md);
+    const preload=path.join(dir,'preplan-fault.mjs');
+    fs.writeFileSync(preload,`import fs from 'node:fs';
+import path from 'node:path';
+const original=fs.mkdtempSync;
+fs.mkdtempSync=function(prefix,...args){
+  if(path.basename(String(prefix))==='pitbox-scan-candidate-'){
+    fs.writeFileSync(path.join(process.env.HOME,'fault-hit.json'),JSON.stringify({code:'${code}',prefix}));
+    throw Object.assign(new Error('${code}: injected candidate preparation failure'),{code:'${code}'});
+  }
+  return original.call(this,prefix,...args);
+};
+`);
+    const state=()=>['skills','registry'].flatMap(base=>[base,...fs.readdirSync(path.join(dir,base),{recursive:true}).sort().map(rel=>path.join(base,rel))])
+      .map(rel=>{const file=path.join(dir,rel);return [rel,fs.statSync(file).isFile()?fs.readFileSync(file).toString('hex'):null];});
+    const before=state();
+    const failed=run(['adopt','--path',source],{NODE_OPTIONS:`--import=${pathToFileURL(preload).href}`},false);
+    expect(failed.error).toBeUndefined();expect(failed.signal).toBeNull();expect(failed.status,failed.stderr).toBe(1);
+    expect(failed.stdout).toBe('');expect(failed.stderr).toBe(`${code}: injected candidate preparation failure\n`);
+    expect(JSON.parse(fs.readFileSync(path.join(dir,'fault-hit.json'),'utf8'))).toEqual({code,prefix:path.join(env.TEMP,'pitbox-scan-candidate-')});
+    expect(state()).toEqual(before);
+    expect(fs.readdirSync(source)).toEqual(['SKILL.md']);expect(fs.readFileSync(path.join(source,'SKILL.md'),'utf8')).toBe(md);
+    // Node may retain its compile cache; adoption must remove all preparation directories.
+    expect(fs.readdirSync(env.TEMP).filter(name=>name!=='node-compile-cache')).toEqual([]);
+    let failure;
+    try{assertAdoptionTextPreview(failed);}catch(error){failure=error;}
+    expect(failure).toBeInstanceOf(Error);
+    const details=['Adoption text preview','"status":1','"error":null','"signal":null','"stdout":""',
+      `"stderr":"${code}: injected candidate preparation failure\\n"`];
+    for(const detail of details)expect(failure.message).toContain(detail);
+    expect(failure.message).toMatch(/"elapsedMs":\d+/);
+    const healthy=run(['adopt','--path',source],{},false);
+    assertAdoptionTextPreview(healthy);
+    expect(healthy.error).toBeUndefined();expect(healthy.signal).toBeNull();expect(healthy.status,healthy.stderr).toBe(0);
+    expect(state()).toEqual(before);expect(fs.readdirSync(env.TEMP).filter(name=>name!=='node-compile-cache')).toEqual([]);
+    expect(fs.readFileSync(path.join(source,'SKILL.md'),'utf8')).toBe(md);
+  });
+
+  it.each([
+    {status:1},
+    {status:null},
+    {signal:'SIGTERM'},
+    {error:{code:'EACCES',message:'injected spawn refusal'}}
+  ])('rejects an unsuccessful adoption process even with a Next line: %j',failure=>{
+    const result={status:0,signal:null,stdout:`Next: pitbox adopt --path source --yes --expect ${'a'.repeat(64)}`,stderr:'',elapsedMs:7,...failure};
+    let thrown;
+    try{assertAdoptionTextPreview(result);}catch(error){thrown=error;}
+    expect(thrown).toBeInstanceOf(Error);
+    const error=result.error?{code:result.error.code,message:result.error.message}:null;
+    for(const [key,value] of Object.entries({...result,error}))expect(thrown.message).toContain(`"${key}":${JSON.stringify(value)}`);
+  });
+
   it('prints compact group counts and clear adoption and lifecycle plans',()=>{
     const {dir,run}=fixture();
     expect(run(['sync','sample-skill','--target','agents','--yes']).status).toBe(0);
@@ -410,7 +497,7 @@ describe('verified six-harness coverage',()=>{
     expect(preview).toContain('active -> in-progress');
     const source=fs.mkdtempSync(path.join(path.dirname(dir),'pitbox-path-adopt-'));workspaces.push(source);
     fs.writeFileSync(path.join(source,'SKILL.md'),'---\nname: path-note\ndescription: Path fixture.\n---\n');
-    expect(run(['adopt','--path',source],{},false).stdout.trim()).toMatch(/Next: pitbox adopt --path .* --yes --expect [a-f0-9]{64}/);
+    assertAdoptionTextPreview(run(['adopt','--path',source],{},false));
     const adoption=run(['adopt','--path',source]);expect(adoption.body.data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
     fs.appendFileSync(path.join(source,'SKILL.md'),'Changed after preview.');
     expect(run(['adopt','--path',source,'--yes','--expect',adoption.body.data.plan_ref]).status).not.toBe(0);

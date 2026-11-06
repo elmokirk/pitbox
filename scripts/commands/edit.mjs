@@ -86,7 +86,9 @@ async function editLocked(name,opts){
   if(manifestDoc.errors.length||!YAML.isMap(manifestDoc.contents)||manifestDoc.get('name')!==name||manifestDoc.get('lifecycle')!==rec.manifest.lifecycle)fail('Manifest name and lifecycle must remain unchanged');
   manifestDoc.set('version',newVersion);
   editText(Buffer.from(skillMd));editText(Buffer.from(manifestDoc.toString()));
-  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-')),candidate=path.join(temp,'candidate');
+  // Resolve only our newly created scratch directory: macOS's OS temp path
+  // can contain /var -> /private/var. User-supplied paths still reject links.
+  const temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-'))),candidate=path.join(temp,'candidate');
   try{
     copyBundle(rec.dir,candidate);
     fs.writeFileSync(path.join(candidate,...relative.split('/')),proposal);

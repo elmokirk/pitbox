@@ -4,7 +4,9 @@ import path from 'node:path';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {createRequire} from 'node:module';
+import {promisify} from 'node:util';
 
+const readFile=promisify(fs.readFile);
 const root=fileURLToPath(new URL('..',import.meta.url));
 const ui=path.join(root,'ui');
 const output=path.join(ui,'.output');
@@ -49,15 +51,14 @@ export async function buildNotices(){
   const bundle=new Set(bundleFiles.flatMap(file=>literals(fs.readFileSync(file,'utf8'),true)));
   const lock=JSON.parse(fs.readFileSync(path.join(ui,'package-lock.json'),'utf8'));
   const direct=JSON.parse(fs.readFileSync(path.join(ui,'package.json'),'utf8')).dependencies;
-  const candidates=[];
   async function scanPackage([relative,locked]){
     const dir=path.join(ui,relative),manifest=path.join(dir,'package.json');
     if(!relative||locked.dev||!fs.existsSync(manifest)||relative.includes('@fontsource'))return null;
-    const pkg=JSON.parse(await fs.promises.readFile(manifest,'utf8'));
+    const pkg=JSON.parse(await readFile(manifest,'utf8'));
     if(pkg.version!==locked.version)throw new Error(`Installed version differs from UI lock: ${pkg.name}`);
     const hits=new Set();
     for(const file of files(dir).filter(file=>/\.(?:[cm]?js|ts|vue|json)$/.test(file)&&!file.endsWith('.d.ts')&&!/(?:package|tsconfig[^/]*)\.json$/.test(file))){
-      const source=await fs.promises.readFile(file,'utf8');
+      const source=await readFile(file,'utf8');
       const code=file.endsWith('.vue')?[...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match=>match[1]).join('\n'):source;
       // Small Vue adapters can contain only property names, without long strings.
       const adapter=/^(?:@floating-ui\/vue|@tanstack\/vue-(?:table|virtual)|vue-demi|tslib)$/.test(pkg.name);
@@ -65,14 +66,20 @@ export async function buildNotices(){
     }
     return {dir,pkg,hits};
   }
-  // Overlap disk reads for at most eight packages; retain lock order and every
-  // candidate's ownership evidence, including build tools. No cross-run cache.
+  // Keep at most eight packages reading, replenishing each slot independently.
+  // Retain lock order and every candidate's ownership evidence, including build
+  // tools. No cross-run cache.
   // The lock's production flag is a cross-check, never an inclusion signal.
   const entries=Object.entries(lock.packages);
-  for(let offset=0;offset<entries.length;offset+=8){
-    const batch=await Promise.all(entries.slice(offset,offset+8).map(scanPackage));
-    candidates.push(...batch.filter(Boolean));
-  }
+  const scanned=new Array(entries.length);
+  let next=0;
+  await Promise.all(Array.from({length:8},async()=>{
+    while(next<entries.length){
+      const index=next++;
+      scanned[index]=await scanPackage(entries[index]);
+    }
+  }));
+  const candidates=scanned.filter(Boolean);
   const owners=new Map();
   for(const {pkg,hits} of candidates)for(const hit of hits){
     if(!owners.has(hit))owners.set(hit,new Set());

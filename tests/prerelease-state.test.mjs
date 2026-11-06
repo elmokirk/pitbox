@@ -12,7 +12,7 @@ const roots=[];
 afterEach(()=>{for(const root of roots.splice(0))fs.rmSync(root,{recursive:true,force:true});});
 function fixture(){
   const root=createWorkspaceFixture();roots.push(root);
-  const home=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-guidance-'));roots.push(home);
+  const home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-guidance-')));roots.push(home);
   const env={...process.env,PITBOX_ROOT:root,HOME:home,USERPROFILE:home,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',GIT_CONFIG_GLOBAL:path.join(home,'gitconfig')};
   const run=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,env,encoding:'utf8',timeout:20000});
   const skill=path.join(root,'skills/active/meta/sample-skill');

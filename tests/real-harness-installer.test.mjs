@@ -28,7 +28,7 @@ describe('real pinned installer copy destinations',()=>{
 
 describe('relative config paths through the Pitbox CLI',()=>{
   it('previews, installs and audits the same absolute Claude destination',()=>{
-    const workspace=createWorkspaceFixture(),dir=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-relative-config-'));
+    const workspace=createWorkspaceFixture(),dir=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-relative-config-')));
     try{
       const home=path.join(dir,'home'),bin=path.join(dir,'runner');fs.mkdirSync(home);fs.mkdirSync(bin);
       const manifest=path.join(workspace,'skills','active','meta','sample-skill','skill.yaml');

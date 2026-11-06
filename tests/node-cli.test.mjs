@@ -27,7 +27,7 @@ describe('Node CLI invocation',()=>{
       const result=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:30000,env:{...process.env,TEMP:dir,TMP:dir,TMPDIR:dir,PITBOX_DEBUG:'0',npm_config_cache:path.join(dir,'empty-cache')}});
       expect(result.status,result.stderr).toBe(0);
       const data=JSON.parse(result.stdout);
-      expect(data.pkg).toEqual({private:true});expect(path.dirname(data.cwd)).toBe(dir);
+      expect(data.pkg).toEqual({private:true});expect(path.dirname(data.cwd)).toBe(fs.realpathSync(dir));
       expect(data.config).not.toContain('parent-only');expect(fs.existsSync(marker)).toBe(false);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
   });

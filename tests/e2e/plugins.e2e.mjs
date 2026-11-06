@@ -6,6 +6,7 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isolatedCli} from '../fixtures/isolated-cli.mjs';
 import {createWorkspaceFixture} from '../fixtures/workspace.mjs';
 import {buildConnectPlan,applyConnect} from '../../scripts/lib/connect.mjs';
+import {parsePackManifest} from '../../scripts/lib/pack-ui-checks.mjs';
 
 const repo=fileURLToPath(new URL('../..',import.meta.url));
 it('Pi and OpenCode hooks and tools use the real local workspace without installing Skills',async()=>{
@@ -96,7 +97,7 @@ it('npm pack includes native plugin runtime files without running packaging scri
   try{
     const result=spawnSync(process.execPath,[process.env.npm_execpath,'pack','--dry-run','--ignore-scripts','--json'],{cwd:repo,env:f.env,encoding:'utf8',timeout:60000});
     expect(result.status,result.stderr).toBe(0);
-    const files=JSON.parse(result.stdout)[0].files.map(f=>f.path);
+    const files=parsePackManifest(result.stdout).files.map(f=>f.path);
     for(const file of ['plugins/pi/extensions/pitbox.js','plugins/opencode/pitbox.js','plugins/hermes/plugin.json','plugins/hermes/mcp.json','plugins/hermes/skills/pitbox-registry/SKILL.md','scripts/lib/plugin-tools.mjs'])expect(files).toContain(file);
   }finally{f.cleanup();}
 });

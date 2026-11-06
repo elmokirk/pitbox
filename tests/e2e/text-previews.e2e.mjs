@@ -11,6 +11,23 @@ const windowsShells=[
   ['Git Bash',path.join(process.env.ProgramFiles||'C:/Program Files','Git/bin/bash.exe'),['--noprofile','--norc','-c']]
 ];
 
+function assertShellExit(result,expectedStatus,context){
+  const diagnostic=`${context}: status=${result.status}, signal=${result.signal}, error=${result.error?.code||'none'} ${result.error?.message||''}, elapsed_ms=${result.elapsedMs??'unknown'}, argv_recorded=${result.argvRecorded??'unknown'}\n${result.stdout||''}${result.stderr||''}`;
+  expect(result.error,diagnostic).toBeUndefined();
+  expect(result.signal,diagnostic).toBeNull();
+  expect(result.status,diagnostic).toBe(expectedStatus);
+}
+
+it('does not mistake a timed-out shell process for a completed stale-plan refusal',()=>{
+  const f=isolatedCli();
+  try{
+    const result=spawnSync(process.execPath,['-e','setInterval(()=>{},1000)'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:100});
+    expect(result.error?.code).toBe('ETIMEDOUT');
+    expect(result.status).toBeNull();
+    expect(()=>assertShellExit(result,1,'synthetic shell timeout')).toThrow(/ETIMEDOUT/);
+  }finally{f.cleanup();}
+});
+
 it.skipIf(process.platform!=='win32').each(windowsShells)('generated Next commands execute in %s',(_name,shell,flags)=>{
   const f=isolatedCli();
   try{
@@ -39,16 +56,21 @@ it.skipIf(process.platform!=='win32').each(windowsShells)('generated Next comman
       // Replace only executable resolution; every generated argument is passed unchanged.
       const launch=_name==='PowerShell'?`& '${process.execPath}' '${shim}'`:`"${process.execPath.replaceAll('\\','/')}" "${shim.replaceAll('\\','/')}"`;
       const command=next.replace(/^pitbox/,launch);
-      const execute=()=>spawnSync(shell,[...flags,_name==='cmd.exe'?`"${command}"`:command],{cwd:f.base,env,encoding:'utf8',timeout:30000,windowsVerbatimArguments:_name==='cmd.exe'});
+      const execute=()=>{
+        fs.writeFileSync(record,'[]');
+        const started=Date.now();
+        const result=spawnSync(shell,[...flags,_name==='cmd.exe'?`"${command}"`:command],{cwd:f.base,env,encoding:'utf8',timeout:30000,windowsVerbatimArguments:_name==='cmd.exe'});
+        return {...result,elapsedMs:Date.now()-started,argvRecorded:fs.readFileSync(record,'utf8')!=='[]'};
+      };
       // A changed bundle must still refuse the exact generated command before writes.
       const extra=path.join(source,'changed.txt');fs.writeFileSync(extra,'Changed after review.');
       const refused=execute();
-      expect(refused.status,refused.stdout+refused.stderr).not.toBe(0);
+      assertShellExit(refused,1,`${_name} stale review, folder ${index}`);
       expect(refused.stdout+refused.stderr).toContain('Plan changed');
       expect(snapshot(f.root)).toEqual(before);
       fs.unlinkSync(extra);
       const applied=execute();
-      expect(applied.status,applied.error?.message||applied.stdout+applied.stderr).toBe(0);
+      assertShellExit(applied,0,`${_name} apply, folder ${index}`);
       expect(JSON.parse(fs.readFileSync(record,'utf8'))).toEqual([...args,'--yes','--expect',ref]);
       expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge',name,'SKILL.md'),'utf8')).toContain('name: '+name);
       expect(fs.readFileSync(adjacent,'utf8')).toBe('unchanged');

@@ -76,6 +76,30 @@ describe('npm release configuration',()=>{
     expect(read('tests/publish-gate.gate.mjs')).toContain('process.env.PITBOX_RELEASE_TARBALL');
   });
 
+  it.each(['array','name-keyed map','empty','foreign','multiple','unsafe filename'])('checks npm pack release output: %s',format=>{
+    const steps=YAML.parse(read('.github/workflows/release.yml')).jobs.release.steps;
+    const step=steps.find(step=>step.name==='Pack release artifact');
+    const script=step.run.match(/node(?: --input-type=module)? <<'NODE'\n([\s\S]*?)\nNODE/)[1];
+    const packed={name:'pitbox',filename:'pitbox-0.1.0.tgz',size:100,unpackedSize:200,files:[{path:'package.json',size:50}]};
+    const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-release-manifest-'));
+    try{
+      const dir=path.join(temp,'pitbox-release'),envFile=path.join(temp,'github-env');
+      fs.mkdirSync(dir);
+      const outputs={array:[packed],'name-keyed map':{pitbox:packed},empty:[],foreign:{other:packed},multiple:{pitbox:packed,other:packed},'unsafe filename':{pitbox:{...packed,filename:'../outside.tgz'}}};
+      fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify(outputs[format]));
+      const inputType=step.run.includes('node --input-type=module')?'module':'commonjs';
+      const result=spawnSync(process.execPath,[`--input-type=${inputType}`,'-e',script],{cwd:repo,env:{...process.env,RUNNER_TEMP:temp,GITHUB_ENV:envFile},encoding:'utf8'});
+      if(!['array','name-keyed map'].includes(format)){
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('Invalid npm pack manifest');
+        expect(fs.existsSync(envFile)).toBe(false);
+        return;
+      }
+      expect(result.status,result.stderr).toBe(0);
+      expect(fs.readFileSync(envFile,'utf8')).toBe(`PITBOX_RELEASE_TARBALL=${path.join(dir,packed.filename)}\nPITBOX_RELEASE_MANIFEST=${path.join(dir,'manifest.json')}\n`);
+    }finally{fs.rmSync(temp,{recursive:true,force:true});}
+  });
+
   it('takes private deny terms only from a masked secret',()=>{
     const release=YAML.parse(read('.github/workflows/release.yml')).jobs.release;
     const terms=release.steps.find(step=>step.name==='Provide owner deny terms');

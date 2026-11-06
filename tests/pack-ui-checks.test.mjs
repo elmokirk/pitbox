@@ -1,8 +1,36 @@
 import { describe, expect, it } from 'vitest';
-import {requireOwnerTerms,assertUiEntry,reportLeakFindings} from '../scripts/lib/pack-ui-checks.mjs';
+import {requireOwnerTerms,assertUiEntry,reportLeakFindings,parsePackManifest} from '../scripts/lib/pack-ui-checks.mjs';
 import {leakScan} from '../scripts/commands/export.mjs';
 import fs from 'node:fs';
 import {runtimeDependencyGuard} from '../ui/scripts/runtime-dependency-guard.mjs';
+
+describe('npm pack manifest',()=>{
+  const packed={name:'pitbox',filename:'pitbox-0.1.0.tgz',size:100,unpackedSize:200,files:[{path:'package.json',size:50}]};
+  for(const format of ['array','map']){
+    const wrap=manifest=>JSON.stringify(format==='array'?[manifest]:{pitbox:manifest});
+    it(`accepts exactly one Pitbox manifest in the npm ${format}`,()=>{
+      expect(parsePackManifest(wrap(packed))).toEqual(packed);
+      // The caller still receives sizes and every path for budget/content/leak checks.
+      const large={...packed,size:6000000,files:[...packed.files,{path:'private/fixture.txt',size:1}]};
+      expect(parsePackManifest(wrap(large))).toEqual(large);
+    });
+    it.each([
+      {name:'another-package'}, {filename:'../pitbox.tgz'}, {filename:'bad\nname.tgz'},
+      {size:undefined}, {size:-1}, {unpackedSize:'200'}, {unpackedSize:null},
+      {files:undefined}, {files:{}}, {files:[]}, {files:[null]}, {files:[{}]},
+      {files:[{path:'package.json',size:-1}]}, {files:[{path:'package.json',size:'50'}]},
+      ...['','/absolute','../outside','a/../outside','a\\outside','a//b','a/./b','C:outside','bad\npath'].map(file=>({files:[{path:file,size:1}]})),
+      {files:[...packed.files,...packed.files]}
+    ])(`rejects malformed fields in the npm ${format}: %j`,change=>{
+      expect(()=>parsePackManifest(wrap({...packed,...change}))).toThrow(/npm pack manifest/);
+    });
+  }
+  it.each(['not json','null','"pitbox"','[]','{}',JSON.stringify([packed,packed]),
+    JSON.stringify({other:packed}),JSON.stringify({pitbox:packed,other:packed}),JSON.stringify(packed)
+  ])('rejects invalid, empty, foreign or ambiguous output: %s',json=>{
+    expect(()=>parsePackManifest(json)).toThrow();
+  });
+});
 
 describe('UI release checks',()=>{
   it('uses exact product attribution policy instead of a whole-license exception',()=>{

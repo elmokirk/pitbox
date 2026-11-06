@@ -9,6 +9,7 @@ import {createHash} from 'node:crypto';
 import {get as httpGet} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {tempDir,removeTemps,runCli,npm} from './fixtures/stranger.mjs';
+import {parsePackManifest} from '../scripts/lib/pack-ui-checks.mjs';
 
 const repo=fileURLToPath(new URL('..',import.meta.url));
 afterAll(removeTemps);
@@ -37,13 +38,13 @@ describe('publish gate',()=>{
     const base=tempDir('pitbox-gate-'),home=tempDir('pitbox-gate-home-');
     let tarball,tarballPath;
     if(process.env.PITBOX_RELEASE_TARBALL){
-      [tarball]=JSON.parse(fs.readFileSync(process.env.PITBOX_RELEASE_MANIFEST,'utf8'));
+      tarball=parsePackManifest(fs.readFileSync(process.env.PITBOX_RELEASE_MANIFEST,'utf8'));
       tarballPath=path.resolve(process.env.PITBOX_RELEASE_TARBALL);
       expect(path.basename(tarballPath)).toBe(tarball.filename);
     }else{
       const packed=npm(['pack','--pack-destination',base,'--json'],{cwd:repo,timeout:300000});
       expect(packed.status,packed.stderr).toBe(0);
-      [tarball]=JSON.parse(packed.stdout);
+      tarball=parsePackManifest(packed.stdout);
       tarballPath=path.join(base,tarball.filename);
     }
     const integrity=()=>`sha512-${createHash('sha512').update(fs.readFileSync(tarballPath)).digest('base64')}`;

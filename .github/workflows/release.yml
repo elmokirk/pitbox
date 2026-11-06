@@ -104,10 +104,12 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/pitbox-release"
           npm pack --json --pack-destination "$RUNNER_TEMP/pitbox-release" > "$RUNNER_TEMP/pitbox-release/manifest.json"
-          node <<'NODE'
-          const fs=require('node:fs'),path=require('node:path');
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {parsePackManifest} from './scripts/lib/pack-ui-checks.mjs';
           const manifest=path.join(process.env.RUNNER_TEMP,'pitbox-release','manifest.json');
-          const [packed]=JSON.parse(fs.readFileSync(manifest,'utf8'));
+          const packed=parsePackManifest(fs.readFileSync(manifest,'utf8'));
           fs.appendFileSync(process.env.GITHUB_ENV,`PITBOX_RELEASE_TARBALL=${path.join(path.dirname(manifest),packed.filename)}\nPITBOX_RELEASE_MANIFEST=${manifest}\n`);
           NODE
           (cd "$RUNNER_TEMP/pitbox-release" && sha256sum *.tgz > SHA256SUMS)

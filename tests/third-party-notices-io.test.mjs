@@ -7,7 +7,9 @@ import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
-const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-notices-io-'));
+// Node resolves the entry module's URL through aliases such as macOS /var.
+// Give the copied CLI the same native identity so its build actually executes.
+const temp=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-notices-io-')));
 afterAll(()=>fs.rmSync(temp,{recursive:true,force:true}));
 
 function fixture(name){
@@ -46,14 +48,14 @@ it('overlaps bounded source reads while preserving build-tool ownership, travers
   const {dir,write}=fixture('parallel');
   write('run.mjs',`
     import fs from 'node:fs';
-    import {setTimeout} from 'node:timers/promises';
-    const read=fs.promises.readFile;
+    import {setTimeout} from 'node:timers';
+    const read=fs.readFile;
     let active=0,peak=0,reads=0;
-    fs.promises.readFile=async function(file,...args){
-      if(!String(file).endsWith('source.mjs'))return read.call(this,file,...args);
+    fs.readFile=function(file,...args){
+      const callback=args.pop();
+      if(!String(file).endsWith('source.mjs'))return read.call(this,file,...args,callback);
       reads++;peak=Math.max(peak,++active);
-      try{await setTimeout(5);return await read.call(this,file,...args);}
-      finally{active--;}
+      setTimeout(()=>read.call(this,file,...args,(error,source)=>{active--;callback(error,source);}),5);
     };
     const {buildNotices}=await import('./generator.mjs');
     fs.writeFileSync(new URL('./notices.md',import.meta.url),await buildNotices());
@@ -84,14 +86,55 @@ it('refuses installed version drift without writing notices',()=>{
   expect(fs.existsSync(target)).toBe(false);
 });
 
+it('keeps free read slots working past a blocked package without skipping or retokenizing sources',()=>{
+  const {dir,write}=fixture('read-slots');
+  write('run.mjs',`
+    import fs from 'node:fs';
+    import {createRequire} from 'node:module';
+    import {setImmediate} from 'node:timers';
+    const acorn=createRequire(${JSON.stringify(path.join(root,'ui/package.json'))})('acorn');
+    const tokenize=acorn.tokenizer,read=fs.readFile;
+    const sources=[],analyses=[];
+    let blocked=false,laterBeforeRelease=false;
+    acorn.tokenizer=function(text,...args){analyses.push(text);return tokenize(text,...args);};
+    fs.readFile=function(file,...args){
+      const callback=args.pop();
+      const name=String(file).replaceAll('\\\\','/');
+      if(!name.includes('/ui/node_modules/'))return read.call(this,file,...args,callback);
+      const source=fs.readFileSync(file,...args);
+      if(name.endsWith('/source.mjs'))sources.push(name.split('/node_modules/')[1]);
+      if(name.endsWith('/eslint/source.mjs')){
+        blocked=true;
+        // Real I/O is replaced by completed reads. All runnable promise work
+        // can drain before this explicit barrier releases the slow package.
+        return setImmediate(()=>{blocked=false;callback(null,source);});
+      }
+      if(name.endsWith('/vite/source.mjs'))laterBeforeRelease=blocked;
+      callback(null,source);
+    };
+    const {buildNotices}=await import('./generator.mjs');
+    const notices=await buildNotices();
+    console.log(JSON.stringify({laterBeforeRelease,sources,analyses:analyses.length,notices}));
+  `);
+  const result=spawnSync(process.execPath,[path.join(dir,'run.mjs')],{encoding:'utf8',timeout:10000});
+  expect(result.status,result.stderr).toBe(0);
+  const metrics=JSON.parse(result.stdout);
+  expect(metrics.sources.sort()).toEqual(['eslint','ambiguous','distinct','child','vue-router','markdown-it','vue','rollup','vite','esbuild','lightningcss','node-forge','jiti','@nuxt/kit'].map(name=>`${name}/source.mjs`).sort());
+  expect(metrics.analyses).toBe(15); // One bundle and every eligible source exactly once.
+  expect(createHash('sha256').update(metrics.notices).digest('hex')).toBe('6df2e142e150d0af7a6dc832b1f96890eccfd4944c201463bb7998b999518748');
+  expect(metrics.laterBeforeRelease).toBe(true);
+});
+
 it('propagates a source read failure without writing incomplete notices',()=>{
   const {dir,write}=fixture('read-error');
   write('reject-read.mjs',`
     import fs from 'node:fs';
-    const read=fs.promises.readFile;
-    fs.promises.readFile=async function(file,...args){
-      if(String(file).endsWith('source.mjs'))throw new Error('Fixture source read failed');
-      return read.call(this,file,...args);
+    import {setImmediate} from 'node:timers';
+    const read=fs.readFile;
+    fs.readFile=function(file,...args){
+      const callback=args.pop();
+      if(String(file).endsWith('source.mjs'))return setImmediate(()=>callback(new Error('Fixture source read failed')));
+      return read.call(this,file,...args,callback);
     };
   `);
   const target=path.join(dir,'notices.md');

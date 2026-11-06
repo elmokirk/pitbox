@@ -11,7 +11,7 @@ const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 let temp,root,bundle,content;
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
 beforeEach(()=>{
-  temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-'));root=path.join(temp,'workspace');
+  temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-')));root=path.join(temp,'workspace');
   bundle=path.join(root,'skills','in-progress','engineering','your-skill');content=path.join(temp,'content.txt');
   put(path.join(root,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
   put(path.join(root,'registry','harnesses.yaml'),'harnesses: {}\n');
@@ -29,6 +29,37 @@ function run(...args){
   return {status:result.status,...JSON.parse(result.stdout)};
 }
 const fileArgs=()=>['--file','references/guide.md','--content-file',content];
+it('edits through an OS temporary-directory alias without permitting linked proposals or bundle entries',()=>{
+  const scratch=path.join(temp,'scratch'),alias=path.join(temp,'temp-alias');
+  fs.mkdirSync(scratch);fs.symlinkSync(scratch,alias,process.platform==='win32'?'junction':'dir');
+  const neighbor=path.join(root,'neighbor.txt');put(neighbor,'Neighbor stays unchanged\n');
+  const before=hashTree(bundle),neighborBefore=fs.readFileSync(neighbor);
+  const invoke=(...args)=>{
+    const result=spawnSync(process.execPath,[cli,'edit','your-skill',...args,'--json'],{
+      cwd:root,encoding:'utf8',timeout:15000,
+      env:{...process.env,PITBOX_ROOT:root,HOME:temp,USERPROFILE:temp,TEMP:alias,TMP:alias,TMPDIR:alias}
+    });
+    expect(result.error).toBeUndefined();expect(result.status,result.stdout+result.stderr).toBe(0);
+    return JSON.parse(result.stdout);
+  };
+  const preview=invoke(...fileArgs());expect(preview.ok).toBe(true);
+  expect(hashTree(bundle)).toBe(before);expect(fs.readdirSync(scratch).filter(name=>name.startsWith('pitbox-edit-'))).toEqual([]);
+  expect(invoke(...fileArgs(),'--yes','--expect',preview.data.plan_ref).ok).toBe(true);
+  expect(fs.readFileSync(path.join(bundle,'references/guide.md'),'utf8')).toBe('Updated guide\n');
+  expect(fs.readFileSync(neighbor)).toEqual(neighborBefore);expect(fs.readdirSync(scratch).filter(name=>name.startsWith('pitbox-edit-'))).toEqual([]);
+  const saved=hashTree(bundle),linkedProposal=path.join(temp,'linked-proposal.txt');
+  fs.linkSync(content,linkedProposal);
+  expect(run('--file','references/guide.md','--content-file',linkedProposal).ok).toBe(false);
+  fs.unlinkSync(linkedProposal);
+  const linkedDirectory=path.join(temp,'linked-proposals');
+  fs.symlinkSync(scratch,linkedDirectory,process.platform==='win32'?'junction':'dir');
+  put(path.join(scratch,'proposal.txt'),'Untrusted linked proposal\n');
+  expect(run('--file','references/guide.md','--content-file',path.join(linkedDirectory,'proposal.txt')).ok).toBe(false);
+  fs.symlinkSync(scratch,path.join(bundle,'linked'),process.platform==='win32'?'junction':'dir');
+  expect(run(...fileArgs()).ok).toBe(false);fs.unlinkSync(path.join(bundle,'linked'));
+  expect(hashTree(bundle)).toBe(saved);expect(fs.readFileSync(neighbor)).toEqual(neighborBefore);
+  expect(fs.readFileSync(path.join(scratch,'proposal.txt'),'utf8')).toBe('Untrusted linked proposal\n');
+});
 it('shares the preparation inventory under the lock but reloads identity before saving',async()=>{
   const preview=run(...fileArgs());
   vi.stubEnv('PITBOX_ROOT',root);vi.stubEnv('HOME',temp);vi.stubEnv('USERPROFILE',temp);vi.stubEnv('PITBOX_ACTOR','edit-test');vi.resetModules();

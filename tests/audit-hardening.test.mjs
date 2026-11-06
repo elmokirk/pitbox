@@ -1,10 +1,30 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import {stressFixture} from './stress/fixture.mjs';
 import {cli,writeSkill} from './fixtures/isolated-cli.mjs';
 import {INSTALLATION_STATES} from '../ui/app/utils/installationHealth.ts';
+
+it('prepares every stress target inside its child home despite caller config overrides',()=>{
+  const caller=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-caller-config-'));
+  let f;
+  try{
+    fs.writeFileSync(path.join(caller,'keep.txt'),'Caller configuration');
+    vi.stubEnv('XDG_CONFIG_HOME',path.join(caller,'xdg'));
+    vi.stubEnv('CLAUDE_CONFIG_DIR',path.join(caller,'claude'));
+    f=stressFixture({count:1,installed:true});
+    for(const target of f.targets){
+      expect(path.relative(f.home,target.destination)).not.toMatch(/^\.\./);
+      expect(fs.existsSync(path.join(target.destination,'generated-0000','SKILL.md'))).toBe(true);
+    }
+    const audit=f.run(['harness','audit']).data;
+    expect(audit.skills.find(row=>row.name==='generated-0000').targets.opencode.kind).toBe('copy');
+    expect(fs.readdirSync(caller)).toEqual(['keep.txt']);
+    expect(fs.readFileSync(path.join(caller,'keep.txt'),'utf8')).toBe('Caller configuration');
+  }finally{f?.cleanup();vi.unstubAllEnvs();fs.rmSync(caller,{recursive:true,force:true});}
+});
 
 it.each(['missing','dangling'])('keeps a governed folder with %s SKILL.md invalid and refuses unreviewed sync',kind=>{
   const f=stressFixture({count:1}),name='generated-0000';

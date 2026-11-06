@@ -7,7 +7,7 @@ import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 let temp,root;
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
 beforeEach(()=>{
-  temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-api-'));root=path.join(temp,'workspace');
+  temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-api-')));root=path.join(temp,'workspace');
   put(path.join(root,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
   put(path.join(root,'registry','harnesses.yaml'),'harnesses: {}\n');
   const seed=createWorkspaceFixture();

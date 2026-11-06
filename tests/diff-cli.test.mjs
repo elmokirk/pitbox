@@ -10,7 +10,7 @@ import {hashTree} from '../scripts/lib/hashing.mjs';
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 describe('pitbox diff CLI',()=>{
   it('compares each explicit install target independently and keeps codex on shared agents',()=>{
-    const root=createWorkspaceFixture(),home=fs.mkdtempSync(path.join(os.tmpdir(),'diff-targets-'));
+    const root=createWorkspaceFixture(),home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'diff-targets-')));
     try{
       const workspace=path.join(root,'skills/active/meta/sample-skill');
       const locations={agents:'.agents/skills','claude-code':'.claude/skills',pi:'.pi/agent/skills',opencode:'.config/opencode/skills',cursor:'.cursor/skills','github-copilot':'.copilot/skills'};
@@ -45,7 +45,7 @@ describe('pitbox diff CLI',()=>{
     }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   });
   it('resolves targets from harness paths, shows both locations and mtimes, and never writes',()=>{
-    const root=createWorkspaceFixture(),home=fs.mkdtempSync(path.join(os.tmpdir(),'diff-home-'));
+    const root=createWorkspaceFixture(),home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'diff-home-')));
     try{
       const workspace=path.join(root,'skills/active/meta/sample-skill'),installed=path.join(home,'.agents/skills/sample-skill');
       fs.mkdirSync(installed,{recursive:true});fs.cpSync(workspace,installed,{recursive:true});

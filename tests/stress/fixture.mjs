@@ -2,7 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {isolatedCli,writeSkill} from '../fixtures/isolated-cli.mjs';
 import {createWorkspaceFixture} from '../fixtures/workspace.mjs';
-import {installTargets} from '../../scripts/lib/harness-paths.mjs';
 
 export function stressFixture({count=0,installed=false,foreign=0,workspaceParent}={}){
   const f=isolatedCli({workspaceParent});
@@ -13,7 +12,15 @@ export function stressFixture({count=0,installed=false,foreign=0,workspaceParent
     const template=fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/skill.yaml'),'utf8');
     const skillText=fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/SKILL.md'),'utf8');
     fs.writeFileSync(path.join(f.root,'registry','harnesses.yaml'),'harnesses:\n'+['claude-code','codex','opencode','cursor','github-copilot','pi'].map(id=>`  ${id}: {enabled: true}\n`).join(''));
-    const targets=installTargets(f.home);
+    // Model the child's isolated folders independently of ambient caller overrides.
+    const targets=[
+      ['claude-code',path.join(f.env.CLAUDE_CONFIG_DIR,'skills')],
+      ['agents',path.join(f.home,'.agents','skills')],
+      ['pi',path.join(f.home,'.pi','agent','skills')],
+      ['opencode',path.join(f.env.XDG_CONFIG_HOME,'opencode','skills')],
+      ['cursor',path.join(f.home,'.cursor','skills')],
+      ['github-copilot',path.join(f.home,'.copilot','skills')]
+    ].map(([id,destination])=>({id,destination}));
     for(const target of targets)fs.mkdirSync(target.destination,{recursive:true});
     f.targets=targets;
     for(let i=0;i<count;i++){

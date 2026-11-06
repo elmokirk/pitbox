@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { nodeCliInvocation } from "../scripts/lib/node-cli.mjs";
+import { parsePackManifest } from "../scripts/lib/pack-ui-checks.mjs";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -23,10 +24,10 @@ describe.skipIf(!built)("npm pack preview (v0.1 files allowlist)", () => {
     const result = spawnSync(invocation.file, invocation.args, { cwd: root, encoding: "utf8", timeout: 180_000, maxBuffer: 16 * 1024 * 1024 });
     expect(result.status,result.stderr).toBe(0);
     const out = result.stdout;
-    const parsed = JSON.parse(out);
-    packPaths = parsed[0].files.map((f) => f.path);
-    expect(parsed[0].size).toBeLessThan(6000000);
-    expect(parsed[0].unpackedSize).toBeLessThan(6000000);
+    const packed = parsePackManifest(out);
+    packPaths = packed.files.map((f) => f.path);
+    expect(packed.size).toBeLessThan(6000000);
+    expect(packed.unpackedSize).toBeLessThan(6000000);
   }, 200_000);
 
   it("ships both marketplaces and every native plugin resource", () => {

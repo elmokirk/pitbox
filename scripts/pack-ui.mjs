@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
-import {requireOwnerTerms,assertUiEntry,reportLeakFindings} from './lib/pack-ui-checks.mjs';
+import {requireOwnerTerms,assertUiEntry,reportLeakFindings,parsePackManifest} from './lib/pack-ui-checks.mjs';
 import {leakScan,readDenyTerms,DEFAULT_DENY_TERMS_FILE} from './commands/export.mjs';
 
 const root=fileURLToPath(new URL('..',import.meta.url));
@@ -28,7 +28,7 @@ const {buildNotices}=await import('./build-third-party-notices.mjs');
 if(fs.readFileSync(path.join(root,'THIRD-PARTY-NOTICES.md'),'utf8')!==await buildNotices())throw new Error('Third-party notices changed; regenerate and review THIRD-PARTY-NOTICES.md before packing.');
 // Nitro's build timestamp is tooling metadata, unnecessary in the runtime package.
 fs.rmSync(path.join(root,'ui','.output','nitro.json'),{force:true});
-const [packed]=JSON.parse(run(npm,['pack','--dry-run','--ignore-scripts','--json'],true));
+const packed=parsePackManifest(run(npm,['pack','--dry-run','--ignore-scripts','--json'],true));
 if(packed.size>=6000000||packed.unpackedSize>=6000000)throw new Error('Package must stay below 6 MB packed and unpacked.');
 if(!packed.files.some(file=>file.path==='ui/.output/server/index.mjs'))throw new Error('Packed UI entry is missing.');
 if(packed.files.some(file=>file.path.startsWith('ui/')&&!file.path.startsWith('ui/.output/')))throw new Error('Only built UI files may enter the npm package.');

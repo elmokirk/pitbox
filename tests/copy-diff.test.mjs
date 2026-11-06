@@ -22,7 +22,7 @@ describe('bounded copy diff',()=>{
     expect(diff.files[0]).toMatchObject({status:'same',line_endings_differ:true,lines_added:0,lines_removed:0});
   });
   it('ignores CRLF-only changes above the text preview limit',()=>{
-    const root=fs.mkdtempSync(path.join(os.tmpdir(),'copy-diff-'));
+    const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'copy-diff-')));
     try{
       for(const dir of ['a','b'])fs.mkdirSync(path.join(root,dir));
       fs.writeFileSync(path.join(root,'a','SKILL.md'),'text\n'.repeat(60000));

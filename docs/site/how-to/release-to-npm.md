@@ -50,14 +50,24 @@ For a local rehearsal of an existing artifact, set `PITBOX_RELEASE_TARBALL` to i
 absolute path and `PITBOX_RELEASE_MANIFEST` to the JSON output of the same
 `npm pack --json` invocation, then run `npm run test:gate`.
 
+Packaging and artifact checks accept npm 11's single-item JSON array and npm
+12's object keyed by `pitbox`. Both must describe exactly one `pitbox` package
+with valid file paths and sizes. The same package-content, privacy, integrity
+and 6 MB size checks still apply; the publishing job remains pinned to npm 11.12.1.
+
 ## Troubleshooting
 
 - Third-party notices changed: after building the UI with the locked dependencies, run `node scripts/build-third-party-notices.mjs`, review the bundled package list and upstream licence texts in `THIRD-PARTY-NOTICES.md`, then commit the result. The offline notices test compares regenerated output with that committed file; without a UI build, this regeneration check is explicitly skipped. Prepack always builds and refuses stale notices. When reviewed upstream copyright email addresses change, update the exact notice SHA-256 in `scripts/commands/export.mjs`; changed notices receive no email exception until reviewed. Path, secret and owner deny-term checks still apply. Fonts remain covered by `ui/.output/public/licenses/fonts.txt`.
 
-- Notices generation times out: the generator overlaps reads for at most eight packages while preserving the package list, licence bytes and deterministic ordering. Build tools still contribute ownership evidence for shared code. With the existing build and locked dependencies in place, run `npx vitest run tests/third-party-notices.test.mjs tests/third-party-notices-io.test.mjs --maxWorkers=1` to check regeneration and read-failure handling without rebuilding. The regeneration subprocess keeps its 60-second limit. If it still times out, record the error and investigate disk contention before releasing; keep the byte comparison and licence checks enabled.
+- Notices generation times out: the generator reads at most eight packages concurrently and starts the next package whenever a slot becomes free, without waiting for a whole batch to finish. It reads every eligible source and preserves lockfile order, licence bytes and build-tool ownership evidence for shared code. No results are cached between runs. With the existing build and locked dependencies in place, run `npx vitest run tests/third-party-notices.test.mjs tests/third-party-notices-io.test.mjs` to check regeneration, continued progress during a slow read and read-failure handling without rebuilding. The regeneration subprocess keeps its 60-second limit. If it still times out, retain the error and investigate source reads and scheduling before releasing; a timeout alone does not identify its cause. Keep the byte comparison and licence checks enabled.
+
+  Package manifests and sources use native `fs.readFile` through `node:util`'s `promisify`, following [Node's callback API performance guidance](https://nodejs.org/api/fs.html#callback-example). Verify the complete generator on the release candidate; a small read-API comparison proves neither a full-generation speedup nor the cause of a timeout.
+
+  The root `npm test` run uses Vitest's [sequential project groups](https://vitest.dev/config/sequence.html#grouporder): `tests/third-party-notices.test.mjs` finishes before the other root test files start. The remaining files keep their four-worker pool. This prevents overlap within that run; other processes can still compete for resources. Every root test file remains selected once, and positional file filters continue to select only matching files. `npm run test:gate` still selects only `tests/*.gate.mjs`. The 30-second default test limit, 180-second hook limit and separate E2E, stress and UI configurations remain unchanged. To check file selection without executing tests, run `npx vitest list --filesOnly --json`; put any positional file filters before `--json`.
 
 - Tag rejected: check `package.json` at the selected tag; a branch or another version is refused.
 - Artifact integrity mismatch: stop publication. Investigate the changed archive and rebuild and test a new candidate; never replace the expected hash to bypass the check.
+- Invalid npm pack manifest: retain the JSON output from the exact pack invocation and check that it contains one `pitbox` entry, a tarball filename, numeric sizes and a non-empty file list. Empty, multiple or foreign package entries and malformed files are refused before artifact selection. Do not select the first entry or edit the manifest to bypass the refusal.
 - Waiting for approval: the environment's required reviewer must review the GitHub run.
 - Deny terms missing or leak scan failed: the owner corrects the environment secret or removes the finding from the source, then reviews a new candidate. Keep private terms out of issue reports.
 - Publish returns 403: re-check the trusted-publisher configuration on npmjs.com, including whether an unused configuration expired.

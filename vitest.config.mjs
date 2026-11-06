@@ -1,6 +1,9 @@
 import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vitest/config';
 
+const gate=process.env.npm_lifecycle_event==='test:gate';
+const notices='tests/third-party-notices.test.mjs';
+
 export default defineConfig({
   // Nuxt's #shared alias, for UI server code that root tests import directly.
   resolve: {alias: {'#shared': fileURLToPath(new URL('./ui/shared', import.meta.url))}},
@@ -14,7 +17,13 @@ export default defineConfig({
     hookTimeout: 180000,
     // `npm run test:gate` runs only the publish gate (tests/*.gate.mjs). Every other run, including the
     // default suite, skips it: the publish gate packs and installs the npm tarball.
-    include: process.env.npm_lifecycle_event === 'test:gate' ? ['tests/*.gate.mjs'] : ['tests/*.test.mjs'],
-    exclude: ['node_modules/**', 'skills/**', 'ingest/**', 'private/**', 'ui/**']
+    exclude: ['node_modules/**', 'skills/**', 'ingest/**', 'private/**', 'ui/**'],
+    // Vitest 5 inline projects inherit the settings above. Finish the source/I/O-heavy notices
+    // file before starting the other root files, which retain their four-worker pool.
+    // Keep includes at project level: inherited include arrays are concatenated.
+    ...(gate ? {include:['tests/*.gate.mjs']} : {projects:[
+      {test:{name:'notices',include:[notices],sequence:{groupOrder:0}}},
+      {test:{name:'root',include:['tests/*.test.mjs'],exclude:[notices],sequence:{groupOrder:1}}}
+    ]})
   }
 });

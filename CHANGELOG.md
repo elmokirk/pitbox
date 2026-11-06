@@ -10,9 +10,21 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Fixed
 
+- Read notices package manifests and sources through native `fs.readFile` with `node:util`'s `promisify`, retaining eight independent slots, complete ownership analysis, deterministic bytes and refusal before writing on read errors. The existing regeneration deadline is unchanged; performance must be verified on the release candidate.
+
+- Run the root notices test file before the other root tests using native Vitest project groups, avoiding overlap within the suite while retaining every test, the remaining files' four-worker pool, the separate package gate and all existing deadlines.
+
+- Accept npm 11 array and npm 12 name-keyed `npm pack --json` manifests in packaging, release artifact selection and package checks; reject empty, ambiguous, foreign or malformed manifests while retaining package-content, privacy, integrity and size checks.
+
+- Diagnose adoption text-preview test failures with exit status, spawn error, signal, stderr, stdout and elapsed time; require exit 0 alongside the existing plan command. Isolated filesystem-fault regressions verify refusal and unchanged data without claiming a cause for historical empty output.
+- Resolve Edit's own temporary preparation directory before checking its candidate, allowing macOS temporary-directory aliases while continuing to reject linked proposals, linked bundle entries and hard-linked files.
+- Keep offline demo and notices regression fixtures portable across Linux and macOS: replace demo path tokens without rewriting temporary paths, verify the stubbed installer arguments, and canonicalize notices fixture paths so negative build checks execute through temporary-directory aliases.
+- Isolate test installation targets from the caller's XDG and Claude configuration overrides so OpenCode coverage prepares the same temporary folders that the CLI uses.
+- Require a completed exit code of 1 for generated-command stale-plan E2E checks; report shell spawn errors, signals, elapsed time and whether the argument recorder started instead of only reporting a missing refusal message.
+
 - Explain duplicate ZIP and .skill uploads as an existing staged filename, with guidance to review that file or rename the upload, instead of incorrectly reporting a scope or revision change. Keep overwrite refusal and fresh-preview guidance for other conflicts.
 
-- Overlap third-party notices source reads for at most eight packages, preserving deterministic notice bytes, build-tool ownership evidence and the existing regeneration deadline. Propagate read failures before writing notices.
+- Keep third-party notices reads active for at most eight packages, starting the next package as each slot becomes free instead of waiting for the slowest package in a batch. Preserve complete source analysis, deterministic notice bytes, build-tool ownership evidence and the existing regeneration deadline. Propagate read failures before writing notices.
 
 - Compare explicit Pi, OpenCode, Cursor and GitHub Copilot targets in their own installation folders, matching `sync --target`; keep `agents` and its `codex` alias on the shared folder. Missing copies fail without falling back or changing files.
 

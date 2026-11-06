@@ -10,6 +10,20 @@ navigation:
 
 > Known issues and fixes for a local checkout.
 
+When a checkout test reports a missing OpenCode target, its temporary config folder
+must match the CLI subprocess's `XDG_CONFIG_HOME` (or its temporary home's `.config`
+when empty). Shared stress fixtures and harness coverage prepare these isolated
+folders independently of the caller's XDG and Claude configuration overrides.
+Keep test homes and target folders temporary; do not create real harness folders
+to make a test pass.
+
+Generated-command E2E failures include the shell, source-folder index, process
+status, signal, spawn error, elapsed time and whether the argument recorder ran.
+An empty output with a spawn timeout is not evidence of a stale-plan refusal:
+the check requires a completed exit code of 1 and `Plan changed`. Inspect that
+diagnostic before investigating shell startup or CLI execution; retain the
+failure rather than extending its deadline or counting it as a successful refusal.
+
 An explicit `pitbox sync your-skill --target pi --yes --expect PLAN_REF` holds the existing installation and workspace locks from its first canonical read through plan validation and copying. A competing action can still cause an immediate busy refusal before that read. Wait for it to finish, preview again, then apply the fresh plan reference. Interactive selection and confirmation do not hold these locks while waiting for your answer; sync revalidates the plan before copying.
 
 Read-only workspace access briefly acquires the same lock as writers. After the read,
@@ -143,6 +157,32 @@ A divergent selected copy blocks ordinary sync and removal. Compare the copies b
 | `unsupported npx flag` | Ingest only accepts known `skills add` flags | Pass a GitHub source or skills.sh detail URL, with `--skill <name>` when needed |
 | `No valid SKILL.md or .skill archives found` | Folder has no valid skill contents | Check the archive and its SKILL.md; `adopt --path` includes `.skill` archives |
 | `Multiple independent installations named ...` | Several harnesses contain different source directories for the same name | Inspect each and choose the intended source with `adopt --path <specific-folder> --json`; none is selected silently. |
+
+## Adoption preview test failures
+
+The adoption text-preview check in `tests/harness-coverage.test.mjs` requires no
+spawn error, no termination signal, exit status exactly 0 and the existing `Next:`
+command with its plan reference. Its assertion message includes `status`,
+`error.code` and `error.message` when available, `signal`, complete `stderr` and
+`stdout`, and `elapsedMs`. Inspect these together before investigating an empty
+preview; keep the diagnostic with the failed run.
+
+Run the focused check and its diagnostic regressions from a development checkout:
+
+```bash
+node node_modules/vitest/vitest.mjs run tests/harness-coverage.test.mjs -t "diagnoses adoption text preview preparation failure|rejects an unsuccessful adoption process|prints compact group counts and clear"
+```
+
+The regressions inject `ENOSPC` and `EACCES` into temporary candidate preparation
+in real CLI children, using only disposable homes and temporary folders. Both
+must exit 1 with empty stdout and the injected error on stderr, leaving source
+and workspace bytes unchanged and no adoption preparation directories behind.
+The controls require a successful preview; the existing plan, stale-reference
+and apply checks remain in place. These injected errors exercise error handling
+without filling a disk or changing real permissions. They do not establish the
+cause of an earlier empty preview. If that run lacks process diagnostics, its
+cause remains unresolved; a later passing run does not prove a historical fix.
+The child-process deadline remains 20 seconds.
 
 ## Registry / Conflicts
 
