@@ -1,0 +1,46 @@
+{
+  "name": "pitbox-ui",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/check.mjs build",
+    "dev": "nuxt dev",
+    "generate": "nuxt generate",
+    "lint": "node scripts/check.mjs lint",
+    "preview": "node scripts/serve.mjs",
+    "test": "node scripts/check.mjs test",
+    "typecheck": "node scripts/check.mjs typecheck",
+    "postinstall": "nuxt prepare"
+  },
+  "dependencies": {
+    "@fontsource-variable/lexend": "5.3.0",
+    "@fontsource/spline-sans-mono": "5.3.0",
+    "@iconify-json/lucide": "^1.2.138",
+    "@iconify-json/simple-icons": "1.2.99",
+    "@nuxt/ui": "^4.12.0",
+    "markdown-it": "^15.0.2",
+    "nuxt": "^4.6.3",
+    "tailwindcss": "^4.3.3",
+    "vue": "^3.5.44",
+    "vue-router": "^5.3.1"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/markdown-it": "^14.2.0",
+    "@types/node": "^24.19.0",
+    "@vitejs/plugin-vue": "6.0.9",
+    "eslint": "^10.14.0",
+    "eslint-plugin-vue": "^10.12.0",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.72.1",
+    "vitest": "^4.1.12",
+    "vue-tsc": "^3.3.14"
+  },
+  "overrides": {
+    "esbuild": "0.28.2",
+    "minimatch": "^11.0.3",
+    "node-forge": "^1.4.2",
+    "serialize-javascript": "^7.1.4",
+    "glob": "^14.0.3"
+  }
+}

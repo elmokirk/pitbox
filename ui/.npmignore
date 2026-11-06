@@ -1,0 +1,1 @@
+# package.json explicitly includes the production output; keep Git's output ignore separate.

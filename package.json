@@ -1,0 +1,78 @@
+{
+  "name": "pitbox",
+  "version": "0.1.0",
+  "description": "One local, Git-versioned workspace of Agent Skills for people running two or more coding agents.",
+  "license": "MIT",
+  "author": "Kirk Kleinau (https://github.com/elmokirk)",
+  "keywords": ["agent-skills", "claude-code", "codex", "cursor", "mcp", "skills", "pi-package"],
+  "pi": {"extensions": ["./plugins/pi/extensions"]},
+  "private": false,
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "type": "module",
+  "files": [
+    "THIRD-PARTY-NOTICES.md",
+    "plugins/pi/",
+    "plugins/opencode/",
+    "plugins/claude-code/",
+    "plugins/codex/",
+    ".claude-plugin/",
+    ".agents/plugins/",
+    "plugins/hermes/",
+    "scripts/skillctl.mjs",
+    "scripts/mcp-server.mjs",
+    "scripts/commands/",
+    "scripts/lib/",
+    "scripts/templates/",
+    "registry/harnesses.yaml",
+    "registry/libraries.yaml",
+    "examples/skills/pitbox/**",
+    "ui/.output"
+  ],
+  "engines": {
+    "node": ">=22.20"
+  },
+  "dependencies": {
+    "@clack/prompts": "1.8.1",
+    "yaml": "2.9.1"
+  },
+  "scripts": {
+    "prepack": "node scripts/pack-ui.mjs",
+    "validate": "node scripts/skillctl.mjs validate",
+    "registry:build": "node scripts/skillctl.mjs registry build --yes",
+    "registry:check": "node scripts/skillctl.mjs registry check",
+    "doctor": "node scripts/skillctl.mjs doctor",
+    "test": "vitest run",
+    "test:e2e": "vitest run --config vitest.e2e.config.mjs",
+    "test:stress": "vitest run --config vitest.stress.config.mjs",
+    "test:campaign": "vitest run --config tests/stress/campaign.config.mjs tests/stress/mixed-load.campaign.mjs",
+    "test:gate": "vitest run",
+    "typecheck": "node -e \"console.log('Root CLI uses JavaScript; run UI typecheck in ui/')\"",
+    "lint": "eslint scripts tests plugins",
+    "lint:fix": "eslint scripts tests --fix",
+    "format": "prettier --write \"scripts/**/*.mjs\" \"tests/**/*.mjs\""
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.14.0",
+    "prettier": "^3.9.6",
+    "skills": "1.7.4",
+    "vitest": "^5.0.0"
+  },
+  "bin": {
+    "pitbox": "scripts/skillctl.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elmokirk/pitbox.git"
+  },
+  "homepage": "https://github.com/elmokirk/pitbox#readme",
+  "bugs": {
+    "url": "https://github.com/elmokirk/pitbox/issues"
+  },
+  "overrides": {
+    "minimatch": "^11.0.3"
+  }
+}

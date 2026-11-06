@@ -1,0 +1,161 @@
+// Launch documentation. New public pages, llms.txt, and the regenerated
+// public roadmap; every claim must match what ships.
+import {it,expect} from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const repo=fileURLToPath(new URL('..',import.meta.url));
+const read=file=>fs.readFileSync(path.join(repo,file),'utf8');
+
+it('D4 gives the public Pitbox marketplace in the agent connection guide',()=>{
+  const guide=read('docs/site/how-to/connect-agents.md');
+  expect(guide).toContain('/plugin marketplace add elmokirk/pitbox');
+  expect(guide).not.toContain('/plugin marketplace add <owner>/pitbox');
+});
+
+const PAGES=[
+  ['guide/why-pitbox.md',['npx skills','second harness']],
+  ['how-to/install-with-an-agent.md',['--yes','without showing me its plan']],
+  ['how-to/connect-remote-agents.md',['me@my-pc','host.docker.internal','PITBOX_ROOT']],
+  ['how-to/new-machine.md',['npm i -g pitbox','git clone','sync-all']],
+  ['how-to/uninstall.md',['pitbox deactivate','npm rm -g pitbox']]
+];
+
+it('ships the launch pages with frontmatter, an index link and three related links',()=>{
+  const index=read('docs/site/index.md');
+  for(const [page,phrases] of PAGES){
+    const text=read(`docs/site/${page}`);
+    expect(text,page).toMatch(/^---\r?\n[\s\S]*?title: .+[\s\S]*?description: .+[\s\S]*?navigation:\r?\n\s*group: .+\r?\n\s*order: \d+/);
+    expect(index,`${page} must be linked from the docs index`).toContain(`(${page})`);
+    expect(read('README.md'),`${page} must be linked from the README`).toContain(`(docs/site/${page})`);
+    expect([...text.matchAll(/\]\((?:\.\.?\/)?[^)#]+\.md\)/g)].length,`${page} needs three or more page links`).toBeGreaterThanOrEqual(3);
+    for(const phrase of phrases)expect(text,`${page}: missing "${phrase}"`).toContain(phrase);
+  }
+});
+
+it('keeps the remote agent setup generic and the agent install prompt guarded',()=>{
+  const remote=read('docs/site/how-to/connect-remote-agents.md');
+  expect(remote).not.toMatch(/[A-Za-z]:[\\/]+Users[\\/]+|\/(?:Users|home)\/[^<]/);
+  const agent=read('docs/site/how-to/install-with-an-agent.md');
+  expect(agent).toContain('Show me the plan of every write command before applying it, and ask me before you add --yes');
+});
+
+it('points llms.txt only at files that exist',()=>{
+  const llms=read('llms.txt');
+  expect(llms).toContain('AGENTS.md');
+  for(const target of ['docs/site/getting-started/quickstart.md','docs/site/reference/mcp-tools.md','docs/site/reference/json-contract.md'])
+    expect(llms,`llms.txt must point at ${target}`).toContain(target);
+  for(const [,link] of llms.matchAll(/\]\(([^)]+)\)/g))
+    expect(fs.existsSync(path.join(repo,link)),`llms.txt broken link ${link}`).toBe(true);
+});
+
+it('regenerates the public roadmap without owner-internal notes or promised dates',()=>{
+  const roadmap=read('docs/site/roadmap.md');
+  expect(roadmap).toContain('| Lane | Feature | Problem it solves |');
+  for(const row of ['Lockfile and versions','Inventory','Agents across harnesses','MCP server sync','More harnesses'])
+    expect(roadmap,`roadmap row: ${row}`).toContain(row);
+  for(const internal of ['owner decision','bet and exit','maintenance budget','pipeline','ticket'])
+    expect(roadmap).not.toMatch(new RegExp(internal,'i'));
+  expect(roadmap).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
+  expect(read('docs/site/index.md')).toContain('(roadmap.md)');
+  expect(roadmap).toContain('Scan diff view');
+  expect(roadmap).not.toContain('Only the new lines');
+});
+
+it('links the existing scan and Pack guides from the docs index',()=>{
+  for(const page of ['guide/security-scan.md','how-to/publish-a-pack.md'])
+    expect(read('docs/site/index.md')).toContain(`(${page})`);
+});
+
+it('lists the complete maintainer pre-release checklist',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md');
+  for(const phrase of ['PITBOX_EXPORT_SUITE=1','Linux, macOS and Windows','demo GIF','social preview','package.json'])expect(text).toContain(phrase);
+});
+
+it('keeps launch instructions accurate about SSH, sync resume and uninstall cleanup',()=>{
+  const readme=read('README.md');
+  expect(readme).not.toContain('v0.1 has no remote or team access');
+  expect(readme).not.toContain('gives you a way to measure the third');
+  expect(readme).toContain('Remote agents can reach the stdio MCP server over');
+  expect(read('docs/site/how-to/connect-remote-agents.md')).toContain('SSH access grants the permissions of that PC user');
+  expect(read('docs/site/how-to/new-machine.md')).toContain('sync-all --resume <run_id> --yes');
+  expect(read('docs/site/how-to/uninstall.md')).toContain('--require-plan --expect PLAN_REF --yes --json');
+  expect(read('docs/site/how-to/uninstall.md')).toContain('config backups');
+});
+
+it('R2.12 calls harness coverage contract-tested',()=>{
+  expect(read('docs/site/index.md')).toContain('Six contract-tested global destinations');
+});
+
+it('R2.13 explains how to recreate machine-local state',()=>{
+  const text=read('docs/site/how-to/new-machine.md');
+  for(const phrase of ['registry/pitbox.settings.json','registry/packs.yaml','registry/scan-state.json','pitbox settings set','pitbox pack create','pitbox scan --all','do not travel with git clone'])expect(text).toContain(phrase);
+});
+
+it('R2.14 uses the global acceptance timeout without overrides',()=>{
+  expect(read('tests/cli-acceptance.test.mjs')).not.toMatch(/\},\s*20000\)/);
+  expect(read('vitest.config.mjs')).toContain('testTimeout: 30000');
+});
+
+it('R2.16 gives PowerShell equivalents for environment and deletion',()=>{
+  expect(read('docs/site/how-to/new-machine.md')).toContain('$env:PITBOX_ROOT =');
+  expect(read('docs/site/how-to/uninstall.md')).toContain('Remove-Item -LiteralPath');
+});
+
+it('R2.17 documents the public command, UI scope and pinned installer leftovers',()=>{
+  const agents=fs.existsSync(path.join(repo,'docs/product/public/AGENTS.md'))?'docs/product/public/AGENTS.md':'AGENTS.md';
+  expect(read(agents)).not.toContain('alias `pitbox`');
+  expect(JSON.parse(read('package.json')).scripts.typecheck).not.toContain('B7');
+  expect(read('SECURITY.md').split('Out of scope:')[0]).toContain('`pitbox ui` loopback server');
+  const source=read('node_modules/skills/dist/cli.mjs'),docs=read('docs/site/how-to/uninstall.md');
+  expect(JSON.parse(read('node_modules/skills/package.json')).version).toBe('1.7.4');
+  for(const phrase of ['const AGENTS_DIR = ".agents"','const LOCK_FILE = ".skill-lock.json"','XDG_STATE_HOME','delete lock.skills[skillName]','await writeSkillLock(lock)'])expect(source).toContain(phrase);
+  for(const phrase of ['skills@1.7.4','~/.agents/.skill-lock.json','XDG_STATE_HOME','Pitbox deactivation does not edit this upstream lockfile','Do not delete ~/.agents wholesale'])expect(docs).toContain(phrase);
+});
+
+it('R3.3 direct publishing prerequisites',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md');
+  for(const phrase of ['Allow direct','npm publish','staged publishing','GitHub Discussions','private vulnerability reporting'])expect(text).toContain(phrase);
+});
+
+it('R3.6 complete contributor setup',()=>{
+  const text=read('CONTRIBUTING.md');
+  expect(text.indexOf('npm ci --prefix ui')).toBeGreaterThan(text.indexOf('npm ci'));
+  expect(text).toContain('UI checks run on Node 22');
+  for(const command of ['lint','typecheck','test','build'])expect(text).toContain(`npm run ${command} --prefix ui`);
+});
+
+it('R3.9 interactive uninstall first',()=>{
+  const text=read('docs/site/how-to/uninstall.md');
+  expect(text).toMatch(/pitbox status\r?\npitbox deactivate <name>\r?\n```/);
+  expect(text.indexOf('pitbox deactivate <name>\n')).toBeLessThan(text.indexOf('--require-plan'));
+  expect(text).toContain('For scripts and agents');
+  expect(text).toContain('pitbox deactivate <name> --require-plan --expect PLAN_REF --yes --json');
+});
+
+it('R3.10 useful infrastructure references',()=>{
+  const text=read('docs/site/capabilities.md');
+  expect(text).toContain('| Installer | npm global install |');
+  expect(text).not.toMatch(/\| (Status|Performance) \|\r?$/m);
+});
+
+it('R3.12 current bundle API description',()=>{
+  const text=read('tests/skill-files.test.mjs');
+  expect(text).not.toContain('local UI is not part of the v0.1 product export');
+  expect(text).toContain("('local bundle API',");
+});
+
+
+
+it('rechecks trusted publishing immediately before the tag and explains 403',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md');
+  const step=text.match(/^3\. (.+)$/m)?.[1];
+  for(const phrase of ['create or re-check','right before pushing the release tag','expire'])expect(step).toContain(phrase);
+  expect(text).toMatch(/403[^\n]*re-check the trusted-publisher configuration/);
+});
+
+it('records the UI audit disposition and requires a fresh release check',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md');
+  for(const phrase of ['npm audit --omit=dev','deepmerge','GHSA-gcqx-w48m-w2h4','@rollup/plugin-node-resolve','module-identity guard','ui/.output','before each release'])expect(text).toContain(phrase);
+});

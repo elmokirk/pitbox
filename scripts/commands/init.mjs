@@ -1,0 +1,197 @@
+// pitbox init [path]: create a minimal Git-versioned workspace with the example operator Skill. Never touches a harness.
+import {spawnSync} from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import readline from 'node:readline/promises';
+import {stdin as input,stdout as output} from 'node:process';
+import {fileURLToPath} from 'node:url';
+import {GIT_BIN,PACKAGE_DIR,checkPlanReference,defaultWorkspace,fail,isWorkspace,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {inspectSkill,recordScans} from '../lib/scan-state.mjs';
+import {writeManifest} from '../lib/manifest.mjs';
+import {atomicWriteFile,withProjectionLock} from '../lib/concurrency.mjs';
+import {CATEGORIES,loadWorkspace,recordForDir,registryText,repoMapText} from '../lib/workspace.mjs';
+import {scanHarnessSkills} from '../lib/harness-paths.mjs';
+
+const USAGE='pitbox init [path] [--adopt all|none] [--json] [--yes]';
+const CLI=fileURLToPath(new URL('../skillctl.mjs',import.meta.url));
+const EXAMPLE_SKILL='skills/active/meta/pitbox';
+// Machine-local state stays out of the workspace history.
+const GITIGNORE=[
+  '# Pitbox: machine-local state, never committed',
+  'private/','ingest/','registry/pitbox.settings.json','registry/packs.yaml','registry/_requests/','registry/_backups/',
+  'registry/operations.jsonl','registry/install-status.json','registry/harness-audit.json','registry/scan-state.json','registry/*.lock',
+  '','node_modules/','.DS_Store','*.log','.env','.env.*',''
+].join('\n');
+
+async function askPath(opts){
+  if(opts.json||!process.stdin.isTTY||!process.stdout.isTTY)return defaultWorkspace();
+  const prompts=await import('@clack/prompts');
+  const answer=await prompts.text({message:'Where should the new Pitbox workspace go?',initialValue:defaultWorkspace(),
+    validate:value=>String(value||'').trim()?undefined:'Enter a directory path'});
+  if(prompts.isCancel(answer))fail('Init cancelled; nothing was written.');
+  return String(answer).trim();
+}
+
+function nextSteps(target){
+  return [
+    `cd "${target}"`,
+    'pitbox status',
+    'pitbox ui',
+    'pitbox sync pitbox --target claude-code --yes',
+    'git add -A',
+    'git commit -m "Initial Pitbox workspace"'
+  ];
+}
+
+// Installed Skills that are not governed by the new workspace yet (adoption candidates).
+function adoptionCandidates(target){
+  const governed=new Set(loadWorkspace(target,{withBundleHashes:false}).map(record=>record.manifest?.name).filter(Boolean));
+  const names=new Set(scanHarnessSkills().filter(candidate=>!governed.has(candidate.name)).map(candidate=>candidate.name));
+  return names.size;
+}
+
+function adoptArgs(target,interactive){
+  return {env:{...process.env,PITBOX_ROOT:target},stdio:interactive?'inherit':['ignore','pipe','pipe'],encoding:interactive?undefined:'utf8',timeout:600000};
+}
+
+// The end-of-init offer: stage every installed Skill now, or leave it for later (default No).
+async function offerAdoptionText(target,adopt){
+  const found=adoptionCandidates(target);
+  if(!found)return;
+  if(adopt==='none')return;
+  let run=adopt==='all';
+  if(!run){
+    if(!process.stdin.isTTY||!process.stdout.isTTY){
+      console.log(`Later: ${found} installed Skill${found===1?'':'s'} not in the workspace yet; bring them in with pitbox adopt --all`);
+      return;
+    }
+    const rl=readline.createInterface({input,output});
+    try{run=['y','yes'].includes((await rl.question(`Found ${found} Skill${found===1?'':'s'} installed in your agents. Bring them into Pitbox as staged Skills now? [y/N] `)).trim().toLowerCase());}
+    finally{rl.close();}
+  }
+  if(!run){
+    console.log('Later: pitbox adopt --all (or one by one with pitbox adopt <name>)');
+    return;
+  }
+  // The child runs the adopt --all preview and asks again before applying.
+  const interactive=process.stdin.isTTY&&process.stdout.isTTY;
+  if(!interactive){const result=runAdoptionJson(target);if(result.errors?.length)fail(result.errors.map(e=>e.message).join('; '));console.log(`PASS adopted ${result.data?.adopt?.adopted||0} Skill(s).`);return;}
+  const child=spawnSync(process.execPath,[CLI,'adopt','--all'],adoptArgs(target,true));
+  if(child.status)process.exitCode=child.status;
+}
+
+// Discover against the shipped operator Skill before the requested workspace exists.
+// The disposable workspace has no timestamps, so its adoption reference is repeatable.
+function previewInitAdoption(){
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-init-review-'));
+  try{
+    atomicWriteFile(path.join(temp,'registry/skills.yaml'),'product: pitbox\nskills: []\n');
+    fs.cpSync(path.join(PACKAGE_DIR,'examples/skills/pitbox'),path.join(temp,EXAMPLE_SKILL),{recursive:true});
+    const result=spawnSync(process.execPath,[CLI,'adopt','--all','--json'],adoptArgs(temp,false));
+    if(result.error)fail(result.error.message);
+    const preview=JSON.parse(result.stdout);
+    if(result.status!==0||!preview.ok)fail(preview.errors.map(error=>error.message).join('; '));
+    const text=spawnSync(process.execPath,[CLI,'adopt','--all'],adoptArgs(temp,false));
+    if(text.status!==0)fail(text.stderr||'Adoption preview failed');
+    return {...preview,lines:text.stdout.trim().split(/\r?\n/).filter(line=>!line.startsWith('Next:'))};
+  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+}
+
+// JSON never prompts: --adopt all runs the reviewed adopt --all flow and merges its result.
+function runAdoptionJson(target,reviewed=null){
+  const preview=spawnSync(process.execPath,[CLI,'adopt','--all','--require-plan','--json'],adoptArgs(target,false));
+  const first=JSON.parse(preview.stdout);
+  if(preview.status!==0||!first.ok)return {errors:first.errors||[{code:'adopt-failed',message:'adopt --all preview failed'}],warnings:first.warnings||[]};
+  if(reviewed&&first.data?.plan_ref!==reviewed.data?.plan_ref)fail('Adoption source changed; preview again');
+  if(!first.plan.length||first.data.plan_ref===undefined)return {data:{adopt:{adopted:0,skipped:first.data?.skipped?.length||0,remaining:first.data?.remaining||0}},warnings:first.warnings||[]};
+  const applied=spawnSync(process.execPath,[CLI,'adopt','--all','--require-plan','--expect',first.data.plan_ref,'--yes','--json'],adoptArgs(target,false));
+  const second=JSON.parse(applied.stdout);
+  return {
+    errors:second.errors||[],
+    warnings:[...first.warnings,...second.warnings],
+    applied:second.data?.adopted,
+    actions:second.actions,
+    data:{adopt:{adopted:second.data?.adopted??0,skipped:first.data.skipped.length,remaining:first.data.remaining}}
+  };
+}
+
+export async function initCommand(given,extra,opts){
+  if(extra.length)fail(`Too many arguments. Usage: ${USAGE}`);
+  const adopt=String(opts.adopt||'').trim().toLowerCase();
+  if(adopt&&!['all','none'].includes(adopt))fail(`--adopt accepts all or none. Usage: ${USAGE}`);
+  const requested=given||await askPath(opts);
+  // A quoted "~" or "~/x" means home; "~\x" only on Windows, where "\" is a separator.
+  const home=process.platform==='win32'?/^~(?:$|[\\/])/:/^~(?:$|\/)/;
+  const target=path.resolve(home.test(requested)?path.join(os.homedir(),requested.slice(2)):requested);
+  if(fs.existsSync(target)){
+    if(!fs.statSync(target).isDirectory())fail(`${target} is a file. Usage: ${USAGE}`);
+    if(isWorkspace(target)){
+      report(opts,{command:'init',data:{path:target,already_workspace:true,next_steps:nextSteps(target)}},
+        `${target} is already a workspace; nothing changed.`);
+      return;
+    }
+    if(fs.readdirSync(target).length)fail(`${target} is not empty. Choose a new or empty directory, or an existing Pitbox workspace.`);
+  }
+  const files=['registry/scan-state.json','.gitignore','registry/pitbox.settings.json',`${EXAMPLE_SKILL}/`,'registry/skills.yaml','REPO_MAP.md'];
+  const plan=[
+    {type:'create',target,detail:`skills/active/<${CATEGORIES.join('|')}>/, ${files.join(', ')}`},
+    {type:'git-init',target,detail:'skipped with a note when git is not installed'}
+  ];
+  const adoption=adopt==='all'?previewInitAdoption():null;
+  if(adoption)checkPlanReference(opts,adoption.data?.plan_ref);
+  // previewOrConfirm already prints the plan; repeating it here said everything twice.
+  const lines=['No harness is touched.',...(adoption?.lines||[])];
+  if(await previewOrConfirm(opts,{command:'init',plan:[...plan,...(adoption?.plan||[])],warnings:adoption?.warnings||[],data:{path:target,...(adoption?.data?.plan_ref?{plan_ref:adoption.data.plan_ref}:{})}},'Create this workspace?',lines)!=='apply')return;
+
+  for(const category of CATEGORIES){
+    fs.mkdirSync(path.join(target,'skills','active',category),{recursive:true});
+    fs.writeFileSync(path.join(target,'skills','active',category,'.gitkeep'),'');
+  }
+  fs.mkdirSync(path.join(target,'registry'),{recursive:true});
+  fs.writeFileSync(path.join(target,'.gitignore'),GITIGNORE);
+  fs.writeFileSync(path.join(target,'registry','pitbox.settings.json'),JSON.stringify({schema_version:1,preferences:{}},null,2)+'\n');
+  fs.cpSync(path.join(PACKAGE_DIR,'examples','skills','pitbox'),path.join(target,...EXAMPLE_SKILL.split('/')),{recursive:true});
+  withProjectionLock(path.join(target,'private/local/ui-actions.lock'),()=>{
+    const record=recordForDir(target,path.join(target,...EXAMPLE_SKILL.split('/')),{withBundleHashes:false});
+    writeManifest(record,record.manifest);
+  });
+  // Same generators as registry build; skills.yaml is also what makes the folder a recognized workspace.
+  atomicWriteFile(path.join(target,'registry','skills.yaml'),registryText(target,loadWorkspace(target)));
+  atomicWriteFile(path.join(target,'REPO_MAP.md'),repoMapText(target,loadWorkspace(target)));
+
+  recordScans([inspectSkill(path.join(target,...EXAMPLE_SKILL.split('/')),'pitbox')],{workspaceRoot:target});
+
+  const git=spawnSync(GIT_BIN,['init'],{cwd:target,encoding:'utf8'});
+  const gitResult=git.status===0?'initialized':'skipped';
+  const warnings=git.status===0?[]:[{type:'git-unavailable',message:'git init did not run; install Git and run git init in the workspace to version it.'}];
+  const actions=[{type:'create',target,result:'created'},{type:'git-init',target,result:gitResult}];
+  const steps=nextSteps(target);
+  if(opts.json){
+    let adoptErrors=[],adoptWarnings=[],adoptData=null,adoptActions=[];
+    if(adopt==='all'){
+      const result=runAdoptionJson(target,adoption);
+      adoptErrors=result.errors||[];
+      adoptWarnings=result.warnings||[];
+      adoptData=result.data||null;
+      adoptActions=result.actions||[];
+    }else if(adoptionCandidates(target))steps.push('pitbox adopt --all');
+    const lines=[
+      `PASS workspace created at ${target}${gitResult==='skipped'?' (git init skipped: Git not available)':''}`,
+      'Next steps:',...steps.map(step=>`  ${step}`)
+    ];
+    report(opts,{command:'init',actions:[...actions,...adoptActions],errors:adoptErrors,warnings:[...warnings,...adoptWarnings],data:{path:target,git:gitResult,next_steps:steps,...(adoptData||{})}},lines);
+    if(adoptErrors.length)process.exitCode=1;
+    return;
+  }
+  const done=[
+    `PASS workspace created at ${target}${gitResult==='skipped'?' (git init skipped: Git not available)':''}`,
+    'Next steps:',...steps.map(step=>`  ${step}`)
+  ];
+  report(opts,{command:'init',actions,warnings,data:{path:target,git:gitResult,next_steps:steps}},done);
+  if(adoption){
+    const result=runAdoptionJson(target,adoption);
+    if(result.errors?.length)fail(result.errors.map(error=>error.message).join('; '));
+    console.log('PASS adopted '+(result.data?.adopt?.adopted||0)+' Skill(s).');
+  }else await offerAdoptionText(target,adopt);
+}

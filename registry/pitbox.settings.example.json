@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "updated_at": "2026-09-21T00:00:00Z",
+  "preferences": {
+    "ingest": {
+      "prefix_with_library_name": true,
+      "auto_bundle_root": true,
+      "internal_drop_folder": true,
+      "library_ask_on_rootless": true
+    },
+    "sync": {
+      "default_scope": "user",
+      "skills_base_dir": ""
+    },
+    "scan": {
+      "strict": false
+    },
+    "requests": {
+      "rate_limit_per_agent": 5,
+      "rate_limit_global": 20
+    },
+    "propose": {
+      "rate_limit_per_agent": 5,
+      "rate_limit_global": 20,
+      "ttl_days": 7
+    }
+  }
+}

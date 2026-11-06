@@ -1,0 +1,92 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {afterEach,expect,it} from 'vitest';
+import {isolatedCli,writeSkill} from '../fixtures/isolated-cli.mjs';
+import {loadWorkspace} from '../../scripts/lib/workspace.mjs';
+
+const fixtures=[];
+afterEach(()=>{for(const f of fixtures.splice(0))f.cleanup();});
+function fixture(){const f=isolatedCli();fixtures.push(f);f.apply(['init',f.root]);return f;}
+function manifest(f,name){
+  return loadWorkspace(f.root).find(skill=>skill.manifest?.name===name).manifest;
+}
+function proposal(f,client,name){
+  const replies=f.mcp([{method:'initialize',params:{clientInfo:{name:client}}},{method:'tools/call',params:{name:'propose_skill',arguments:{name,description:'Safe proposal',agent:'rate-limit-key',files:[{path:'SKILL.md',content:`---\nname: ${name}\ndescription: Safe proposal\n---\n# Safe instructions\n`}]}}}]);
+  const queued=JSON.parse(replies[1].result.content[0].text);
+  expect(queued.queued).toBe(true);
+  f.apply(['requests','approve',queued.request_id,'--require-plan']);
+  return manifest(f,name);
+}
+
+it('records CLI, UI bridge and MCP attribution; approval and adopt retain their existing locks',()=>{
+  const f=fixture();
+  f.apply(['edit','pitbox','--description','CLI history fixture']);
+  expect(manifest(f,'pitbox').provenance_meta.updated_by).toBe('cli');
+  // Same protected child environment as the tested UI bridge, without starting a server.
+  f.env.PITBOX_ACTOR='pitbox-ui';f.env.PITBOX_UI_BRIDGE='1';
+  f.apply(['edit','pitbox','--description','UI history fixture']);
+  expect(manifest(f,'pitbox').provenance_meta.updated_by).toBe('pitbox-ui');
+  delete f.env.PITBOX_ACTOR;delete f.env.PITBOX_UI_BRIDGE;
+  expect(proposal(f,'claude-code','proposed-history').provenance_meta.updated_by).toBe('mcp:claude-code');
+  expect(proposal(f,'claude-code','proposed-history').provenance_meta.updated_by).toBe('mcp:claude-code');
+  expect(proposal(f,'pitbox-ui','reported-ui').provenance_meta.updated_by).toBe('mcp:pitbox-ui');
+  writeSkill(path.join(f.home,'.claude/skills/adopt-history'),'adopt-history');
+  f.apply(['adopt','adopt-history','--require-plan']);
+  const added=manifest(f,'adopt-history').provenance_meta;
+  expect(added.updated_at).toBe(added.ingested_at);
+  expect(added.updated_by).toBe('cli');
+  fs.appendFileSync(path.join(f.root,'registry/operations.jsonl'),JSON.stringify({ts:'2025-01-01T00:00:00Z',agent:'pitbox',command:'legacy',result:0})+'\n');
+  const entries=f.run(['ops','log','100']).data.entries;
+  expect(entries.every(entry=>entry.agent==='pitbox'&&typeof entry.actor==='string')).toBe(true);
+  expect(entries.map(entry=>entry.actor)).toEqual(expect.arrayContaining(['cli','pitbox-ui','mcp:claude-code','mcp:pitbox-ui','unknown (before v0.1)']));
+  f.run(['registry','report']);
+  const [detail]=f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'proposed-history'}}}]);
+  expect(JSON.parse(detail.result.content[0].text)).toMatchObject({updated:expect.any(String),updated_by:'mcp:claude-code',actor_note:'reported by the client'});
+},60000);
+
+it('Pack export preserves stronger manifest privacy and re-imports successfully',()=>{
+  const f=fixture(),source=path.join(f.base,'source'),out=path.join(f.base,'export');
+  writeSkill(source,'export-history');
+  f.apply(['ingest-from',source]);
+  f.apply(['edit','export-history','--description','Exported safe fixture']);
+  f.apply(['provenance','set','export-history','--layer','internal','--handle','example','--publication','eligible']);
+  f.apply(['pack','create','history-pack','--members','export-history']);
+  f.apply(['pack','export','history-pack','--repo','example/history-pack','--out',out,'--owner','Example']);
+  const files=fs.readdirSync(out,{recursive:true}).filter(file=>fs.statSync(path.join(out,file)).isFile());
+  expect(files.some(file=>path.basename(file)==='skill.yaml')).toBe(false);
+  for(const file of files){
+    const text=fs.readFileSync(path.join(out,file),'utf8');
+    expect(text).not.toContain('updated_by');
+    // Only the established SKILL.md date mirror is allowed.
+    const withoutDate=text.replace(/^\s*updated_at:\s*['"]?\d{4}-\d{2}-\d{2}['"]?\s*$/gm,'');
+    expect(withoutDate).not.toContain('updated_at');
+  }
+  const receiver=fixture();receiver.apply(['ingest-from',out]);
+  expect(manifest(receiver,'export-history').provenance_meta.updated_by).toBe('cli');
+  expect(receiver.run(['validate']).ok).toBe(true);
+},60000);
+
+it('upstream update and snapshot restore record new changes without editing the snapshot',()=>{
+  const f=fixture(),source=path.join(f.base,'upstream');
+  writeSkill(source,'upstream-history');
+  f.apply(['ingest-from',source]);
+  fs.appendFileSync(path.join(source,'SKILL.md'),'\nUpdated upstream instructions.\n');
+  f.apply(['update','upstream-history','--from',source,'--no-sync','--force']);
+  expect(manifest(f,'upstream-history').provenance_meta.updated_by).toMatch(/^upstream:/);
+  const snapshots=path.join(f.root,'private/updates/upstream-history');
+  const before=fs.readdirSync(snapshots).map(name=>({name,text:fs.readFileSync(path.join(snapshots,name,'skill.yaml'),'utf8')}));
+  f.apply(['update','upstream-history','--restore-snapshot','--force']);
+  expect(manifest(f,'upstream-history').provenance_meta.updated_by).toBe('cli');
+  for(const snapshot of before)expect(fs.readFileSync(path.join(snapshots,snapshot.name,'skill.yaml'),'utf8')).toBe(snapshot.text);
+},60000);
+
+it('stateless MCP labels come from each request and never inherit a previous client',()=>{
+  const f=fixture(),version={'io.modelcontextprotocol/protocolVersion':'2026-07-28'};
+  const replies=f.mcp([{method:'initialize',params:{clientInfo:{name:'earlier-client'}}},
+    ...[{...version,'io.modelcontextprotocol/clientInfo':{name:'stateless-client'}},version,{...version,clientInfo:{name:'pitbox-ui'}}].map(meta=>({method:'tools/call',params:{name:'lifecycle_request',_meta:meta,arguments:{skill:'pitbox',action:'activate'}}}))]);
+  const actors=replies.slice(1).map(reply=>{
+    const queued=JSON.parse(reply.result.content[0].text);expect(queued.queued).toBe(true);
+    return JSON.parse(fs.readFileSync(path.join(f.root,'registry/_requests',queued.request_id+'.json'),'utf8')).actor;
+  });
+  expect(actors).toEqual(['mcp:stateless-client','mcp:agent','mcp:pitbox-ui']);
+},60000);

@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+  schedule:
+    - cron: '23 2 * * *'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nuxt builds need Node 22; keep the CLI/runtime gate on both supported lanes.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Remember UI build runtime
+        shell: bash
+        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "PITBOX_BUILD_NODE=" + process.execPath + "\n")'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      # Root tests import UI handlers; generate their Nuxt types on every lane.
+      - name: Prepare UI test prerequisites
+        if: hashFiles('ui/package-lock.json') != ''
+        working-directory: ui
+        run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - name: Offline CLI and MCP E2E
+        timeout-minutes: 15
+        env:
+          npm_config_offline: 'true'
+          npm_config_update_notifier: 'false'
+        run: npm run test:e2e
+      - run: npm run test:gate
+      # The local UI ships with the package; these checks also cover its source.
+      # Nuxt 4 needs Node 22.20+, so the UI runs on the Node 22 lanes only.
+      # bash (-eo pipefail) stops at the first failing command on every OS.
+      - name: UI checks and build
+        if: hashFiles('ui/package-lock.json') != '' && matrix.node == 22
+        working-directory: ui
+        shell: bash
+        run: |
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+      # These checks need ui/.output, so they follow the build and share its lane.
+      - name: Built UI HTTP checks
+        if: hashFiles('ui/package-lock.json') != '' && matrix.node == 22
+        env:
+          PITBOX_REQUIRE_BUILT_UI: '1'
+        run: node node_modules/vitest/vitest.mjs run tests/ui-built.test.mjs
+
+  # A stranger installs the packed npm tarball, outside this checkout,
+  # with a fresh HOME, on every supported OS and Node version.
+  tarball:
+    if: github.event_name != 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+        node: [22, 24]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Nuxt builds need Node 22; keep the CLI/runtime gate on both supported lanes.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Remember UI build runtime
+        shell: bash
+        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "PITBOX_BUILD_NODE=" + process.execPath + "\n")'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Prepare UI test prerequisites
+        if: hashFiles('ui/package-lock.json') != ''
+        working-directory: ui
+        run: npm ci
+      - run: npm pack
+      - name: Stranger install from the tarball
+        shell: bash
+        run: |
+          set -eo pipefail
+          base="$(mktemp -d)"
+          home="$(mktemp -d)"
+          export HOME="$home" USERPROFILE="$home"
+          version="$(node -p "require('./package.json').version")"
+          tarball="$(pwd)/pitbox-${version}.tgz"
+          # npm exec names the bin explicitly; bare `npx <file.tgz>` exits 0 without running it on Windows with npm 11.
+          npm exec --yes --package "$tarball" -- pitbox --help
+          cd "$base"
+          npm exec --yes --package "$tarball" -- pitbox init demo --yes
+          cd demo
+          npm exec --yes --package "$tarball" -- pitbox doctor
+
+  stress:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Offline sequential stress scenarios
+        timeout-minutes: 10
+        env:
+          npm_config_offline: 'true'
+          npm_config_update_notifier: 'false'
+        run: npm run test:stress

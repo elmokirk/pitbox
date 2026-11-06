@@ -1,0 +1,35 @@
+node_modules/
+tests/stress/results/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+private/local/**
+!private/local/.gitkeep
+private/updates/**
+
+__pycache__/
+*.pyc
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+
+# Pitbox ingest: raw drops + processed originals are local-only, never published
+ingest/raw/**
+ingest/processed/**
+ingest/ledger.yaml
+ingest/locks/
+!ingest/README.md
+
+# Settings are instance state (L2) - never committed; example is tracked
+registry/pitbox.settings.json
+# Scan receipts are private instance state; product export never includes them.
+registry/scan-state.json
+registry/scan-state.lock*
+# Curated Pack membership is local instance state; explicitly add only to a private Git repository.
+registry/packs.yaml
+
+# Incoming MCP requests are private runtime state, not product commits.
+# Removing them from the index does not erase historical private Git objects.
+registry/_requests/

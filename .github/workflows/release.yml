@@ -1,0 +1,125 @@
+name: Release
+
+# Publish a pushed v* tag to npm through trusted publishing (OIDC).
+# The short-lived GitHub OIDC token authorizes the publish; the workflow carries no
+# long-lived npm credential. Prerequisites on npmjs.com: the pitbox package is linked
+# to this repository, release.yml and the npm-release environment as a trusted publisher.
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify-release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify release tag
+        shell: bash
+        run: |
+          node <<'NODE'
+          const {version}=JSON.parse(require('node:fs').readFileSync('package.json','utf8'));
+          if(process.env.GITHUB_REF!==`refs/tags/v${version}`){
+            console.error('Release requires a v tag matching package.json version.');
+            process.exit(1);
+          }
+          NODE
+  ci:
+    needs: verify-release
+    uses: ./.github/workflows/ci.yml
+  release:
+    needs: [verify-release, ci]
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      contents: read
+      id-token: write # Trusted publishing exchanges this for a short-lived npm token.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      # Nuxt builds need Node 22; the publish lane runs Node 24 and keeps the build runtime.
+      - name: Remember UI build runtime
+        shell: bash
+        run: node -e 'require("node:fs").appendFileSync(process.env.GITHUB_ENV, "PITBOX_BUILD_NODE=" + process.execPath + "\n")'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+      - name: Upgrade npm for trusted publishing
+        run: npm install -g npm@11.12.1
+      # Packing for a publish requires the owner's deny terms (private/local is gitignored).
+      # GitHub masks the secret; register each line too so path findings cannot expose a term.
+      # The package scanner reports locations/codes rather than matched private values.
+      - name: Provide owner deny terms
+        shell: bash
+        run: |
+          test -n "$PITBOX_DENY_TERMS"
+          while IFS= read -r term; do
+            test -z "$term" && continue
+            term="${term//'%'/'%25'}"
+            term="${term//$'\r'/'%0D'}"
+            printf '::add-mask::%s\n' "$term"
+          done <<< "$PITBOX_DENY_TERMS"
+          mkdir -p private/local
+          printf '%s\n' "$PITBOX_DENY_TERMS" > private/local/export-deny-terms.txt
+        env:
+          PITBOX_DENY_TERMS: ${{ secrets.PITBOX_DENY_TERMS }}
+      - run: npm ci
+      - name: Prepare UI test prerequisites
+        if: hashFiles('ui/package-lock.json') != ''
+        working-directory: ui
+        run: npm ci
+      - run: npm run lint
+      - run: npm test
+      # The UI source gate runs on the Node 22 build runtime, like the CI lane that owns it.
+      - name: UI checks and build
+        if: hashFiles('ui/package-lock.json') != ''
+        working-directory: ui
+        shell: bash
+        run: |
+          export PATH="$(dirname "$PITBOX_BUILD_NODE"):$PATH"
+          npm run lint
+          npm run typecheck
+          npm test
+          npm run build
+      - name: Pack release artifact
+        shell: bash
+        env:
+          PITBOX_RELEASE: '1'
+        run: |
+          mkdir -p "$RUNNER_TEMP/pitbox-release"
+          npm pack --json --pack-destination "$RUNNER_TEMP/pitbox-release" > "$RUNNER_TEMP/pitbox-release/manifest.json"
+          node <<'NODE'
+          const fs=require('node:fs'),path=require('node:path');
+          const manifest=path.join(process.env.RUNNER_TEMP,'pitbox-release','manifest.json');
+          const [packed]=JSON.parse(fs.readFileSync(manifest,'utf8'));
+          fs.appendFileSync(process.env.GITHUB_ENV,`PITBOX_RELEASE_TARBALL=${path.join(path.dirname(manifest),packed.filename)}\nPITBOX_RELEASE_MANIFEST=${manifest}\n`);
+          NODE
+          (cd "$RUNNER_TEMP/pitbox-release" && sha256sum *.tgz > SHA256SUMS)
+          cat "$RUNNER_TEMP/pitbox-release/SHA256SUMS"
+      - name: Test release artifact
+        run: npm run test:gate
+      - name: Built UI HTTP checks
+        env:
+          PITBOX_REQUIRE_BUILT_UI: '1'
+        run: node node_modules/vitest/vitest.mjs run tests/ui-built.test.mjs
+      - name: Publish to npm
+        shell: bash
+        run: |
+          (cd "$RUNNER_TEMP/pitbox-release" && sha256sum --check SHA256SUMS)
+          npm publish "$PITBOX_RELEASE_TARBALL" --ignore-scripts

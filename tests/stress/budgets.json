@@ -1,0 +1,8 @@
+{
+  "audit-500x6": 8000,
+  "audit-1500x6": 30000,
+  "sync-100x3": 134232,
+  "adopt-50": 15087,
+  "mcp-registry": 3408,
+  "mixed-load-campaign": 900000
+}

@@ -1,0 +1,397 @@
+// pitbox requests list|show|approve|deny|dedupe: owner review of the MCP request queue.
+import {projectionPlan,refreshProjections} from './registry.mjs';
+// Approving a proposal applies its files after the reviewed plan; other kinds record the decision and name the command.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {writeManifest,assertManifestCurrent} from '../lib/manifest.mjs';
+import {resolveActor} from '../lib/actor.mjs';
+import {root,fail,records,skill,planReference,checkPlanReference,actionLock,opsAppend,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
+import {envelope,emit} from '../lib/json-envelope.mjs';
+import {parseRequest,triagePlan,applyDecision,sortForTriage,staleness,requestCompleted} from '../lib/requests.mjs';
+import {CATEGORIES,sha256,bundleHash,validateWorkspace,writeYaml,syncMirrors,recordForDir} from '../lib/workspace.mjs';
+import {inspectSkill,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
+import {validateProposal} from '../lib/proposal-paths.mjs';
+import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
+import {assertUnlinkedPath,compareSides,directorySide,inMemorySide} from '../lib/copy-diff.mjs';
+import {materialSourceDiffFromMaps} from '../lib/source-diff.mjs';
+import {loadRecord} from './sync.mjs';
+import {copyTree,manifestTemplate,normalizedCandidate,candidateUnit,stageUnits} from './ingest.mjs';
+import {sanitizeFolder} from '../lib/naming.mjs';
+import {walkFiles} from '../lib/hashing.mjs';
+import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
+
+export const isProposal=request=>request.kind==='propose_skill'||request.action==='propose';
+
+// Validate and bound the proposal files once; every consumer uses these entries.
+function proposalEntries(request){
+  if(!Array.isArray(request.files)||request.files.length>30||request.files.some(file=>typeof file?.path!=='string'||typeof file.content!=='string'||file.content.length>256*1024))fail('Invalid proposal files; expected at most 30 bounded path/content entries.');
+  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(request.skill)||request.skill.length>128)fail('Invalid proposal Skill name');
+  return validateProposal(request.skill,request.files).map((rel,index)=>[rel,Buffer.from(request.files[index].content,'utf8')]);
+}
+
+// Diff shape shared with pitbox diff: proposed files versus the Skill's current workspace copy.
+// A proposal replaces only the files it names, so workspace-only files never show up as removed here.
+export function proposalDiff(request){
+  const entries=proposalEntries(request);
+  const rs=records();
+  const rec=rs.find(record=>record.manifest?.name===request.skill);
+  const workspace=rec?directorySide(rec.dir):{files:new Map(),truncated:false};
+  const result=compareSides(workspace,inMemorySide(entries));
+  const proposed=new Map(entries.map(([rel])=>[rel,true]));
+  const files=result.files.filter(file=>proposed.has(file.path));
+  const counts={added:0,removed:0,changed:0,same:0};
+  for(const file of files)counts[file.status]++;
+  return {
+    rec,
+    diff:{
+      skill:request.skill,
+      workspace:rec?{path:rec.dir}:{path:null},
+      compared:{request:request.id},
+      newer:result.newer,
+      total_changed_lines:result.total_changed_lines,
+      counts,
+      files,
+      truncated:result.truncated,
+      hunks_omitted:result.hunks_omitted
+    }
+  };
+}
+
+// A high scan finding blocks applying a proposal unless the owner records a review reason.
+export function proposalScanGuard(unit,opts){
+  const errors=[],warnings=[];
+  const high=unit?.scan.summary.high||0;
+  if(opts.allowFindings!==undefined&&(!String(opts.allowFindings).trim()||String(opts.allowFindings).length>1000))fail('--allow-findings requires a review reason (1 to 1000 characters)');
+  if(!high)return {errors,warnings};
+  if(opts.allowFindings===undefined){
+    errors.push({code:'scan-high',message:`${unit.name}: ${high} high scan finding(s); review or supply --allow-findings <reason>`});
+    return {errors,warnings};
+  }
+  const reason=String(opts.allowFindings);
+  if(!reason.trim()||reason.length>1000)fail('--allow-findings requires a review reason (1 to 1000 characters)');
+  warnings.push({type:'scan-override',message:`High scan findings explicitly allowed: ${reason}`});
+  return {errors,warnings};
+}
+
+// The exact command the owner runs next after approving a record-only request kind.
+export function nextCommandFor(request){
+  const targets=(request.targets||[]).filter(Boolean);
+  switch(request.action){
+    case 'activate':return `pitbox activate ${request.skill}`;
+    case 'deactivate':return `pitbox deactivate ${request.skill}`;
+    case 'sync':return targets.length?`pitbox sync ${request.skill} --target ${targets.join(',')}`:`pitbox sync ${request.skill}`;
+    case 'unsync':return targets.length?targets.map(target=>`pitbox deactivate ${request.skill} --harness ${target}`).join('\n'):'Ask the agent to re-request with targets; reject this request.';
+    default:return `run the approved ${request.action} action yourself`;
+  }
+}
+
+function nextPatch(version){
+  const match=/^(\d+)\.(\d+)\.(\d+)/.exec(String(version));
+  return match?`${match[1]}.${match[2]}.${Number(match[3])+1}`:String(version);
+}
+
+const proposalCategory=request=>CATEGORIES.includes(request.category)?request.category:'misc';
+const proposalActor=request=>request.actor?.startsWith('mcp:')?resolveActor({client:request.actor.slice(4)}):resolveActor({client:''});
+const proposalProvenance=request=>({layer:'external',origin:'agent-proposal',origin_url:null,origin_ref:'',updated_by:proposalActor(request),origin_note:`applied from approved request ${request.id}; source path withheld`});
+const proposalScanOptions=opts=>({...opts,strict:false,noStrict:true});
+
+// Build the exact normalized candidate before any workspace mutation. The scan includes
+// existing files, and every destination is checked for links before it can be replaced.
+function prepareProposal(request){
+  const entries=proposalEntries(request),rs=records();
+  const rec=rs.find(record=>record.manifest?.name===request.skill);
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-proposal-'));
+  try{
+    let dir=temp,version=null;
+    if(rec){
+      assertUnlinkedPath(rec.dir);
+      for(const [rel] of entries)assertUnlinkedPath(path.join(rec.dir,...rel.split('/')));
+      copyTree(rec.dir,temp,{rejectSymlinks:true});
+    }
+    const oldMap=new Map();
+    for(const [rel,bytes] of entries){
+      const dest=path.join(temp,...rel.split('/'));
+      if(fs.existsSync(dest))oldMap.set(rel,fs.readFileSync(dest));
+      fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes);
+    }
+    if(rec){
+      version=materialSourceDiffFromMaps(oldMap,new Map(entries)).changed?nextPatch(rec.manifest.version):String(rec.manifest.version);
+      writeYaml(path.join(temp,'skill.yaml'),{...rec.manifest,version});
+      syncMirrors(loadRecord(temp));
+      const validation=validateWorkspace(root,rs.map(record=>record.dir===rec.dir?{...recordForDir(root,temp),relDir:rec.relDir}:record));
+      if(validation.errors.length)fail(`Invalid proposal: ${validation.errors.join('; ')}`);
+    }else{
+      const normalized=normalizedCandidate({dir:temp,name:request.skill},{category:proposalCategory(request),prov:proposalProvenance(request),tpl:manifestTemplate()});
+      try{dir=candidateUnit({dir:temp,name:request.skill},normalized).dir;fs.cpSync(dir,path.join(temp,'normalized'),{recursive:true});}
+      finally{fs.rmSync(normalized,{recursive:true,force:true});}
+      dir=path.join(temp,'normalized');
+    }
+    return {temp,dir,rec,entries,version,unit:inspectSkill(dir,request.skill)};
+  }catch(error){fs.rmSync(temp,{recursive:true,force:true});throw error;}
+}
+
+// Only called with the candidate prepared under writeRequestDecision's still-held writer lock.
+function applyProposal(request,opts,prepared){
+  const {dir,rec,entries,version,unit}=prepared;
+  const guard=proposalScanGuard(unit,opts);if(guard.errors.length)fail(guard.errors[0].message);
+  const installed=scanHarnessInstallations().has(request.skill);
+  if(!rec){
+    const [staged]=stageUnits([{dir,name:request.skill}],{
+      category:proposalCategory(request),tpl:manifestTemplate(),rs:records(),provenance:proposalProvenance(request),
+      ledgerOrigin:'agent-proposal',idPrefix:'request',idSource:request.id,scanOptions:proposalScanOptions(opts)
+    });
+    return {target:staged.targetRel,files:entries.map(([rel])=>rel),new_skill:true,lifecycle:'in-progress',installed_copies_older:installed};
+  }
+  const files=[...new Set([...entries.map(([rel])=>rel),'SKILL.md','skill.yaml'])],backups=new Map();
+  for(const rel of files){
+    const dest=path.join(rec.dir,...rel.split('/'));assertUnlinkedPath(dest);
+    backups.set(rel,fs.existsSync(dest)?fs.readFileSync(dest):null);
+  }
+  assertManifestCurrent(rec);
+  // External editors do not take our lock. Retained paths must still be safe,
+  // and the selected source must still match the candidate's original input.
+  walkFiles(rec.dir,(file,entry)=>{
+    if(entry.isSymbolicLink())fail('Links and junctions are blocked');
+    assertUnlinkedPath(file);
+  },{maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH,skip:entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc')});
+  if(bundleHash(rec.dir)!==rec.contentSha256)fail('Proposal source changed meanwhile; preview again');
+  let manifestApplied=false;
+  try{
+    for(const rel of files){
+      const dest=path.join(rec.dir,...rel.split('/'));fs.mkdirSync(path.dirname(dest),{recursive:true});
+      if(rel==='skill.yaml'){writeManifest(rec,loadRecord(dir).manifest,proposalActor(request));manifestApplied=true;}
+      else atomicWriteFile(dest,fs.readFileSync(path.join(dir,...rel.split('/'))));
+    }
+    recordScans([inspectSkill(rec.dir,request.skill)]);
+  }catch(error){
+    for(const [rel,bytes] of backups){
+      if(rel==='skill.yaml'&&!manifestApplied)continue;
+      const dest=path.join(rec.dir,...rel.split('/'));
+      if(bytes===null)fs.rmSync(dest,{force:true});
+      else if(rel==='skill.yaml')writeManifest(recordForDir(root,rec.dir),bytes.toString('utf8'),undefined,{stamp:false});
+      else atomicWriteFile(dest,bytes);
+    }
+    throw error;
+  }
+  return {target:rec.relDir,files:entries.map(([rel])=>rel),new_skill:false,lifecycle:rec.manifest.lifecycle,version_from:String(rec.manifest.version),version_to:version,installed_copies_older:installed};
+}
+
+function approvalScan(request,opts){
+  return withWorkspaceRead(root,()=>readApprovalScan(request,opts));
+}
+
+function readApprovalScan(request,opts){
+  if(request.kind==='sync_request'||request.action==='sync'){
+    const record=skill(request.skill,records());
+    const units=[inspectSkill(record.dir,record.manifest.name)];
+    return {units,review:scanReview(units,opts,{beforeSync:true})};
+  }
+  if(!isProposal(request))return {units:[],review:scanReview([],opts)};
+  const prepared=prepareProposal(request);
+  try{return preparedApprovalScan(prepared,opts);}
+  finally{fs.rmSync(prepared.temp,{recursive:true,force:true});}
+}
+
+function preparedApprovalScan({rec,unit},opts){
+  // Bind the source read during preparation, not a later external edit.
+  // An absent marker makes a concurrently created Skill invalidate the preview.
+  const units=[{...unit,hash:rec?planReference('proposal-workspace',{bundle:rec.contentSha256,manifest:rec.manifestSha256||sha256(rec.manifestText)}):'absent'}];
+  return {units,review:scanReview(units,proposalScanOptions(opts))};
+}
+
+export const REQUESTS_DIR=()=>path.join(root,'registry','_requests');
+
+export function readRequests(){
+  const dir=REQUESTS_DIR();
+  if(!fs.existsSync(dir))return [];
+  const out=[];
+  for(const f of fs.readdirSync(dir)){
+    if(!f.endsWith('.json'))continue;
+    try{const r=parseRequest(fs.readFileSync(path.join(dir,f),'utf8'),f);if(r)out.push(r);}catch{}
+  }
+  return out;
+}
+
+export function requireRequestId(id){if(!/^[a-z0-9-]+$/.test(String(id)))fail('invalid request ID');}
+
+export function readRequestDraft(id){
+  requireRequestId(id);
+  const file=path.join(REQUESTS_DIR(),id+'.json');
+  if(!fs.existsSync(file)||!fs.lstatSync(file).isFile()||fs.lstatSync(file).isSymbolicLink())fail(`unknown request: ${id}`);
+  if(fs.statSync(file).size>1024*1024)fail('request exceeds local detail limit (1 MiB)');
+  const text=fs.readFileSync(file,'utf8');
+  let request;
+  try{request=JSON.parse(text);}catch{fail(`corrupt request file: ${id}`);}
+  if(!request||Array.isArray(request)||typeof request!=='object'||request.id!==id||!request.skill||!request.action)fail(`corrupt request file: ${id}`);
+  return {request,text};
+}
+
+export function requestDecisionRef(id,decision,text,answers,reason,skillHash=null,allowFindings=null){
+  return planReference('requests decision',{id,decision,request_sha256:sha256(text),answers,reason,allowFindings,...(skillHash?{skill_scan:skillHash}:{})});
+}
+
+export function writeRequestDecision(id,decision,answers=[],reason='',opts={}){
+  requireRequestId(id);
+  const lock=actionLock('request-decisions.lock');
+  let workspaceLock=null,prepared=null;
+  try{
+    if(decision==='approved')workspaceLock=actionLock();
+    const {request,text}=readRequestDraft(id);
+    if(request.status!=='pending')fail(`request ${id} is already ${request.status}`);
+    if(decision==='approved'&&request.action==='unsync'&&!request.targets?.length)fail('Ask the agent to re-request with targets; reject this request.');
+    if(decision==='approved'&&isProposal(request))prepared=prepareProposal(request);
+    const {units,review}=prepared?preparedApprovalScan(prepared,opts):decision==='approved'?approvalScan(request,opts):{units:[],review:scanReview([],opts)};
+    const guard=decision==='approved'&&isProposal(request)?proposalScanGuard(units[0],opts):{errors:[],warnings:[]};
+    checkPlanReference(opts,requestDecisionRef(id,decision,text,answers,reason,units[0]?.hash,opts.allowFindings));
+    if(review.errors.length)throw Object.assign(new Error(review.errors.map(error=>error.message).join('; ')),{code:review.errors[0].code});
+    if(guard.errors.length)throw Object.assign(new Error(guard.errors[0].message),{code:guard.errors[0].code,hint:'review or supply --allow-findings <reason>'});
+    // Files first, decision second: a failed apply leaves the request pending and retryable.
+    const applied=decision==='approved'&&isProposal(request)?applyProposal(request,opts,prepared):null;
+    const d=applyDecision(request,decision,{answers,decided_by:'workspace-owner',reason});
+    if(applied&&opts.allowFindings!==undefined)d.findings_override=String(opts.allowFindings).trim();
+    atomicWriteFile(path.join(REQUESTS_DIR(),id+'.json'),JSON.stringify(d,null,2));
+    // Resolved requests free pending slots; their filenames retain the daily quota.
+    atomicWriteFile(path.join(REQUESTS_DIR(),id+'.resolved'),'');
+    const warnings=[];
+    if(applied)refreshProjections(warnings);
+    opsAppend({command:'requests '+(decision==='approved'?'approve':'deny'),skill:request.skill,harnesses:[],result:0,...(applied?{actor:proposalActor(request)}:{}),request:id,answers});
+    return {decision:d,applied,warnings};
+  }finally{
+    try{if(prepared)fs.rmSync(prepared.temp,{recursive:true,force:true});}
+    finally{try{workspaceLock?.release();}finally{lock.release();}}
+  }
+}
+
+export async function requestsCommand(sub,rest,opts){
+  if(sub==='show'){
+    const id=rest[0];
+    if(!id||rest.length!==1)fail('Usage: pitbox requests show <id> [--diff] --json');
+    const {request}=readRequestDraft(id);
+    if(opts.diff){
+      if(!isProposal(request))fail('--diff needs a propose_skill request');
+      const {rec,diff}=proposalDiff(request);
+      const lines=[
+        `Proposal ${id} for ${request.skill}:`,
+        rec?`Workspace copy: ${rec.dir}`:'New Skill: every proposed file is added',
+        `${diff.counts.added} added, ${diff.counts.changed} changed, ${diff.counts.same} same of ${diff.files.length} proposed file(s); a proposal replaces only the files it names.`,
+        JSON.stringify(request,null,2)
+      ];
+      report(opts,{command:'requests show',data:{request,diff}},lines);
+      return;
+    }
+    report(opts,{command:'requests show',data:{request}},JSON.stringify(request,null,2));
+    return;
+  }
+  if(sub==='list'||!sub){
+    const all=readRequests();
+    const ttl=opts.ttl===undefined?7:Number(opts.ttl);
+    if(!Number.isInteger(ttl)||ttl<1||ttl>365)fail('--ttl must be a whole number between 1 and 365');
+    const plan=triagePlan(all,{ttlDays:ttl});
+    if(opts.json){
+      const completion={};
+      const summary=r=>({
+        id:r.id,skill:r.skill,action:r.action,targets:r.targets,reason:r.reason,
+        questions_count:r.questions?.length||0,files_count:r.files?.length||0,
+        requested_by:r.requested_by,requested_at:r.requested_at,age_days:staleness(r,Date.now(),ttl).age_days,
+        completed:requestCompleted(r,root,completion)
+      });
+      const pending=sortForTriage(plan.fresh).map(summary);
+      const decided=all.filter(r=>['approved','denied'].includes(r.status)).map(r=>({...summary(r),status:r.status,decided_at:r.decided_at||null,decision_reason:r.decision_reason||''}));
+      const data={pending,decided,stale:plan.stale.map(s=>s.request.id),duplicates:plan.dupes.map(d=>d.id)};
+      emit(envelope({command:'requests list',data}));
+      return;
+    }
+    console.log(`Pending requests (oldest first), TTL ${ttl}d:`);
+    for(const r of sortForTriage(plan.fresh)){
+      const s=staleness(r,Date.now(),ttl);
+      const targets=r.targets.length?` [${r.targets.join(',')}]`:'';
+      const age=s.age_days!==null?` (${Math.floor(s.age_days)}d old)`:'';
+      const reason=r.reason?`: ${String(r.reason).slice(0,60)}`:'';
+      console.log(`  ${r.id}  ${r.action.padEnd(10)} ${r.skill.padEnd(28)} by ${r.requested_by}${targets}${age}${reason}`);
+    }
+    if(plan.stale.length)console.log(`STALE (${plan.stale.length}, > TTL): ${plan.stale.map(s=>s.request.id).join(', ')}`);
+    if(plan.dupes.length)console.log(`DUPLICATES (same request scope, keep newest): ${plan.dupes.map(d=>d.id).join(', ')}`);
+    if(!all.length)console.log('  (queue empty)');
+    return;
+  }
+  if(sub==='deny'||sub==='approve'){
+    scanStrict(opts);
+    const id=rest[0];
+    if(!id)fail('Usage: pitbox requests approve|deny <id> [--answers a,b] [--reason X]');
+    requireRequestId(id);
+    const {request:pending,text}=readRequestDraft(id);
+    if(pending.status!=='pending')fail(`request ${id} is already ${pending.status}`);
+    if(sub==='approve'&&pending.action==='unsync'&&!pending.targets?.length)fail('Ask the agent to re-request with targets; reject this request.');
+    const answers=String(opts.answers||'').split(',').map(x=>x.trim()).filter(Boolean);
+    const decision=sub==='approve'?'approved':'denied';
+    const proposal=sub==='approve'&&isProposal(pending);
+    const {units,review}=sub==='approve'?approvalScan(pending,opts):{units:[],review:scanReview([],opts)};
+    const guard=proposal?proposalScanGuard(units[0],opts):{errors:[],warnings:[]};
+    const mergedReview={...review,errors:[...review.errors,...guard.errors],warnings:[...review.warnings,...guard.warnings]};
+    const planRef=requestDecisionRef(id,decision,text,answers,opts.reason||'',units[0]?.hash,opts.allowFindings);
+    checkPlanReference(opts,planRef);
+    const targets=pending.targets||[];
+    const detail=[sub,pending.kind,pending.action,pending.skill].filter(Boolean).join(' ')+(targets.length?` for ${targets.join(', ')}`:'')+(answers.length?`; ${answers.length} answer(s)`:'');
+    const request={id,skill:pending.skill,action:pending.action,targets,reason:pending.reason,questions:pending.questions||[]};
+    let plan;
+    if(proposal){
+      const {rec,diff}=proposalDiff(pending);
+      const destination=rec?rec.relDir:`skills/in-progress/${proposalCategory(pending)}/${sanitizeFolder(pending.skill)}`;
+      plan=[{type:'apply',target:pending.skill,detail:rec
+        ?`write ${diff.files.length} file(s) into ${rec.relDir} in place (lifecycle ${rec.manifest.lifecycle} unchanged)`
+        :`write ${diff.files.length} file(s) into ${destination} (new Skill, lifecycle in-progress)`,
+        files:diff.files.map(file=>({path:file.path,status:file.status})),
+        ...(units.length?scanFields(units[0]):{})},...projectionPlan];
+    }else{
+      plan=[{type:'decision',target:id,detail,...(units.length?{scan:units[0].scan}:{})}];
+    }
+    const preview={command:'requests '+sub,plan,warnings:mergedReview.warnings,data:{plan_ref:planRef,request}};
+    if(scanBlocked('requests '+sub,opts,mergedReview,plan,preview.data))return;
+    if(await previewOrConfirm(opts,preview,`${sub} ${pending.action} ${pending.skill} (${id})?${review.question}`,review.lines)!=='apply')return;
+    const {decision:d,applied,warnings}=writeRequestDecision(id,decision,answers,opts.reason||'',opts);
+    const lines=[`PASS ${id} -> ${d.status}${answers.length?` (answers: ${answers.join(' | ')})`:''}`];
+    const actions=[{type:'decision',target:id,result:d.status}];
+    let data={request:d};
+    if(applied){
+      actions.push({type:'apply',target:pending.skill,result:`${applied.files.length} file(s) written into ${applied.target}`});
+      data={request:d,applied:{...applied}};
+      lines.push(`PASS ${pending.skill}: ${applied.files.length} file(s) written into ${applied.target}${applied.new_skill?' (new Skill, lifecycle in-progress)':` (in place, lifecycle ${applied.lifecycle} unchanged)`}`);
+      if(applied.version_to&&applied.version_to!==applied.version_from)lines.push(`PASS ${pending.skill}: version ${applied.version_from} -> ${applied.version_to}`);
+      if(applied.installed_copies_older){data.notice='Installed copies are now older than the workspace; review them under Installations.';lines.push(data.notice);}
+    }else if(sub==='approve'){
+      const next=nextCommandFor(pending);
+      data={request:d,next_command:next};
+      lines.push(`Next: run the approved action: ${next}`);
+    }
+    report(opts,{command:`requests ${sub}`,actions,warnings:[...mergedReview.warnings,...warnings],data},lines);
+    return;
+  }
+  if(sub==='dedupe'){
+    const all=readRequests();
+    const plan=triagePlan(all,{ttlDays:7});
+    if(!plan.dupes.length&&!plan.stale.length){
+      report(opts,{command:'requests dedupe',data:{dupes:0,stale:0,note:'queue clean'}},'PASS queue clean (no duplicates, no stale).');
+      return;
+    }
+    const decisions=[
+      ...plan.dupes.map(request=>({id:request.id,reason:'duplicate of newer request'})),
+      ...plan.stale.map(entry=>({id:entry.request.id,reason:'stale (TTL exceeded)'}))
+    ];
+    const preview={command:'requests dedupe',plan:decisions.map(decision=>({type:'deny',target:decision.id,detail:decision.reason}))};
+    if(await previewOrConfirm(opts,preview,'Apply triage?',[`Will deny ${decisions.length} duplicate or stale request(s).`])!=='apply')return;
+    const actions=[],errors=[];
+    for(const decision of decisions){
+      try{writeRequestDecision(decision.id,'denied',[],decision.reason);actions.push({type:'deny',target:decision.id,result:'denied'});}
+      catch(error){errors.push({code:'triage-failed',message:`${decision.id}: ${error.message}`});}
+    }
+    report(opts,
+      {command:'requests dedupe',actions,errors,data:{dupes:plan.dupes.length,stale:plan.stale.length}},
+      `PASS ${actions.length} request(s) resolved${errors.length?`, ${errors.length} failed`:''}.`
+    );
+    if(errors.length)process.exitCode=1;
+    return;
+  }
+  fail('Usage: pitbox requests list [--json] [--ttl N] | dedupe | approve|deny <id> [--answers a,b] [--reason X]');
+}

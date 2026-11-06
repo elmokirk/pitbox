@@ -1,0 +1,9 @@
+# Line endings: Git stores text as LF and checks out LF everywhere.
+* text=auto eol=lf
+
+# Binary types present in the tree or produced for the docs (demo.gif).
+*.png binary
+*.gif binary
+*.ico binary
+# Preserve the exact bytes of upstream licence texts.
+THIRD-PARTY-NOTICES.md -text whitespace=cr-at-eol

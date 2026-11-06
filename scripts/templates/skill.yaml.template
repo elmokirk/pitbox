@@ -1,0 +1,12 @@
+schema_version: 1
+version: 0.1.0
+author: external
+publication: private
+lifecycle: in-progress
+repository: null
+artifact_type: skill
+runtime_scope: portable
+customization:
+  supported: false
+dependencies: []
+module: null

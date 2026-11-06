@@ -1,0 +1,46 @@
+// pitbox ops log [n] | ops clear: read or truncate registry/operations.jsonl.
+import fs from 'node:fs';
+import {fail,opsLogFile,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {envelope,emit} from '../lib/json-envelope.mjs';
+
+function opsRead(){
+  const f=opsLogFile();
+  if(!fs.existsSync(f))return [];
+  return fs.readFileSync(f,'utf8').split(/\r?\n/).filter(x=>x.trim()).map(line=>{
+    try{const entry=JSON.parse(line);return {...entry,actor:entry.actor||'unknown (before v0.1)'};}catch{return {ts:'?',raw:line};}
+  });
+}
+
+function opsLine(entry){
+  if(typeof entry.ts==='undefined')return entry.raw;
+  const harnesses=(entry.harnesses||[]).join(',');
+  const actor=entry.actor?.startsWith('mcp:')?`${entry.actor} (reported by the client)`:entry.actor;
+  return `${entry.ts} ${entry.command} ${entry.skill??'-'} -> [${harnesses}] exit=${entry.result} actor=${actor} machine=${entry.machine??'-'}`;
+}
+
+export async function opsCommand(sub,argsRest,opts){
+  if(sub==='log'){
+    const n=Math.max(0,parseInt(String(argsRest[0]??'20'),10)||20);
+    const all=opsRead();
+    if(opts.json){
+      emit(envelope({command:'ops log',data:{entries:all.slice(-n).reverse()}}));
+      return;
+    }
+    const rows=all.slice(-n);
+    for(const entry of rows)console.log(opsLine(entry));
+    console.log(`\n(${rows.length} of ${all.length} ops entries)`);
+    return;
+  }
+  if(sub==='clear'){
+    const count=opsRead().length;
+    const preview={command:'ops clear',plan:[{type:'truncate',target:'registry/operations.jsonl',detail:`${count} entries`}]};
+    if(await previewOrConfirm(opts,preview,`Truncate registry/operations.jsonl (${count} entries)?`)!=='apply')return;
+    fs.writeFileSync(opsLogFile(),'','utf8');
+    report(opts,
+      {command:'ops clear',actions:[{type:'truncate',target:'registry/operations.jsonl',result:`${count} entries removed`}]},
+      'PASS operations.jsonl truncated'
+    );
+    return;
+  }
+  fail('Usage: pitbox ops log [n] | ops clear --yes');
+}

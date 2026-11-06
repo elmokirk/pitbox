@@ -1,0 +1,9 @@
+{
+  "seeds": [53001, 53002, 53003],
+  "seed_duration_ms": 180000,
+  "total_wall_ms": 900000,
+  "operation_ms": 30000,
+  "warm_unloaded_p95_ms": 5000,
+  "warm_loaded_p95_ms": 10000,
+  "cold_p95_ms": 10000
+}

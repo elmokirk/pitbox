@@ -1,0 +1,189 @@
+---
+title: JSON contract
+description: The CLI --json envelope, exit codes, plan_ref flow, schema_version, stability tiers and the 0.x compatibility rule.
+navigation:
+  group: Reference
+  order: 3
+---
+
+# JSON contract
+
+> `pitbox --json` is the one programmatic API of Pitbox (ADR-002). The MCP server, a local UI or any script call the CLI and read this envelope; none of them adds rules of its own. Verify a command's help before scripting it; MCP tools return their own JSON result shapes.
+
+## Envelope shape
+
+```json
+{
+  "schema_version": 1,
+  "command": "sync",
+  "generated_at": "2026-09-21T14:00:00Z",
+  "ok": true,
+  "plan": [{"type": "install", "target": "your-skill -> claude-code"}],
+  "actions": [],
+  "errors": [],
+  "warnings": [],
+  "suggestions": [],
+  "data": {}
+}
+```
+
+## Field semantics
+
+| Field | Type | Meaning |
+|---|---|---|
+| `schema_version` | integer, currently `1` | Envelope contract version; present on every envelope, including errors and `--help --json` |
+| `command` | string | The invoked command (e.g. `"sync"`, `"ingest-from"`) |
+| `generated_at` | ISO 8601 UTC | When the envelope was created |
+| `ok` | boolean | `true` iff `errors[]` is empty AND no explicit `ok:false` |
+| `plan[]` | `{type, target, detail}` | Planned work on supported preview paths |
+| `actions[]` | `{type, target, detail?, result?}` | Work reported after execution |
+| `errors[]` | `{code, message, hint?}` | Presence sets `ok=false` in envelope output |
+| `warnings[]` | `{type, message, hint?}` | Non-fatal findings (e.g. `collision`, `deprecation`, `drift`) |
+| `suggestions[]` | `{type, target, payload}` | Structured data, never prose-only (e.g. rewrite suggestions) |
+| `data.invocation` | string[] | Single `sync` preview: executable and argument vector for the installer, or `[]` when no installation is needed. Batch `sync-all` previews put `invocation` on each plan entry. Display for review; do not execute it as a shell string. |
+| `data.requested_mode` | string | `sync` and `sync-all`: requested `copy`, `symlink` or `junction` mode; observed installation modes are verified separately after execution. |
+| `data` | any | Command-specific payload (search results, audit rows, etc.) |
+| `data.next_commands` | string[] when present | Suggested commands: bare status returns three workspace actions or init/adopt guidance with an absolute init path; successful Pack export returns Git and GitHub publication commands for the owner to review and run. These commands have not been executed. |
+
+## Edit plans and receipts
+
+`edit --json` returns `plan[0]` with `type: "edit"`, `target`, `file`, `from_version`, `to_version`, unchanged `lifecycle`, `scan` and `diff`. The diff uses the bounded copy-comparison format (`files`, `hunks`, counts and truncation markers). `data.plan_ref` covers current and proposed bundle hashes, the relative file path and any findings override reason. Apply requires `--yes --expect`; `--require-plan` also requires `--json`. Changed bytes invalidate the reference.
+
+Apply returns `actions: [{type: "edit", target: "your-skill", result: "updated"}]` and `data.installed_targets`, alongside the version fields. These targets are a rollout offer, not an installation receipt. A separate reviewed sync updates those targets. `scan-high` includes the proposed scan and diff in `plan`; source bytes remain unchanged. See [Edit](edit.md), [Local UI](../how-to/use-the-local-ui.md) and [Security scan](../guide/security-scan.md).
+
+## Scan data
+
+Ingest/add, all adopt forms, update, proposal-approval and sync-request-approval plan items carry `scan: {summary: {high, medium, low}, findings: [{rule, severity, file, line, excerpt}]}`. Paths are relative to the Skill, line `0` describes a whole file, secrets are masked and hidden characters escaped. Bundle items also carry `members: [{name, scan}]`. Sync, harness-sync and library-install plan items include `scan`; batch sync items include `scans: [{name, scan}]`. `scan --json` returns `data.skills: [{name, scan}]` and `data.recorded` after recording hashes. A blocked scan returns the findings in `plan` and writes no receipt.
+
+Preview scan findings use source body line numbers when normalization leaves the body unchanged. Findings in generated frontmatter carry `location: "normalized frontmatter"`; their `line` refers to the normalized header.
+
+Findings also appear as `warnings` with type `scan-finding` and fields `skill`, `rule`, `severity`, `file`, `line`, `excerpt`. A Skill without a receipt produces a `scan-missing` warning ("never scanned"); a receipt that no longer matches the current bytes produces a `scan-stale` warning ("changed since its last scan"). Both name the rescan command. For harness sync, strict errors apply only to Skills selected for installation or refresh; skipped and unchanged Skills keep their warnings. Strict mode returns `scan-high`, `scan-missing` and/or `scan-stale` errors, exit `1`, and no staging or installation. Read [Security scan](../guide/security-scan.md) before treating a clean scan as evidence of safety.
+
+## Copy diffs, batch adoption and proposal application
+
+`diff --json` returns the [bounded comparison shape](diff.md) in `data`; `requests show <id> --diff --json` returns it in `data.diff` alongside `data.request`. Old side is workspace, new side is compared/proposed content. Proposal diffs include only proposed paths. `lines_added` and `lines_removed` are numbers or `null` for unknown/binary counts; mtimes are ISO UTC or `null`. `truncated`, `hunks_omitted` and per-file `hunks_truncated` distinguish partial output. Total serialized comparison output is below 512 KiB, with room reserved for the envelope.
+
+`adopt --all` previews `data.plan_ref`, `adoptable`, `skipped: [{name, reason, paths, hint?}]` and `remaining`. Reasons are `already-governed` or `divergent-copies`. Apply returns `data.adopted`, the same skipped list and remaining count, with an action per staged Skill. `init --adopt all --yes --json` adds `data.adopt: {adopted, skipped, remaining}` and merges adoption warnings/errors; initialization can succeed while adoption fails. Without `--yes` only creation is previewed; JSON never prompts.
+
+Proposal approval lists file statuses and the normalized candidate scan in `plan`. Apply adds `data.applied` with target, files, new_skill, lifecycle and installed_copies_older; existing Skills also report version_from/version_to. When installations exist `data.notice` explains that installed copies are older. High findings require `--allow-findings <reason>` even with `--no-strict`; the reason participates in the plan ref and is saved as `data.request.findings_override`. Other approved request kinds return `data.next_command` without applying it. See [Review agent requests](../how-to/review-agent-requests.md).
+
+## schema_version and the 0.x rule
+
+Every envelope starts with `schema_version` (an integer, currently `1`). Check it before you read anything else:
+
+```js
+const env=JSON.parse(stdout);
+if(env.schema_version!==1)throw new Error(`unsupported Pitbox JSON contract ${env.schema_version}`);
+```
+
+The version changes only when the envelope itself breaks: a field is removed, renamed or changes type. New fields, new `data` keys and new error codes are additive and keep the version. While Pitbox is 0.x, a breaking change to the envelope or to a `stable` command ships only with a [changelog](../../../CHANGELOG.md) entry; from 1.0 on it needs a major version.
+
+## Exit codes
+
+| Exit code | Meaning |
+|---|---|
+| `0` | The command succeeded (`ok: true`). Previews without `--yes` also exit `0`. |
+| `1` | The command failed (`ok: false`): argument or validation error, blocked plan, stale `--expect`, or a failed action. Read `errors[]`. |
+
+Under `--json`, failures still print one envelope on stdout; nothing else is mixed in.
+
+## plan_ref flow
+
+Mutations follow plan/confirm on every surface:
+
+1. Preview: run the command with `--json` (and `--require-plan` for local UI callers). Nothing is written. The plan is in `plan[]`; commands that bind execution to the preview return `data.plan_ref`, 64 lowercase hex characters.
+2. Review: a human approves the plan.
+3. Execute: repeat the same command, name, options and target with `--expect PLAN_REF --yes --json` (plus `--require-plan` if the preview used it). The result is in `actions[]`.
+
+If the scope changed between preview and execution (source bytes, request, installed copies, selection), the command fails with `ok: false` and exit `1` before it writes anything. Request a fresh preview. See [local workflows](./local-workflows.md) for the commands that use this flow.
+
+## Stability tiers
+
+Every top-level command has a tier, shown in `pitbox --help` and in `pitbox --help --json` under `data.tiers`.
+
+| Tier | Commands | Promise |
+|---|---|---|
+| `stable` | `init`, `ingest-from`, `add`, `validate`, `sync`, `status`, `doctor` | Flags, exit codes and JSON fields follow the 0.x rule above: breaking changes only with a changelog entry. |
+| `advanced` | All other commands, for example `update`, `deactivate`, `harness`, `registry`, `search` | Supported and tested, but flags and `data` fields may change in any release. Changes are listed in the changelog. |
+| `experimental` | none in the public surface today | May change or be removed in any release. |
+
+The envelope fields themselves are the same for every tier; only `stable` commands also promise their `data` shape.
+
+## Supported behavior and limits
+
+1. `sync --json` and `sync-all --json` provide a plan without `--yes` and actions when executed with `--yes`. `sync-all` execution adds `data.run_id`, `data.pending`, and `data.paused` when `--max-batches N` intentionally stops early; `sync-all --status <run-id> --json` reads the private receipt. Incomplete non-interactive `sync` calls return an error envelope instead of prompting.
+2. `update <skill> --from <source> --json` previews a material change without applying it and returns `data.plan_ref`; `workspace-newer` or `direction-unknown` warnings require `--yes --expect PLAN_REF` to apply. Snapshot restore (`update <skill> --restore-snapshot --json`) also returns `data.plan_ref`, bound to the selected snapshot id and both file trees; non-interactive restore requires `--yes --expect PLAN_REF`. Successful execution reports an action. `requests approve|deny|dedupe`, `settings set`, `metadata-sync`, `registry build` and `ops clear` also have plan/result envelopes. Some commands still need contract work; consult the command reference before scripting them.
+3. A `--json` flag on one command is not evidence that another command supports it. Check [commands](./commands.md) and that command's help.
+4. Envelope timestamps and data read from the workspace can vary between calls.
+5. Local UI callers of single `sync`, `deactivate`, `ingest-from`, named `adopt`, and `requests approve|deny` use `--require-plan`: preview `data.plan_ref`, then execute with `--expect PLAN_REF --require-plan --yes --json`. A changed source/request/installation scope produces a failed envelope rather than a successful action. See [local workflows](./local-workflows.md) for remaining concurrency limits.
+
+## Usage patterns
+
+### Preview before execute
+
+```bash
+pitbox sync your-skill --target claude-code --json
+# inspect plan and errors before executing
+pitbox sync your-skill --target claude-code --yes --json
+# inspect actions and errors
+```
+
+### Machine consumption
+
+```bash
+pitbox search "marketing" --json | node -e "
+  let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{
+    const env=JSON.parse(d);
+    if(env.ok) env.data.results.forEach(r=>console.log(r.name, r.score));
+  });
+"
+```
+
+### MCP tool parity
+
+MCP `tools/call` returns JSON text in `content[].text`. Each tool's payload has its own fields, such as `queued` and `request_id` for proposals or `skills` for agent visibility. Parse the tool result by tool name rather than assuming the CLI envelope.
+
+## Error reporting
+
+Inspect `ok` and `errors[]` for the command you invoked. CLI validation and argument failures use `code: "failed"` with a specific message; batch operations use item-specific codes. There is no universal error-code vocabulary across CLI and MCP tools.
+
+| Code | Meaning |
+|---|---|
+| `failed` | CLI argument, validation, or install failure; read `message` |
+| `invalid-subpath` | GitHub URL subPath contains traversal segments |
+| `all-collided` | Every unit collided; nothing staged |
+| `strict-collision` | `--strict` mode: abort on any collision |
+| `sync-batch-failed` | One source/target batch failed; inspect the batch receipt |
+| `clone-failed` | An upstream repository could not be fetched during batch update |
+| `no-copied-skills` | A Pack has no included Skills; add an own Skill or use licensed `--copy-external`. Suppressed when member blockers already explain the failure. |
+| `nested-external` | An inseparable nested external Skill needs explicit `--copy-external` and its own LICENSE |
+| `invalid-reference` | External source lacks a supported GitHub repository URL or full pinned commit; archives, other URLs and external local paths cannot export |
+| `publish-blocked` | A member or required dependency failed the publication/privacy audit; review the named blocker and eligibility command |
+| `scan-high` | High findings block strict ingest/adopt/update or sync-request approval/scan/sync. Proposal application always blocks high findings unless --allow-findings records a reason. Pack export always blocks high findings unless its existing reviewed Skill override applies; generated-file findings cannot be overridden. |
+| `scan-missing` | Strict sync-family command blocked because the Skill has no scan receipt yet ("never scanned"); review, run `pitbox scan <skill>`, then preview again. |
+| `scan-limit` | A per-Skill file count over 1001 regular files, directory depth 8 exceeded, or `SKILL.md` over 1 MiB. The error names the Skill and a POSIX relative path. `scan --all` continues with other Skills, records their scans, removes over-limit receipts and exits 1; split this Skill, then rerun `pitbox scan <skill>`. |
+| `scan-stale` | Strict sync-family command blocked because the Skill changed since its last scan; review, run `pitbox scan <skill>`, then preview again. |
+| `license-required` | An external copy needs a root LICENSE file |
+| `unsafe-bundle` | A bundle or generated file could not be safely and fully inspected |
+| `missing-member` | A Pack member is absent or ambiguous |
+| `pack-drift` | A generated Pack path differs, is missing or is unexpected under `skills/`; text line endings are normalized |
+
+## Related pages
+
+- [Commands](./commands.md) for per-command flags.
+- [Local workflows](./local-workflows.md) for the `--require-plan` and `--expect` flow.
+- [MCP tools](./mcp-tools.md) for tool return shapes.
+- [Core concepts](../guide/core-concepts.md) for registry ownership.
+
+
+## Install target state
+
+Sync previews and `harness audit` add `data.install_targets`: six entries with `id`, `label`, `destination`, `config_dir`, `available`, and `visible_to`. IDs are `claude-code`, `agents`, `pi`, `opencode`, `cursor`, `github-copilot`. Own-folder targets become available when the config directory exists, before the Skills subfolder exists. `--target codex` resolves to `agents` and prints one explanatory stderr line.
+
+Audit retains all existing fields and schema versions. Each Skill adds `targets`, keyed by all six IDs, with `kind` (`copy`, `junction`, `missing`, `broken`, `invalid`), `drift` (existing drift object or null), and `visible_to` (harness IDs). Existing `present`, `kind`, `installed`, `drift`, `coverage`, and `storage_groups` keep their shared-folder meanings; read `targets` for own-folder state. Own folders no longer appear as legacy paths.
+
+A `double-visibility` warning means a harness will see both shared and own-folder copies. Native own-folder copies have an empty installer `invocation`. Replacement plans use `type: replace-divergent`, `diff: {added, removed, changed, counts: {added, removed, changed}}`, and a relative `backup_dir` template. File lists include every ordinary file, including managed metadata. Exact installed and workspace fingerprints are included in the diff. `--replace-divergent` works in text or JSON mode; apply requires a matching `--expect`. Installed and source bytes and topology bind the approval.
+
+`deactivate-selected --harness target1,target2` preserves lifecycle, records `harness` in the existing private receipt for resume, and includes the individual `plan_ref` in each selected Skill's plan. Status adds `completed`. Omit `--harness` for global deactivation.
+
+See [install folders](../how-to/install-targets.md), [sync](../how-to/sync-skills.md), and [harnesses](./harnesses.md).

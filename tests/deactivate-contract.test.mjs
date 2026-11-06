@@ -1,0 +1,202 @@
+import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
+
+const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
+let workspace;
+beforeEach(()=>{workspace=createWorkspaceFixture();});
+afterEach(()=>{if(workspace)fs.rmSync(workspace,{recursive:true,force:true});});
+function invoke(args,extraEnv={}){return spawnSync(process.execPath,[cli,'deactivate','sample-skill',...args],{encoding:'utf8',timeout:20000,env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,...extraEnv}});}
+function manifest(){return fs.readFileSync(path.join(workspace,'skills','active','meta','sample-skill','skill.yaml'),'utf8');}
+function installed(target='opencode'){
+  const base=target==='claude-code'?path.join(workspace,'.claude','skills'):path.join(workspace,'.agents','skills');
+  const destination=path.join(base,'sample-skill');fs.mkdirSync(destination,{recursive:true});
+  fs.copyFileSync(path.join(workspace,'skills','active','meta','sample-skill','SKILL.md'),path.join(destination,'SKILL.md'));
+  return destination;
+}
+function fakeInstaller(){
+  const bin=path.join(workspace,'fake-bin');fs.mkdirSync(bin);
+  const npx=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');if(process.env.PITBOX_TEST_REMOVE_FAIL)process.exit(1);const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='remove')process.exit(1);const name=args[args.indexOf('--skill')+1];for(const target of args.slice(args.indexOf('-a')+1).filter(value=>value!=='-y')){const base=target==='claude-code'?'.claude':'.agents';fs.rmSync(path.join(process.env.USERPROFILE||process.env.HOME,base,'skills',name),{recursive:true,force:true});}\n");
+  if(process.platform!=='win32')fs.chmodSync(npx,0o755);
+  return process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`};
+}
+
+describe('deactivation preserves lifecycle/install consistency',()=>{
+  it('loads and validates once for selected read-only planning, with identical individual plans',async()=>{
+    installed();
+    const before=manifest();
+    vi.stubEnv('PITBOX_ROOT',workspace);vi.stubEnv('HOME',workspace);vi.stubEnv('USERPROFILE',workspace);
+    vi.resetModules();
+    try{
+      const core=await import('../scripts/lib/cli/core.mjs');
+      const workspaceModule=await import('../scripts/lib/workspace.mjs');
+      const {deactivateCommand,deactivateSelectedCommand}=await import('../scripts/commands/lifecycle.mjs');
+      const names=['sample-skill','sample-helper'];
+      const sourceHashes=()=>names.map(name=>workspaceModule.bundleHash(path.join(workspace,'skills/active/meta',name)));
+      const hashesBefore=sourceHashes();
+      const individual=await Promise.all(names.map(name=>deactivateCommand(name,[],{json:true,planOnly:true,harness:'agents'})));
+      const reads=vi.spyOn(core,'records'),validation=vi.spyOn(workspaceModule,'validateWorkspace');
+      const output=vi.spyOn(console,'log').mockImplementation(()=>{});
+      await deactivateSelectedCommand({skills:names.join(','),harness:'agents',json:true});
+      const preview=JSON.parse(output.mock.calls.at(-1)[0]);
+      expect(preview.plan.map(p=>p.steps)).toEqual(individual.map(p=>p.plan));
+      expect(preview.plan.map(p=>p.plan_ref)).toEqual(individual.map(p=>p.plan_ref));
+      expect(preview.plan.map(p=>p.skip_reason)).toEqual([undefined,undefined]);
+      expect(manifest()).toBe(before);
+      expect(fs.existsSync(path.join(workspace,'.agents/skills/sample-skill/SKILL.md'))).toBe(true);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(validation).toHaveBeenCalledTimes(1);
+      await deactivateSelectedCommand({skills:names.join(','),harness:'agents',json:true,yes:true,expect:preview.data.plan_ref});
+      expect(JSON.parse(output.mock.calls.at(-1)[0]).actions.map(a=>a.result)).toEqual(['completed','completed']);
+      expect(fs.existsSync(path.join(workspace,'.agents/skills/sample-skill'))).toBe(false);
+      expect(sourceHashes()).toEqual(hashesBefore);
+      reads.mockClear();validation.mockClear();
+      await deactivateSelectedCommand({skills:names.join(','),harness:'agents',json:true});
+      expect(JSON.parse(output.mock.calls.at(-1)[0]).plan.flatMap(p=>p.steps).every(step=>step.type==='already-absent')).toBe(true);
+      expect(reads).toHaveBeenCalledTimes(1);
+      expect(validation).toHaveBeenCalledTimes(1);
+    }finally{vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();}
+  });
+  it.each(['source','destination'])('rechecks the next selected %s after removal and retains partial failure receipts',async changed=>{
+    const first=installed();
+    const source=path.join(workspace,'skills/active/meta/sample-helper');
+    const second=path.join(workspace,'.agents/skills/sample-helper');
+    fs.cpSync(source,second,{recursive:true});
+    const manifests=['sample-skill','sample-helper'].map(name=>fs.readFileSync(path.join(workspace,'skills/active/meta',name,'skill.yaml'),'utf8'));
+    vi.stubEnv('PITBOX_ROOT',workspace);vi.stubEnv('HOME',workspace);vi.stubEnv('USERPROFILE',workspace);
+    vi.resetModules();
+    const exitCode=process.exitCode;
+    try{
+      const {deactivateSelectedCommand}=await import('../scripts/commands/lifecycle.mjs');
+      const output=vi.spyOn(console,'log').mockImplementation(()=>{});
+      const opts={skills:'sample-skill,sample-helper',harness:'agents',json:true};
+      await deactivateSelectedCommand(opts);
+      const preview=JSON.parse(output.mock.calls.at(-1)[0]);
+      const original=fs.rmSync;
+      vi.spyOn(fs,'rmSync').mockImplementation((location,options)=>{
+        const result=original(location,options);
+        if(path.resolve(location)===path.resolve(first))fs.appendFileSync(path.join(changed==='source'?source:second,'SKILL.md'),'\nConcurrent edit\n');
+        return result;
+      });
+      await deactivateSelectedCommand({...opts,yes:true,expect:preview.data.plan_ref});
+      const result=JSON.parse(output.mock.calls.at(-1)[0]);
+      expect(result.actions.map(a=>a.result)).toEqual(['completed','failed']);
+      expect(result.errors).toHaveLength(1);
+      expect(fs.existsSync(first)).toBe(false);
+      expect(fs.existsSync(path.join(second,'SKILL.md'))).toBe(true);
+      expect(fs.readFileSync(path.join(changed==='source'?source:second,'SKILL.md'),'utf8')).toContain('Concurrent edit');
+      expect(['sample-skill','sample-helper'].map(name=>fs.readFileSync(path.join(workspace,'skills/active/meta',name,'skill.yaml'),'utf8'))).toEqual(manifests);
+      const {readBatchReceipt}=await import('../scripts/lib/batch-receipt.mjs');
+      expect(readBatchReceipt(workspace,result.data.run_id).outcomes.map(o=>o.result)).toEqual(['completed','failed']);
+      expect(process.exitCode).toBe(1);
+    }finally{process.exitCode=exitCode;vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();}
+  });
+  it('exposes the same installer invocation and requested mode in a JSON preview',()=>{
+    const result=spawnSync(process.execPath,[cli,'sync','sample-skill','--target','codex','--json'],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});
+    expect(result.status,result.stdout).toBe(0);
+    const {data}=JSON.parse(result.stdout);
+    expect(data.requested_mode).toBe('copy');
+    expect(data.invocation).toContain('skills@1.7.4');
+    expect(data.invocation).toContain('--copy');
+    expect(data.invocation.slice(0,3)).toEqual(['npx',expect.stringMatching(/^skills@/),'add']);
+    expect(data.invocation).toContain(path.join(workspace,'skills','active','meta','sample-skill'));
+  });
+  it('reactivates an in-place deactivated Skill with a fresh plan and unchanged source files',()=>{
+    const nested=nestHelperInBundle(workspace);
+    const nestedManifest=fs.readFileSync(path.join(nested,'skill.yaml'),'utf8');
+    const nestedContent=fs.readFileSync(path.join(nested,'SKILL.md'),'utf8');
+    expect(invoke(['--yes','--json']).status).toBe(0);
+    expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
+    const activate=args=>spawnSync(process.execPath,[cli,'activate','sample-skill',...args],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});
+    const preview=activate(['--json']);
+    expect(preview.status,preview.stdout+preview.stderr).toBe(0);
+    const ref=JSON.parse(preview.stdout).data.plan_ref;
+    expect(activate(['--json','--yes','--expect','0'.repeat(64)]).status).toBe(1);
+    const applied=activate(['--json','--yes','--expect',ref]);
+    expect(applied.status,applied.stdout+applied.stderr).toBe(0);
+    expect(manifest()).toContain('lifecycle: active');
+    expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
+    expect(fs.readFileSync(path.join(nested,'SKILL.md'),'utf8')).toBe(nestedContent);
+    expect(fs.existsSync(path.join(workspace,'skills','active','meta','sample-skill','SKILL.md'))).toBe(true);
+  });
+  it('rejects a single target whose global directory is shared',()=>{
+    const result=invoke(['--harness','codex','--json']);
+    expect(result.status).not.toBe(0);
+    expect(JSON.parse(result.stdout).errors[0].message).toContain('shares');
+    expect(manifest()).toContain('lifecycle: active');
+  });
+  it('previews global deactivation and flips an uninstalled Skill only after approval',()=>{
+    const preview=invoke(['--json']);
+    expect(JSON.parse(preview.stdout).plan.filter(action=>action.type!=='projection').map(action=>action.type)).toEqual(['already-absent','lifecycle']);
+    expect(invoke([]).stdout).toContain('PLAN already-absent: sample-skill -> agents');
+    expect(invoke([]).status).toBe(0);
+    expect(manifest()).toContain('lifecycle: active');
+    const applied=invoke(['--yes','--json']);
+    expect(applied.status).toBe(0);
+    expect(JSON.parse(applied.stdout).data.lifecycleChanged).toBe(true);
+    expect(manifest()).toContain('lifecycle: in-progress');
+  },20000);
+  it('leaves lifecycle active when a planned removal fails',async()=>{
+    const copy=installed();
+    vi.stubEnv('PITBOX_ROOT',workspace);vi.stubEnv('HOME',workspace);vi.stubEnv('USERPROFILE',workspace);
+    vi.resetModules();
+    const original=fs.rmSync;
+    const mock=vi.spyOn(fs,'rmSync').mockImplementation((location,options)=>{
+      if(path.resolve(location)===path.resolve(copy))throw new Error('Synthetic access denial');
+      return original(location,options);
+    });
+    try{
+      const {deactivateCommand}=await import(pathToFileURL(path.resolve('scripts/commands/lifecycle.mjs')).href);
+      await expect(deactivateCommand('sample-skill',[],{yes:true,json:true})).rejects.toThrow('lifecycle unchanged');
+      expect(manifest()).toContain('lifecycle: active');
+      expect(fs.existsSync(path.join(copy,'SKILL.md'))).toBe(true);
+    }finally{mock.mockRestore();vi.unstubAllEnvs();vi.resetModules();}
+  });
+  it('does not remove an independently installed same-name skill outside declared targets',()=>{
+    const copy=installed('claude-code'),runner=fakeInstaller();
+    fs.writeFileSync(path.join(copy,'local-reference.md'),'belongs to another installation');
+    const preview=invoke(['--json'],runner);
+    expect(preview.status).not.toBe(0);
+    expect(JSON.parse(preview.stdout).errors[0].message).toContain('outside its declared targets');
+    const applied=invoke(['--yes','--json'],runner);
+    expect(applied.status).not.toBe(0);
+    expect(fs.readFileSync(path.join(copy,'local-reference.md'),'utf8')).toBe('belongs to another installation');
+    expect(manifest()).toContain('lifecycle: active');
+  },20000);
+  it('removes the universal copy before changing lifecycle',()=>{
+    const copy=installed(),runner=fakeInstaller();
+    const result=invoke(['--yes','--json'],runner);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).actions.map(action=>action.type)).toEqual(['deinstall','lifecycle']);
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(manifest()).toContain('lifecycle: in-progress');
+  },20000);
+  it('removes a junction entry without deleting the canonical source',()=>{
+    const file=path.join(workspace,'skills','active','meta','sample-skill','skill.yaml');
+    fs.writeFileSync(file,manifest().replace('targets: [codex, opencode]','targets: [codex, opencode, claude-code]'));
+    const destination=path.join(workspace,'.claude','skills','sample-skill');
+    fs.mkdirSync(path.dirname(destination),{recursive:true});
+    fs.symlinkSync(path.dirname(file),destination,process.platform==='win32'?'junction':'dir');
+    const preview=invoke(['--harness','claude-code','--json']);
+    const result=invoke(['--harness','claude-code','--yes','--expect',JSON.parse(preview.stdout).data.plan_ref,'--json']);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(fs.existsSync(path.join(path.dirname(file),'SKILL.md'))).toBe(true);
+    expect(manifest()).toContain('lifecycle: active');
+  });
+  it('unsyncs a separate harness without changing the active lifecycle',()=>{
+    const file=path.join(workspace,'skills','active','meta','sample-skill','skill.yaml');
+    fs.writeFileSync(file,manifest().replace('targets: [codex, opencode]','targets: [codex, opencode, claude-code]'));
+    const copy=installed('claude-code'),runner=fakeInstaller();
+    const result=invoke(['--harness','claude-code','--yes','--json'],runner);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
+    expect(JSON.parse(result.stdout).data.lifecycleChanged).toBe(false);
+    expect(JSON.parse(result.stdout).warnings[0].type).toBe('temporary-unsync');
+    expect(fs.existsSync(copy)).toBe(false);
+    expect(manifest()).toContain('lifecycle: active');
+  },20000);
+});

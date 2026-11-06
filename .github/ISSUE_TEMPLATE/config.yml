@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/elmokirk/pitbox/security/advisories/new
+    about: Report security problems privately through the repository's Security tab, not as an issue.
+  - name: Questions and discussion
+    url: https://github.com/elmokirk/pitbox/discussions
+    about: Ask for setup help or discuss ideas before opening a feature vote.

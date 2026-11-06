@@ -1,0 +1,192 @@
+---
+title: Connect Your Agents
+description: Give Claude Code, Codex and OpenCode access to your Pitbox registry over the local stdio MCP server.
+navigation:
+  group: How-To
+  order: 1
+---
+
+# Connect Your Agents
+
+For Hermes, follow [Connect Hermes Agent](connect-hermes.md) to configure shared Skills and MCP in its own YAML file.
+
+> The Pitbox MCP server runs locally over stdio, started by your agent client. It opens no network port.
+
+## Overview
+
+For a native registry reminder and discovery tools in Claude Code, Codex, Pi or
+OpenCode, follow [Install native agent plugins](install-plugins.md). OpenCode's
+`pitbox connect opencode --plugin` route previews a native plugin file separately
+from the MCP configuration below.
+
+A connected agent can:
+- **Read** the registry (search, Skill detail, drift report)
+- **Request** installation of a Skill (you approve and run it)
+- **Propose** a Skill it wrote locally (you review it)
+
+Requests and proposals write queue files. They do not install a Skill or promote a draft; you stay in control of every change.
+
+Install the CLI and create a workspace first:
+
+```bash
+npm i -g pitbox
+pitbox init
+pitbox doctor
+```
+
+The default `~/pitbox` is found from anywhere. The server uses `PITBOX_ROOT` if
+set, which must point to a workspace marked `product: pitbox` in
+`registry/skills.yaml`. An invalid override stops tool calls. Otherwise it searches
+upward from the client folder for that marker, then tries marked `~/pitbox`.
+
+## Step 1: Register the MCP server
+
+Pick one route per client. Do not combine the Claude Code plugin with `pitbox connect claude-code`, or Claude Code starts two Pitbox servers.
+
+### Claude Code: plugin (recommended)
+
+The plugin installs the `pitbox` operator Skill and registers the MCP server in one step. In Claude Code:
+
+```text
+/plugin marketplace add elmokirk/pitbox
+/plugin install pitbox@pitbox
+```
+
+Restart Claude Code, then start it inside your workspace (or set `PITBOX_ROOT`). `/mcp` lists `plugin:pitbox:pitbox` as connected. The plugin carries no copy of the CLI: its launcher finds the installed `pitbox` package through `npm root -g`. Set `PITBOX_PACKAGE` to the package folder if you installed it elsewhere.
+
+### Any client: `pitbox connect`
+
+`connect` writes the MCP entry for one client and pins your workspace through `PITBOX_ROOT`. Run it inside the workspace:
+
+```bash
+pitbox connect codex          # preview: shows the target file and entry, writes nothing
+pitbox connect codex --yes    # back up the config, then write or merge the entry
+```
+
+| Client | Where the entry goes |
+|---|---|
+| `claude-code` | User scope through `claude mcp add --scope user`; `--project` selects `.mcp.json` in the current folder |
+| `codex` | `[mcp_servers.pitbox]` in `~/.codex/config.toml` |
+| `opencode` | an existing `opencode.json` in the current folder, else `~/.config/opencode/opencode.json`, else a new project file |
+
+Safety rules:
+
+- Claude Code first runs `claude mcp get pitbox` to distinguish an identical user entry from a conflicting entry or a missing entry. The preview prints the exact add command, including quoted paths. Without `claude` on PATH, Pitbox prints that command for you to run after installing Claude Code; it does not claim configuration succeeded. Pitbox never edits `.claude.json` directly.
+- To keep configuration local to a project, preview `pitbox connect claude-code --project --json`, then run `pitbox connect claude-code --project --yes` after review. This merges `.mcp.json` using the file safeguards below.
+
+- An identical existing entry is a no-op (`already configured`). A different `pitbox` entry blocks the write; reconcile it by hand. `--yes` never forces a replacement.
+- Existing config files are backed up byte for byte before an atomic replacement. Other entries stay intact.
+- Symlinked config files and symlinked or junctioned parent folders are refused.
+- `--yes` evaluates a fresh plan. If another program changes the config during the write, the command stops.
+
+Restart the client afterwards and approve MCP access when it asks.
+
+### Manual entries
+
+If you prefer to edit configs yourself, use the absolute path of the installed package (`npm root -g`, then `pitbox/scripts/mcp-server.mjs`) and your workspace path:
+
+```bash
+claude mcp add --scope user pitbox --env PITBOX_ROOT=<workspace> -- node <package>/scripts/mcp-server.mjs
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.pitbox]
+command = "node"
+args = ["<package>/scripts/mcp-server.mjs"]
+
+[mcp_servers.pitbox.env]
+PITBOX_ROOT = "<workspace>"
+```
+
+```json
+{
+  "mcp": {
+    "pitbox": {
+      "type": "local",
+      "command": ["node", "<package>/scripts/mcp-server.mjs"],
+      "environment": { "PITBOX_ROOT": "<workspace>" }
+    }
+  }
+}
+```
+
+Pi uses the same pattern as OpenCode in its MCP config.
+
+### Troubleshooting
+
+- **Tool calls fail with "No Pitbox workspace found":** start the client inside the workspace or set `PITBOX_ROOT`.
+- **Plugin server not connected / "Pitbox CLI not found":** install the CLI (`npm i -g pitbox`), or set `PITBOX_PACKAGE`, then restart Claude Code.
+- **`config.toml already has a different [mcp_servers.pitbox] entry`:** review the existing entry; `connect` will not overwrite it.
+- **Claude CLI missing or inspection failed:** install Claude Code or resolve `claude mcp get pitbox` first, then preview again. A different Pitbox entry needs manual review before adding one.
+- **Invalid JSON or plain-object error:** repair the config root or the MCP container before retrying.
+- **Absolute home required:** set `USERPROFILE` or `HOME` to an absolute path.
+
+## Step 2: See available skills
+
+```
+registry_search {query: "pdf", k: 5}
+```
+
+`registry_status` lists the full inventory; `skill_detail` returns one entry with the start of its SKILL.md.
+
+### Ask agents to check the registry
+
+Copy this line into your project's `AGENTS.md` or `CLAUDE.md` after connecting
+the Pitbox MCP server:
+
+```text
+Before non-trivial tasks, call the Pitbox MCP tool registry_search for relevant Skills, then skill_detail for a match. Finding a Skill does not install it; if installation is needed, request it with lifecycle_request (action: "sync", skill: "<name>", targets: ["<target-id>"]) and wait for the owner to review and install it.
+```
+
+Search and detail read current workspace files and installed copies without
+requiring a registry report refresh. A request enters the
+Inbox; it does not install files or grant approval.
+
+## Step 3: Propose a skill the agent wrote
+
+```
+propose_skill {
+  name: "my-agent-skill",
+  description: "What this skill does",
+  agent: "example-agent",
+  files: [{path: "SKILL.md", content: "---\nname: my-agent-skill\n---\nbody"}],
+  questions: [{q: "Should this live in the team folder?"}]
+}
+```
+
+`agent` is an unauthenticated kebab-case label; there is no registration step. Limits default to 5 proposals per label per UTC day, 20 per day across all labels, and 50 pending proposals. Changing labels does not bypass the global limit. The agent can continue using its own local skill. The proposal lands in the queue. Missing decision markers are repaired with bounded file reads on the first proposal count or when the pending queue is full, including older decisions and interrupted decision writes. Daily quotas still count decided requests. To record a decision:
+
+```bash
+pitbox requests approve <id> --answers "reviewed"
+```
+
+Approval preserves the submitted files, questions and answers and applies proposed files after review. New Skills are staged; existing Skills keep their lifecycle. Use `requests show <id> --diff --json` first, then preview approval and apply with `--yes --expect PLAN_REF`. See [Review agent requests](review-agent-requests.md) for scan blocking and troubleshooting.
+
+## Step 4: Request installation of a registry skill
+
+```
+sync_request {skill: "your-skill", targets: ["claude-code", "codex"]}
+```
+
+Record approval, check the structured target IDs and lifecycle, then run `pitbox sync your-skill --target claude-code --yes` separately. The queue does not execute the request. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
+
+## Step 5: Process the queue
+
+```bash
+pitbox requests list
+pitbox requests show <id>
+pitbox requests approve <id>
+pitbox requests deny <id> --reason "not ready"
+pitbox requests dedupe
+```
+
+## Related pages
+
+- [MCP tools](../reference/mcp-tools.md) for the tool inputs and results.
+- [Core concepts](../guide/core-concepts.md) for the registry model.
+- [Troubleshooting](./troubleshoot.md) for connection failures.
+
+Supported: Claude Code, GitHub Copilot, Codex, Cursor, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+
+Claude Code has its own folder; Codex, Cursor, GitHub Copilot, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).

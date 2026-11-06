@@ -1,0 +1,70 @@
+name: Bug report
+description: Report something that does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove personal paths, names and private Skill content before posting. Report security problems privately through the Security tab, not this form.
+  - type: markdown
+    attributes:
+      value: "Supported: Claude Code, GitHub Copilot, Codex, Cursor, OpenCode and Pi: global skill sync; project scope follows in v0.2. Claude Code has its own folder; the other five share ~/.agents/skills and switch on and off together."
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include the command and the relevant output, with private values removed.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: A small example with placeholder Skill names helps us reproduce the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system and version
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: Run node --version.
+    validations:
+      required: true
+  - type: input
+    id: pitbox-version
+    attributes:
+      label: Pitbox version
+      description: Run pitbox --version.
+    validations:
+      required: true
+  - type: input
+    id: harness
+    attributes:
+      label: Harness and version
+      description: Claude Code, Copilot, Codex, Cursor, OpenCode or Pi. Write none if unrelated to a harness.
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Sanitized doctor output
+      description: Run pitbox doctor --json in the affected workspace. Remove personal paths, names and private Skill content. If it cannot run, explain why.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: harness-path
+    attributes:
+      label: Changed Skills folder (optional)
+      description: For a path issue, include the harness version, observed folder with a home placeholder, global or project scope, and official documentation or a reproducible local check. Remove private values.

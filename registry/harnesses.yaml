@@ -1,0 +1,9 @@
+schema_version: 1
+harnesses:
+  codex: {enabled: true}
+  claude-code: {enabled: true}
+  opencode: {enabled: true}
+  pi: {enabled: true}
+  github-copilot: {enabled: true}
+  cursor: {enabled: true}
+  hermes: {enabled: false}

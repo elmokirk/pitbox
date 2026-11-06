@@ -1,0 +1,188 @@
+---
+title: User Flows
+description: "What you can do with Pitbox, step by step, in the local UI and the CLI."
+navigation:
+  group: Guide
+  order: 3
+---
+
+# User flows
+
+Each flow below works in the local UI (`pitbox ui`) and in the CLI. Both run the same reviewed plan: Pitbox previews every change, you confirm it, and the CLI applies exactly that plan (`--yes --expect PLAN_REF`).
+
+CLI examples use placeholders such as `<name>` and `a,b`. Replace them with your Skill names and choose targets already available on your machine. For the writes shown below, run the command first without `--yes`. A successful redirected text preview exits 0 and changes no workspace or installed files. Read its PLAN lines, scan findings, warnings, file differences and backup details, then copy its single final `Next:` command. That command includes `--yes --expect PLAN_REF` with the actual reference; a changed source or destination requires a fresh preview. Skip-only, already-absent and unchanged plans have no apply command. A blocked or invalid preview exits non-zero. `update --all` checks its recorded GitHub sources before offering an apply command; `--check` also shows this reviewed preview, and its `Next:` omits `--check`.
+
+Skill-changing commands also preview and regenerate `registry/skills.yaml` and `REPO_MAP.md` after their main write succeeds, while the same workspace lock is held. Adoption, import, activation, deactivation, editing, upstream updates and provenance/tag changes normally need no separate rebuild. If a projection fails, the canonical change stays saved: text output and the JSON receipt's `warnings` name the failure and the recovery command, `pitbox registry build --yes`. Fix the cause first; projection actions report `written` only for files actually saved. Installation-only changes do not change these source projections. Use `pitbox registry check` to verify them; if you edited workspace files outside Pitbox, preview `pitbox registry build` to repair stale projections. See [Commands](../reference/commands.md), [Create a workspace](../getting-started/create-a-workspace.md) and [Sync Skills](../how-to/sync-skills.md).
+
+## App layout
+
+The sidebar and main content fill the window up to 1920 px, then stay centred. Main content uses all remaining width. Below 1280 px the sidebar starts as icons with tooltips. Use **Expand sidebar** or **Collapse sidebar** in the header at any size; the manual preference is saved in this browser. Without a saved choice, the sidebar follows the window width. A saved manual choice takes precedence, including in narrow windows. **Status legend** explains the lifecycle labels. Selects and dropdown controls share the same indicator and show a focus ring when open.
+
+Agent and install target labels show a logo and short name throughout the UI, including filters, change summaries and receipts. Compact installation marks keep an accessible name. Folder paths stay behind an information icon; reviews show exact destinations on a separate muted line. CLI output is unchanged. Change summaries distinguish `+1 install` and `-1 removal` from plural counts. Dialog actions have at least 8px between buttons and 12px after a summary or status.
+
+## Words
+
+| Word | Meaning |
+|---|---|
+| Workspace | Your Git-versioned Pitbox folder. It holds the one canonical copy of every Skill. |
+| Staged for review | In the workspace, installed nowhere yet (`lifecycle: in-progress`). |
+| Active | Allowed to be installed (`lifecycle: active`). |
+| Retired | Manually marked `lifecycle: deprecated`; kept and blocked from new installs. Existing copies may remain. Turn off returns a Skill to Staged for review instead. |
+| Install target | A Skills folder Pitbox writes to: Claude Code (`~/.claude/skills`), General agents (`~/.agents/skills`, read by Codex, Cursor, GitHub Copilot, OpenCode and Pi), and the own folders of Pi, OpenCode, Cursor and GitHub Copilot when those agents are set up on your machine. |
+| Pack | A named list of Skills. Installing a Pack installs its members. |
+
+## 1. Bring your installed Skills into Pitbox
+
+```mermaid
+flowchart TD
+  A[npm i -g pitbox] --> B[pitbox init ~/pitbox]
+  B --> C{Bring your installed Skills into Pitbox?}
+  C -- "Later (default)" --> D[Installations lists them as Not in your workspace yet]
+  C -- "Yes" --> E[Preview: one copy per name, identical copies grouped, differing copies skipped]
+  E --> F{Confirm}
+  F -- yes --> G[All staged. Your installed files stay untouched]
+  F -- no --> D
+  D --> H[Pick one: Bring into workspace]
+  G --> I[Review a Skill, then Activate this Skill]
+  H --> I
+```
+
+- UI: on first start the Skills page offers `Bring them in as staged Skills` or `Later`.
+- CLI: `pitbox init --adopt all` previews workspace creation and the adoption plan together, including skipped differing copies and scan findings. Copy its final `Next:` command to create and stage. Or later `pitbox adopt --all`; one at a time `pitbox adopt <name>` or `pitbox adopt --path <folder>`.
+- Names with differing copies are skipped and listed. Compare and choose one in [Installations](#5-keep-installations-healthy).
+
+## 2. Add a Skill from a source
+
+```mermaid
+flowchart TD
+  A[Paste a GitHub link, skills.sh link, owner/repo or an npx skills add command] --> C[Pitbox shows what it will import]
+  B[Or upload a ZIP or .skill file] --> D
+  C --> D[Preview: download, unpack, security scan]
+  D --> E[Review files and scan findings]
+  E --> F{Confirm}
+  F -- yes --> G[Staged Skill]
+  G --> H[Activate this Skill]
+```
+
+- UI: Inbox, Add a source. `npx skills add https://github.com/<owner>/<repo> --skill <name>` is understood as is; nothing you paste is executed.
+- UI file upload: choose a ZIP or .skill file, check the displayed filename, then select **Upload and review**. Pitbox uploads the file and opens its import review immediately. Confirm that review to stage the Skill. A failed upload keeps your selection for retry.
+- CLI: `pitbox ingest-from <link-or-file> --skill <name>` (omit `--skill <name>` to review every Skill in the source) or `pitbox add <owner>/<repo>`.
+- Finding badges and summary counts use blue for low, yellow for medium or warning, and red for high or critical. The same colours appear in Skill details, import reviews, activation reviews and agent request reviews.
+- High scan findings block activation in strict mode. See [Security scan](security-scan.md).
+
+## 3. Choose where Skills are installed
+
+```mermaid
+flowchart TD
+  A[Select Skills or a Pack] --> B[Actions: Manage in agents]
+  B --> C[Table: Skills x install targets, ticked where installed now]
+  C --> D[Tick to install, untick to remove]
+  D --> E[Summary: +installs, -removals per target]
+  E --> F[One review with exact paths]
+  F --> G{Confirm}
+  G -- yes --> H[Activate staged Skills, removals, then installs; receipt and notification]
+```
+
+- Staged cells can be checked: the review activates those Skills before installing them. Disabled cells explain incompatible targets or copies changed outside Pitbox (resolve those in Installations).
+- Use the row menu **Manage in agents** for removal; untick the target and confirm the reviewed plan. Linked target folders show **Same folder as General agents** (or the target name), count once and must be managed through that folder.
+- Unticking General agents removes the Skill for Codex, Cursor, GitHub Copilot, OpenCode and Pi at once; the review says so. If a Skill sits in General agents and in an agent's own folder, the review warns that the agent sees two copies.
+- CLI: `pitbox sync-all --skills a,b --target claude-code,pi` previews installation; `pitbox deactivate-selected --skills a,b --harness pi` previews removal from Pi only. Each prints PLAN lines and the exact apply command in its final `Next:` line. See [Choose install folders](../how-to/install-targets.md).
+
+## 4. Curate and share Packs
+
+```mermaid
+flowchart TD
+  A[Select Skills] --> B[Actions: Save as Pack]
+  B --> C[Name, description, similar-Skills check]
+  C --> D[Review and save]
+  D --> E[Install this Pack in agents: flow 3]
+  D --> F[Export as repository]
+  F --> G[Push the folder to GitHub or GitLab yourself]
+  G --> H[Teammates: pitbox add owner/repo, then activate and install]
+```
+
+- Deleting a Pack asks twice and deletes only the Pack; its Skills and installations stay.
+- CLI: `pitbox pack create <name> --members a,b`, `pitbox pack update <name> --members a,b`, `pitbox pack delete <name>`, `pitbox pack export <name> --repo <owner>/<name> --out <folder>`. Publishing directly from Pitbox is planned for v0.2.
+
+## 5. Keep installations healthy
+
+```mermaid
+flowchart TD
+  A[Installations: one row per Skill, coloured status per target] --> B{Status}
+  B -- In sync --> Z[Nothing to do]
+  B -- Missing or partly installed --> M[Manage in agents: flow 3]
+  B -- Not in your workspace yet --> N[Bring into workspace: flow 1]
+  B -- Changed outside Pitbox --> R[Resolve]
+  R --> H[Header: locations, newer copy, changed files and lines]
+  H --> D[Side-by-side diff per file]
+  D --> C{Choose}
+  C -- Keep workspace version --> P1[Replace the installed copy; the old one is backed up]
+  C -- Keep this installed version --> P2[Update the workspace from that copy]
+  C -- Decide later --> Z
+```
+
+- Copies that differ only in line endings (CRLF and LF) count as the same.
+- CLI: `pitbox harness audit`, `pitbox diff <name> --target <id>`, `pitbox sync <name> --target <id> --replace-divergent`, `pitbox update <name> --from <installed-copy>`.
+
+## 6. Review what your agents propose
+
+```mermaid
+flowchart TD
+  A[An agent proposes a Skill change through MCP] --> B[Inbox: Agent requests]
+  B --> C[Who, why, questions]
+  C --> D[Diff of the proposed files and scan findings]
+  D --> E{Decide}
+  E -- Approve --> F[Files applied to the workspace copy and rescanned]
+  E -- Deny --> G[Recorded with your reason]
+  F --> H[Installed copies are now older: roll out with flow 3 or 5]
+```
+
+- Lifecycle requests record the decision only. Choose **Review activation**, **Review installation** or **Review removal** afterwards to preview the requested Skill and targets, then confirm separately.
+- High findings block approval unless you record a reason (`--allow-findings`).
+- CLI: `pitbox requests list`, `pitbox requests show <id> --diff`, `pitbox requests approve <id>` or `pitbox requests deny <id>`. See [Review agent requests](../how-to/review-agent-requests.md).
+
+### CLI preview recovery
+
+Local edits briefly retry a busy Windows directory rename while keeping the reviewed plan and existing rollback. If the folder stays busy, the edit fails safely; finish the competing operation and preview again.
+
+- A preview writes no Skill or install files. Apply the displayed `Next:` command only after reviewing it.
+- If `Plan changed` appears, run the original preview again and review the new plan.
+- `sync --replace-divergent` works in text mode without `--require-plan` or `--json`. Its apply command keeps `--replace-divergent` and adds the required `--expect`. The replaced copy is backed up.
+- `activate <name> --json` previews activation; `activate <name> --yes --expect PLAN_REF` applies it (replace PLAN_REF with `data.plan_ref` from the preview). See `activate --help`.
+
+## Review staged Skills and Pack members in one dialog
+
+In **Manage in agents**, tick a staged Skill to activate and install it together.
+The review lists **Activate** (with scan findings), **Removals**, then **Installations**.
+One confirmation runs that order. Each activation has its own CLI plan reference;
+the flow stops on the first failure and shows completed receipts. A failed later
+step does not undo earlier steps. Review again before continuing.
+
+Choose **Actions > Activate selected** to activate without installing. Already
+active Skills are ignored and listed. Go Back from review to adjust your choice.
+The review and result replace the previous step in the same dialog.
+
+Column headings show agent marks and names. Focus or hover the information button
+for the folder path. General agents lists all five readers. Green counts add
+installs; red counts remove copies; unchanged targets are hidden.
+
+New and edited Packs use a scrollable member table. Filter by name or description,
+use **Selected only** to check membership, and review before saving. Saving does
+not install members. The result and the **Share as repository** row action show
+an export command immediately. Copy either the command or the agent prompt.
+The prompt asks your agent to collect repository details and wait for confirmation
+before creating or pushing a repository. Pitbox itself does not publish it.
+
+In an interactive terminal, this command asks for missing repository and output
+values, shows the export preview, then asks whether to apply it:
+
+```bash
+pitbox pack export your-pack
+```
+
+The default output is `./your-pack-pack`. `--json`, redirected input/output and
+explicit `--yes` keep the required-flag and plan-reference checks. If export cannot
+run without those flags, use the explicit form in [Publish a Pack](../how-to/publish-a-pack.md).
+If source bytes or an install destination change during review, return to Choose
+and request a new review. See [Install targets](../how-to/install-targets.md) and
+[Local UI](../how-to/use-the-local-ui.md).

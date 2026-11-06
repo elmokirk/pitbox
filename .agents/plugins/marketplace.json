@@ -1,0 +1,10 @@
+{
+  "name": "pitbox",
+  "interface": {"displayName": "Pitbox"},
+  "plugins": [{
+    "name": "pitbox",
+    "source": {"source": "local", "path": "./plugins/codex"},
+    "policy": {"installation": "AVAILABLE"},
+    "category": "Productivity"
+  }]
+}

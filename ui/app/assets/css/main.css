@@ -1,0 +1,32 @@
+@import '@fontsource-variable/lexend';
+@import '@fontsource/spline-sans-mono/latin-400.css';
+@import 'tailwindcss';
+@import '@nuxt/ui';
+@import './theme.css';
+
+html, body { margin: 0; min-height: 100%; background: var(--sb-rail); color: var(--sb-ink); font-family: var(--sb-font-body); }
+body { font-size: var(--sb-type-body); line-height: var(--sb-body-leading); }
+::selection { background: var(--sb-active); color: var(--sb-ink); }
+* { scrollbar-width: thin; scrollbar-color: var(--sb-line) transparent; }
+:focus-visible { outline: 2px solid var(--sb-signal); outline-offset: 3px; }
+input, textarea { caret-color: var(--sb-signal); }
+.sb-shell { --border: var(--sb-line); --text-dim: var(--sb-muted); --text: var(--sb-ink); }
+.sb-page-container { width: 100%; margin-right: auto; }
+.sb-main { min-width: 0; padding: 24px 28px; }
+.sb-main:focus { outline: none; }
+.sb-main h2 { font-size: var(--sb-type-section); font-weight: 600; }
+.sb-main h3 { font-size: var(--sb-type-body); font-weight: 600; }
+.sb-table { width: 100%; border-collapse: collapse; font-size: var(--sb-type-label); }
+.sb-table th { position: sticky; top: 0; padding: 10px 12px; background: var(--sb-rail); color: var(--sb-muted); font-weight: 500; text-align: left; border-bottom: 1px solid var(--sb-line); }
+.sb-table td { padding: 12px; border-bottom: 1px solid var(--sb-line); }
+.sb-table tr:hover td { background: var(--sb-hover); }
+.sb-count { color: var(--sb-muted); font-size: var(--sb-type-meta); font-variant-numeric: tabular-nums; }
+.sb-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.empty { padding: 48px 16px; color: var(--sb-muted); text-align: center; }
+.sb-notice { padding: 10px 12px; border-radius: var(--sb-radius); background: var(--sb-rail); color: var(--sb-muted); font-size: var(--sb-type-label); }
+.sb-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.sb-action-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.sb-action-row > [role="status"] { flex-basis: 100%; margin-bottom: 4px; }
+.sb-code { font: 12px/1.7 var(--sb-font-data); white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .sb-main { padding: 20px 16px; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; animation-duration: 0s !important; } }

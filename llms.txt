@@ -1,0 +1,12 @@
+# Pitbox
+
+> One local, Git-versioned workspace of Agent Skills, synced into Claude Code, Copilot, Codex, Cursor, OpenCode and Pi. Every Skill is scanned on ingest, adopt and update, and before sync. Local-first, MIT, no telemetry, no accounts.
+
+Pitbox is a command-line tool for managing agent Skills. This index is for coding agents and LLMs; every link is relative to this file.
+
+- [AGENTS.md](AGENTS.md): how agents work in this repository
+- [Quickstart](docs/site/getting-started/quickstart.md): stage a Skill and inspect an active installation
+- [MCP tools](docs/site/reference/mcp-tools.md): the stdio MCP server tools an agent can call
+- [JSON contract](docs/site/reference/json-contract.md): the --json envelope, exit codes and the plan_ref flow
+
+The documentation home is [docs/site/index.md](docs/site/index.md).

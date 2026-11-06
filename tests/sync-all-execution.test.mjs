@@ -1,0 +1,143 @@
+import {describe,it,expect} from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawn,spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {createWorkspaceFixture} from './fixtures/workspace.mjs';
+
+const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
+function harnessRunner(root){
+  const bin=path.join(root,'fake-batch-cli');fs.mkdirSync(bin);
+  const executable=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  fs.writeFileSync(executable,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2),target=args[args.indexOf('-a')+1],names=args.slice(args.indexOf('-s')+1,args.indexOf('-a'));fs.appendFileSync(process.env.PITBOX_TEST_INVOCATIONS,`${target}:${names.join(',')}\\n`);if(process.env.PITBOX_TEST_SLEEP_MS)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Number(process.env.PITBOX_TEST_SLEEP_MS));if(process.env.PITBOX_TEST_FAIL_TARGET===target)process.exit(2);for(const name of names){const dest=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(path.join(args[2],name),dest,{recursive:true});if(process.env.PITBOX_TEST_OMIT_ASSET===name)fs.rmSync(path.join(dest,'reference.md'),{force:true});}\n");
+  if(process.platform!=='win32')fs.chmodSync(executable,0o755);
+  return {PITBOX_TEST_INVOCATIONS:path.join(root,'invocations.log'),...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+}
+function invoke(root,env,...args){return spawnSync(process.execPath,[cli,'sync-all',...args],{encoding:'utf8',timeout:30000,env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...env}});}
+
+describe('resumable safe sync batches',()=>{
+  it('pauses after a bounded number of batches and resumes on Windows and POSIX',()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      fs.mkdirSync(path.join(root,'skills','active','engineering'));
+      fs.renameSync(path.join(root,'skills','active','meta','sample-helper'),path.join(root,'skills','active','engineering','sample-helper'));
+      const first=invoke(root,runner,'--max-batches','1','--yes','--json');
+      expect(first.status,first.stdout+first.stderr).toBe(0);
+      const receipt=JSON.parse(first.stdout);
+      expect(receipt.data).toMatchObject({batches:2,pending:1,paused:true});
+      expect(JSON.parse(invoke(root,runner,'--status',receipt.data.run_id,'--json').stdout).data.pending).toBe(1);
+      const continued=invoke(root,runner,'--resume',receipt.data.run_id,'--yes','--json');
+      expect(continued.status,continued.stdout+continued.stderr).toBe(0);
+      expect(JSON.parse(continued.stdout).data).toMatchObject({pending:0,paused:false});
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('uses one upstream process for siblings and does not reinstall a completed receipt',()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      const first=invoke(root,runner,'--target','agents','--yes','--json');
+      expect(first.status,first.stdout+first.stderr).toBe(0);
+      const result=JSON.parse(first.stdout);
+      expect(result.actions[0].applied).toEqual(['sample-helper','sample-skill']);
+      expect(result.data.batches).toBe(1);
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+      const receipt=invoke(root,runner,'--status',result.data.run_id,'--json');
+      expect(JSON.parse(receipt.stdout).data.completed).toBe(1);
+      const resumed=invoke(root,runner,'--resume',result.data.run_id,'--yes','--json');
+      expect(resumed.status).toBe(0);
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('skips a modified copy, keeps its bytes, and resumes after deliberate repair',()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      expect(invoke(root,runner,'--target','agents','--yes','--json').status).toBe(0);
+      const installed=path.join(root,'.agents','skills','sample-skill','local-reference.md');
+      fs.writeFileSync(installed,'A local edit that must not be overwritten.');
+      const preview=invoke(root,runner,'--target','agents','--json');
+      expect(JSON.parse(preview.stdout).plan[0].assessments.find(item=>item.name==='sample-skill').action).toBe('skip');
+      const blocked=invoke(root,runner,'--target','agents','--yes','--json');
+      expect(blocked.status).not.toBe(0);
+      const receipt=JSON.parse(blocked.stdout);
+      expect(receipt.warnings.some(warning=>warning.type==='install-conflict')).toBe(true);
+      expect(fs.readFileSync(installed,'utf8')).toContain('A local edit');
+      fs.rmSync(installed);
+      const resumed=invoke(root,runner,'--resume',receipt.data.run_id,'--yes','--json');
+      expect(resumed.status).toBe(0);
+      expect(JSON.parse(resumed.stdout).actions[0].result).toBe('completed');
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('does not accept a zero-exit installer that omits a bundled reference',()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      fs.writeFileSync(path.join(root,'skills','active','meta','sample-skill','reference.md'),'required reference');
+      const result=invoke(root,{...runner,PITBOX_TEST_OMIT_ASSET:'sample-skill'},'--target','agents','--yes','--json');
+      expect(result.status).not.toBe(0);
+      const response=JSON.parse(result.stdout);
+      expect(response.errors[0].message).toContain('complete installable bundles: sample-skill');
+      expect(response.actions[0].applied).toEqual(['sample-helper']);
+      expect(fs.existsSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toBe(true);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('ignores obsolete link settings when resuming a copy receipt',()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      const first=invoke(root,runner,'--max-batches','1','--yes','--json');
+      expect(first.status,first.stdout+first.stderr).toBe(0);
+      const id=JSON.parse(first.stdout).data.run_id;
+      fs.writeFileSync(path.join(root,'registry','pitbox.settings.json'),JSON.stringify({preferences:{sync:{link_kind:'copy'}}}));
+      const resumed=invoke(root,runner,'--resume',id,'--yes','--json');
+      expect(resumed.status,resumed.stdout+resumed.stderr).toBe(0);
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('serializes two fresh receipts targeting the same installation',async()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...runner,PITBOX_TEST_SLEEP_MS:'900'};
+      const run=()=>new Promise((resolve,reject)=>{
+        const child=spawn(process.execPath,[cli,'sync-all','--target','agents','--yes','--json'],{env,stdio:['ignore','pipe','pipe']});
+        let stdout='',stderr='';
+        child.stdout.on('data',chunk=>stdout+=chunk);
+        child.stderr.on('data',chunk=>stderr+=chunk);
+        child.once('error',reject);
+        child.once('close',status=>resolve({status,stdout,stderr}));
+      });
+      const attempts=await Promise.all([run(),run()]);
+      expect(attempts.filter(attempt=>attempt.status===0)).toHaveLength(1);
+      const refusal=JSON.parse(attempts.find(attempt=>attempt.status!==0).stdout).errors[0];
+      if(refusal.code==='workspace-busy')expect(refusal.message).toContain('Wait for it to finish and retry.');
+      else expect(refusal.message).toContain('Another sync-all run is active');
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+  it('retries a failed batch and prevents concurrent resumes from installing it twice',async()=>{
+    const root=createWorkspaceFixture();
+    try{
+      const runner=harnessRunner(root);
+      const failed=invoke(root,{...runner,PITBOX_TEST_FAIL_TARGET:'codex'},'--target','agents','--yes','--json');
+      expect(failed.status).not.toBe(0);
+      const runId=JSON.parse(failed.stdout).data.run_id;
+      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...runner,PITBOX_TEST_SLEEP_MS:'700'};
+      const resume=()=>new Promise((resolve,reject)=>{
+        const child=spawn(process.execPath,[cli,'sync-all','--resume',runId,'--yes','--json'],{env,stdio:['ignore','pipe','pipe']});
+        let stdout='',stderr='';
+        child.stdout.on('data',chunk=>stdout+=chunk);
+        child.stderr.on('data',chunk=>stderr+=chunk);
+        child.once('error',reject);
+        child.once('close',status=>resolve({status,response:JSON.parse(stdout),stderr}));
+      });
+      const attempts=await Promise.all([resume(),resume()]);
+      expect(attempts.some(attempt=>attempt.status===0)).toBe(true);
+      expect(attempts.every(attempt=>attempt.response.command==='sync-all')).toBe(true);
+      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+      expect(JSON.parse(invoke(root,runner,'--status',runId,'--json').stdout).data.completed).toBe(1);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
+});

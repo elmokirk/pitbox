@@ -1,0 +1,63 @@
+@theme static {
+  --font-sans: 'Lexend Variable', 'Segoe UI', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'Spline Sans Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  /* The three approved source shades, not a claimed complete brand scale. */
+  --color-purple-300: oklch(52% 0.2 300);
+  --color-purple-500: oklch(42% 0.18 300);
+  --color-purple-700: oklch(32% 0.18 300);
+}
+
+:root {
+  --sb-canvas: #ffffff;
+  --sb-rail: #f8f9fb;
+  --sb-surface: #ffffff;
+  --sb-hover: #f4f5f7;
+  --sb-active: color-mix(in oklab, var(--sb-signal) 8%, var(--sb-canvas));
+  --sb-line: #e3e5e9;
+  --sb-ink: #25272d;
+  --sb-muted: #626772;
+  --sb-signal: var(--color-purple-500);
+  --sb-success: #187544;
+  --sb-warning: #946200;
+  --sb-danger: #b42318;
+  --sb-font-display: var(--font-sans);
+  --sb-font-body: var(--font-sans);
+  --sb-font-data: var(--font-mono);
+  --sb-type-body: 14px;
+  --sb-type-label: 13px;
+  --sb-type-meta: 12px;
+  --sb-type-title: 22px;
+  --sb-type-section: 16px;
+  --sb-body-leading: 1.55;
+  --sb-radius: 6px;
+  --sb-workspace-width: 1440px;
+  --ui-primary: var(--sb-signal);
+  --ui-warning: var(--sb-warning);
+  --ui-text: var(--sb-ink);
+  --ui-text-muted: var(--sb-muted);
+  --ui-text-dimmed: var(--sb-muted);
+  --ui-text-toned: var(--sb-muted);
+  --ui-text-highlighted: var(--sb-ink);
+  --ui-text-inverted: var(--sb-canvas);
+  --ui-bg: var(--sb-canvas);
+  --ui-bg-muted: var(--sb-rail);
+  --ui-bg-elevated: var(--sb-hover);
+  --ui-bg-inverted: var(--sb-ink);
+  --ui-border: var(--sb-line);
+}
+
+.dark {
+  --sb-canvas: #191b20;
+  --sb-rail: #15171b;
+  --sb-surface: #202329;
+  --sb-hover: #292d35;
+  --sb-active: color-mix(in oklab, var(--sb-signal) 12%, var(--sb-canvas));
+  --sb-line: #383d46;
+  --sb-ink: #eceef2;
+  --sb-muted: #b0b5c0;
+  /* App adaptation: purple in both modes, lifted for small-text contrast. */
+  --sb-signal: oklch(72% 0.16 300);
+  --sb-success: #86d5a9;
+  --sb-warning: #e6c071;
+  --sb-danger: #f6a59f;
+}

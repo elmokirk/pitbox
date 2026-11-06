@@ -1,0 +1,14 @@
+{
+  "name": "pitbox",
+  "version": "0.1.0",
+  "description": "Search the local Pitbox registry, read Skills and request owner-approved lifecycle changes.",
+  "author": {"name": "Kirk Kleinau"},
+  "license": "MIT",
+  "keywords": ["skills", "registry", "mcp"],
+  "mcpServers": "./mcp.json",
+  "interface": {
+    "displayName": "Pitbox",
+    "shortDescription": "Your local Agent Skills registry",
+    "longDescription": "Search Skills before non-trivial tasks. Installation and lifecycle changes require owner approval."
+  }
+}

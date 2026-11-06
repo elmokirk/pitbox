@@ -1,0 +1,50 @@
+---
+title: Why Pitbox
+description: The problems Pitbox solves, who it is for, and when a simpler tool is enough.
+navigation:
+  group: Guide
+  order: 0
+---
+
+# Why Pitbox
+
+> Pitbox pays off from the second harness. Before that, `npx skills` is all you need.
+
+## The problems
+
+Agent Skills are folders with a `SKILL.md` that teach an agent a task. A few are easy to manage by hand. Past a dozen, three problems show up:
+
+- **Sprawl.** The same Skill sits in several harness folders, some copied, some linked, and none of them is clearly the original.
+- **Silent rot.** Skills describe tools and conventions that keep changing. Nobody notices a Skill went stale until an agent gets something wrong.
+- **Unclear provenance.** You cannot tell which source version an installed copy came from or whether it still matches your reviewed source.
+
+Pitbox gives you one Git-versioned workspace as the source of truth, a security scan before sync, and an audit that reports where an installed copy no longer matches the source. It does not measure whether a Skill improves your agent's results; review those results yourself.
+
+## Who it is for
+
+- **Multi-harness power users.** You run two or more coding agents, your Skills are scattered, and you want one place that owns them.
+- **Skill authors.** You curate a set of Skills and publish it as a repository that installs with `npx skills add`, without the recipient needing Pitbox.
+- **Security-aware adopters.** You want to see what a Skill from the internet does, with file and line, before it reaches your agents.
+
+## When you do not need it
+
+One agent and a handful of Skills? `npx skills` installs and manages that fine. Pitbox uses that installer underneath anyway, so nothing is lost by starting small and adopting a workspace later. If you never install the same Skill twice or never wonder which copy is current, you do not need this tool.
+
+## What you get instead
+
+`npx skills` already installs into multiple agents and provides `list`, `check`, `update` and `remove`. Pitbox is not needed just to install twice. Its focus is a reviewed canonical source in your Git repository, approvals bound to the current plan, and observed drift against that source. Other tools also offer central stores, GUIs and audits; see the [source-linked comparison](../../../README.md#why-not-just-npx-skills).
+
+- Every write shows a [plan first](../reference/json-contract.md); apply happens only with `--yes`.
+- A [security scan](./security-scan.md) on ingest, adopt, update and before sync, with a strict mode that blocks high findings.
+- A [harness audit](../reference/harnesses.md) that reports drift and extra copies per harness.
+- [Pack export](../how-to/publish-a-pack.md) for publishing curated Skills as their own repository.
+
+## Global ownership limit
+
+Keep one authoritative workspace per global Skill set. v0.1 does not warn when another workspace manages the same Skill name in the same agent folder; a later sync can replace that installation. A disposable workspace is not an isolated agent home. See [sync scope and recovery](../how-to/sync-skills.md#one-workspace-owns-the-global-skill-set).
+
+## Related pages
+
+- [Core concepts](./core-concepts.md) for the registry model.
+- [Installation](../getting-started/installation.md) for the setup commands.
+- [The README](../../../README.md) for the full product overview and comparison tables.

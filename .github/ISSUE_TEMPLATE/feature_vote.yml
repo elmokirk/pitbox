@@ -1,0 +1,25 @@
+name: Feature vote
+description: Describe a problem or support an item on the public roadmap.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: Search existing issues first and add a thumbs-up to an existing request when it covers your problem. Use Discussions for open-ended questions.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem do you want to solve?
+      description: Describe your workflow and what gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change or roadmap item
+      description: What should Pitbox do? Link a roadmap item if one already covers this.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered

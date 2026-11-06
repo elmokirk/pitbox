@@ -1,0 +1,84 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { shallowRef } from 'vue'
+import { useActionPlan } from '../../app/composables/useActionPlan'
+
+const intent = { kind: 'activate', name: 'demo' } as const
+const planFor = (ref: string) => ({ plan: [], warnings: [], plan_ref: ref, intent })
+
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (cause: unknown) => void
+  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+describe('useActionPlan preview sequencing', () => {
+  beforeEach(() => { vi.stubGlobal('shallowRef', shallowRef) })
+
+  it('does not revive a cancelled dialog when the preview resolves late', async () => {
+    const pending = deferred<ReturnType<typeof planFor>>()
+    vi.stubGlobal('$fetch', () => pending.promise)
+    const actions = useActionPlan()
+    const started = actions.preview(intent)
+    actions.cancel()
+    pending.resolve(planFor('a'.repeat(64)))
+    await started
+    expect(actions.phase.value).toBe('idle')
+    expect(actions.plan.value).toBeNull()
+  })
+
+  it('does not report a late failure after cancel', async () => {
+    const pending = deferred<never>()
+    vi.stubGlobal('$fetch', () => pending.promise)
+    const actions = useActionPlan()
+    const started = actions.preview(intent)
+    actions.cancel()
+    pending.reject(new Error('late'))
+    await started
+    expect(actions.phase.value).toBe('idle')
+    expect(actions.error.value).toBe('')
+  })
+
+  it('keeps only the newest of overlapping previews', async () => {
+    const first = deferred<ReturnType<typeof planFor>>()
+    const second = deferred<ReturnType<typeof planFor>>()
+    const queue = [first, second]
+    vi.stubGlobal('$fetch', () => queue.shift()!.promise)
+    const actions = useActionPlan()
+    const a = actions.preview(intent)
+    const b = actions.preview(intent)
+    second.resolve(planFor('b'.repeat(64)))
+    await b
+    first.resolve(planFor('a'.repeat(64)))
+    await a
+    expect(actions.plan.value?.plan_ref).toBe('b'.repeat(64))
+    expect(actions.phase.value).toBe('ready')
+  })
+})
+
+it('keeps activation scan context through execution and clears it on cancel', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const preview = { ...planFor('a'.repeat(64)), scan: { summary: { high: 1, medium: 0, low: 0 }, findings: [] } }
+  vi.stubGlobal('$fetch', vi.fn().mockResolvedValueOnce(preview).mockResolvedValueOnce({ actions: [], warnings: [], errors: [] }))
+  const action = useActionPlan()
+  await action.preview(intent)
+  await action.execute()
+  expect(action.context.value?.scan).toEqual(preview.scan)
+  action.cancel()
+  expect(action.context.value).toBeNull()
+})
+
+it('refreshes a stale preview and requires the user to review it again', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const fetch = vi.fn().mockResolvedValueOnce(planFor('a'.repeat(64)))
+    .mockRejectedValueOnce({ statusCode: 409 })
+    .mockResolvedValueOnce(planFor('b'.repeat(64)))
+  vi.stubGlobal('$fetch', fetch)
+  const action = useActionPlan()
+  await action.preview(intent)
+  await action.execute()
+  expect(action.phase.value).toBe('ready')
+  expect(action.plan.value?.plan_ref).toBe('b'.repeat(64))
+  expect(action.error.value).toContain('Skill changed after your preview')
+  expect(fetch).toHaveBeenCalledTimes(3)
+})

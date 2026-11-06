@@ -1,0 +1,202 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import {afterEach,expect,it,vi} from 'vitest';
+import {spawnSync} from 'node:child_process';
+import {isolatedCli,cli} from './fixtures/isolated-cli.mjs';
+import {createWorkspaceFixture} from './fixtures/workspace.mjs';
+import {replaceDirectoryFromCopy} from '../scripts/lib/directory-swap.mjs';
+import {acquireLock} from '../scripts/lib/concurrency.mjs';
+import {hashTree} from '../scripts/lib/hashing.mjs';
+import {loadWorkspace} from '../scripts/lib/workspace.mjs';
+
+const fixtures=[];
+afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();for(const f of fixtures.splice(0))f.cleanup();});
+function fixture(){
+  const f=isolatedCli(),seed=createWorkspaceFixture();fixtures.push(f);
+  try{fs.cpSync(seed,f.root,{recursive:true});}finally{fs.rmSync(seed,{recursive:true,force:true});}
+  fs.mkdirSync(path.join(f.home,'.agents/skills'),{recursive:true});
+  return f;
+}
+function raw(f,args){
+  const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
+  expect(result.error).toBeUndefined();
+  return JSON.parse(result.stdout);
+}
+function proposal(f){
+  const content=fs.readFileSync(path.join(f.root,'skills/active/meta/sample-skill/SKILL.md'),'utf8').replace('# sample-skill','# Approved winner');
+  const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',_meta:{clientInfo:{name:'claude-code'}},arguments:{name:'sample-skill',agent:'fixture-agent',description:'Reviewed change',files:[{path:'SKILL.md',content}]}}}]);
+  const request=JSON.parse(reply.result.content[0].text);expect(request.queued).toBe(true);
+  return request.request_id;
+}
+it('refuses competing CLI and MCP reads at the actual rename gap, then returns the complete winner',()=>{
+  const f=fixture(),id=proposal(f);
+  const commands=[['requests','approve',id],['edit','sample-skill','--description','Losing edit'],['sync','sample-skill','--target','agents'],['edit','sample-helper','--description','Independent progress']];
+  const plans=commands.map(args=>f.run(args).data.plan_ref);
+  const logFile=path.join(f.root,'registry/operations.jsonl'),logBefore=fs.readFileSync(logFile,'utf8');
+  const live=path.join(f.root,'skills/active/meta/sample-skill'),source=path.join(f.base,'candidate');
+  fs.cpSync(live,source,{recursive:true});fs.writeFileSync(path.join(source,'unique.txt'),'committed winner');
+  const expected=hashTree(source),other=hashTree(path.join(f.root,'skills/active/meta/sample-helper'));
+  const lock=acquireLock(path.join(f.root,'private/local/ui-actions.lock'));
+  let replies=[],outcomes=[],gap=false;
+  try{
+    replaceDirectoryFromCopy({source,destination:live,stagingRoot:path.join(f.root,'registry/_edits'),copy:(a,b)=>fs.cpSync(a,b,{recursive:true}),rename(from,to){
+      fs.renameSync(from,to);
+      if(from!==live)return;
+      gap=true;
+      replies.push(raw(f,['search','sample']));
+      outcomes=commands.map((args,i)=>raw(f,[...args,'--yes','--expect',plans[i]]));
+      const messages=f.mcp(['skill_detail','registry_status'].map(name=>({method:'tools/call',params:{name,arguments:{name:'sample-skill'}}})));
+      replies.push(...messages.map(message=>JSON.parse(message.result.content[0].text)));
+    }});
+  }finally{
+    lock.release();
+    // Integrity checks run even when the overlap itself throws.
+    expect(loadWorkspace(f.root).map(r=>r.manifest.name).sort()).toEqual(['sample-helper','sample-skill']);
+    expect(hashTree(live)).toBe(expected);
+    expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).toBe(other);
+    expect(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
+    expect(JSON.parse(fs.readFileSync(path.join(f.root,'registry/_requests',id+'.json'))).status).toBe('pending');
+    expect(fs.existsSync(path.join(f.home,'.agents/skills/sample-skill'))).toBe(false);
+    expect(fs.readFileSync(logFile,'utf8')).toBe(logBefore);
+    expect(f.run(['validate']).ok).toBe(true);
+    f.apply(['registry','build']);expect(f.run(['registry','check']).ok).toBe(true);
+  }
+  expect(gap).toBe(true);
+  for(const reply of replies)expect(JSON.stringify(reply)).toMatch(/busy|running/i);
+  for(const reply of replies.slice(1))expect(reply.stale).toBe(true);
+  for(const outcome of outcomes){expect(outcome.ok).toBe(false);expect(JSON.stringify(outcome.errors)).toMatch(/busy|running/i);}
+  const [reply]=f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'sample-skill'}}}]);
+  expect(JSON.parse(reply.result.content[0].text)).toMatchObject({name:'sample-skill',stale:false});
+  f.apply(commands[3]);
+  expect(hashTree(live)).toBe(expected);
+  expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).not.toBe(other);
+});
+
+it('rejects stale sync prereads under the action lock and preserves the committed edit',async()=>{
+  const f=fixture(),args=['sync','sample-skill','--target','agents'];
+  const preview=f.run(args),bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME','PITBOX_DEBUG','PITBOX_NPM_CLI_DIR'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {syncCommand}=await import('../scripts/commands/sync.mjs');
+  const open=fs.openSync;let winnerHash,interleaved=false;
+  vi.spyOn(fs,'openSync').mockImplementation((file,flags,...rest)=>{
+    if(String(file).endsWith(path.join('sync-runs','install.lock'))&&flags==='wx'&&!interleaved){
+      interleaved=true;f.apply(['edit','sample-skill','--description','Committed before sync lock']);winnerHash=hashTree(bundle);
+    }
+    return open(file,flags,...rest);
+  });
+  try{await expect(syncCommand('sample-skill',{target:'agents',json:true,yes:true,expect:preview.data.plan_ref})).rejects.toThrow(/Plan changed/);}
+  finally{
+    expect(interleaved).toBe(true);expect(hashTree(bundle)).toBe(winnerHash);
+    expect(fs.existsSync(path.join(f.home,'.agents/skills/sample-skill'))).toBe(false);
+    expect(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
+    expect(fs.existsSync(path.join(f.root,'private/local/sync-runs/install.lock'))).toBe(false);
+    expect(f.run(['validate']).ok).toBe(true);expect(f.run(['registry','check']).ok).toBe(true);
+  }
+});
+
+it('holds the canonical lock from sync revalidation through the last installed byte',async()=>{
+  const f=fixture(),bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  const manifest=path.join(bundle,'skill.yaml');
+  fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('targets: [codex, opencode]','targets: [codex, opencode, pi]'));
+  fs.appendFileSync(path.join(f.root,'registry/harnesses.yaml'),'  pi: {enabled: true}\n');
+  fs.mkdirSync(path.join(f.home,'.pi/agent/skills'),{recursive:true});
+  const preview=f.run(['sync','sample-skill','--target','pi']);
+  const editArgs=['edit','sample-skill','--description','Losing writer'],editPlan=f.run(editArgs).data.plan_ref;
+  const before=hashTree(bundle);
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {syncCommand}=await import('../scripts/commands/sync.mjs');
+  const copy=fs.copyFileSync;let refusal;
+  vi.spyOn(fs,'copyFileSync').mockImplementation((from,to,...rest)=>{
+    if(!refusal&&String(to).includes('.pitbox-install-'))refusal=raw(f,[...editArgs,'--yes','--expect',editPlan]);
+    return copy(from,to,...rest);
+  });
+  vi.spyOn(console,'log').mockImplementation(()=>{});
+  try{await syncCommand('sample-skill',{target:'pi',json:true,yes:true,expect:preview.data.plan_ref});}
+  finally{
+    expect.soft(hashTree(bundle)).toBe(before);
+    expect.soft(hashTree(path.join(f.home,'.pi/agent/skills/sample-skill'))).toBe(before);
+    expect.soft(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
+    expect.soft(fs.existsSync(path.join(f.root,'private/local/sync-runs/install.lock'))).toBe(false);
+    expect.soft(f.run(['validate']).ok).toBe(true);
+  }
+  expect(refusal.ok).toBe(false);expect(JSON.stringify(refusal.errors)).toMatch(/busy|running/i);
+  expect(f.run(['ops','log','100']).data.entries.filter(entry=>entry.command==='edit')).toEqual([]);
+});
+
+it('applies a proposal once, rejects overlapping and duplicate approvals and makes progress on an independent Skill',async()=>{
+  const f=fixture(),id=proposal(f),args=['requests','approve',id],plan=f.run(args).data.plan_ref;
+  const bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  const beforeOther=hashTree(path.join(f.root,'skills/active/meta/sample-helper'));
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {writeRequestDecision}=await import('../scripts/commands/requests.mjs');
+  const rename=fs.renameSync;let overlap;
+  vi.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+    if(to===path.join(f.root,'registry/_requests',id+'.json'))overlap=raw(f,[...args,'--yes','--expect',plan]);
+    return rename(from,to);
+  });
+  const applied=writeRequestDecision(id,'approved',[],'',{json:true,yes:true,expect:plan}),winner=hashTree(bundle);
+  let duplicate;
+  try{duplicate=raw(f,[...args,'--yes','--expect',plan]);}
+  finally{
+    expect(applied.decision.status).toBe('approved');expect(hashTree(bundle)).toBe(winner);
+    expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).toBe(beforeOther);
+    expect(JSON.parse(fs.readFileSync(path.join(f.root,'registry/_requests',id+'.json'))).status).toBe('approved');
+    const entries=f.run(['ops','log','100']).data.entries.filter(e=>e.command==='requests approve');
+    expect(entries).toHaveLength(1);expect(entries[0]).toMatchObject({actor:'mcp:claude-code',result:0});
+    expect(f.run(['validate']).ok).toBe(true);expect(f.run(['registry','check']).ok).toBe(true);
+  }
+  expect(overlap.ok).toBe(false);expect(JSON.stringify(overlap.errors)).toMatch(/busy|running/i);
+  expect(duplicate.ok).toBe(false);expect(JSON.stringify(duplicate.errors)).toMatch(/already approved|changed/i);
+  f.apply(['edit','sample-helper','--description','Independent progress']);
+  expect(hashTree(bundle)).toBe(winner);
+  expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).not.toBe(beforeOther);
+});
+
+it('never hashes a missing tree as a current empty bundle',()=>{
+  const f=isolatedCli();fixtures.push(f);
+  expect(()=>hashTree(path.join(f.root,'missing'))).toThrow(/changed meanwhile|preview again/i);
+});
+
+it('reports traversal disappearance as retryable stale instead of raw filesystem failure',()=>{
+  const f=isolatedCli();fixtures.push(f);
+  const dir=path.join(f.base,'tree');fs.mkdirSync(path.join(dir,'nested'),{recursive:true});
+  fs.writeFileSync(path.join(dir,'nested','file.txt'),'bytes');
+  expect(()=>hashTree(dir,{skip:entry=>{if(entry.name==='nested')fs.rmSync(path.join(dir,'nested'),{recursive:true});return false;}})).toThrow(/changed meanwhile|preview again/i);
+});
+
+it('keeps explicit sync apply locked across its initial read and checked plan',async()=>{
+  const f=fixture(),args=['sync','sample-skill','--target','agents'];
+  f.apply(['registry','build']);
+  const preview=f.run(args),bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  const before=hashTree(bundle),destination=path.join(f.home,'.agents/skills/sample-skill');
+  const lockFile=path.join(f.root,'private/local/ui-actions.lock');
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME','PITBOX_DEBUG','PITBOX_NPM_CLI_DIR'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {syncCommand}=await import('../scripts/commands/sync.mjs');
+  const remove=fs.rmSync;let intervened=false;
+  // Deterministic competing reader at the observed release/reacquire boundary.
+  // Its fresh lock must refuse reacquisition; no scheduling or timeout assumptions.
+  vi.spyOn(fs,'rmSync').mockImplementation((file,...rest)=>{
+    const result=remove(file,...rest);
+    if(String(file)===lockFile&&!fs.existsSync(destination)&&!intervened){
+      intervened=true;fs.writeFileSync(lockFile,JSON.stringify({pid:process.pid,token:'competing-reader'}));
+    }
+    return result;
+  });
+  vi.spyOn(console,'log').mockImplementation(()=>{});
+  try{
+    await syncCommand('sample-skill',{target:'agents',json:true,yes:true,expect:preview.data.plan_ref});
+    expect(intervened).toBe(false);
+    expect(hashTree(destination)).toBe(before);
+  }finally{
+    if(intervened)remove(lockFile,{force:true});
+    expect(hashTree(bundle)).toBe(before);
+    expect(fs.existsSync(lockFile)).toBe(false);
+    expect(fs.existsSync(path.join(f.root,'private/local/sync-runs/install.lock'))).toBe(false);
+    expect(f.run(['validate']).ok).toBe(true);
+    expect(f.run(['registry','check']).ok).toBe(true);
+  }
+});

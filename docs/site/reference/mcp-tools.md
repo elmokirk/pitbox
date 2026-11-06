@@ -1,0 +1,108 @@
+---
+title: MCP Tools
+description: Nine local stdio tools for registry reads, Pack listing, owner-reviewed requests and decision follow-up.
+navigation:
+  group: Reference
+  order: 2
+---
+
+# MCP Tools
+
+> The local stdio server exposes nine tools. Requests and proposals write local files; they do not install or promote skills.
+
+Every tool checks the workspace boundary before reading or writing. An installed Pitbox package (without a `.git` file or directory) and its subfolders cannot serve as the workspace, including through symlink or junction aliases. Use a separate initialized workspace. Source checkouts with a `.git` entry remain valid workspaces.
+
+## Tool overview
+
+| Tool | Category | What it does | Mutates? |
+|---|---|---|---|
+| `registry_status` | Read | Registry matrix (skills, lifecycle, provenance, installed_in) | no |
+| `pack_list` | Read | Workspace Pack names, descriptions, members and revision | no |
+| `registry_search` | Read | Search descriptions (query, k) | no |
+| `skill_detail` | Read | Registry entry + first 4000 characters of SKILL.md; files over 1 MiB are refused | no |
+| `request_status` | Read | Request decision, reason and next step by request ID | no |
+| `propose_skill` | Agent | Queue a draft for review (5/day per label, 20/day globally; at most 50 pending proposals) | writes request + ops log |
+| `lifecycle_request` | Agent | Queue an activate/deactivate/sync/unsync request | writes request |
+| `drift_report` | Audit | Read the existing harness audit snapshot with a CLI refresh hint | no |
+| `sync_request` | Agent | Queue a sync request with structured target IDs | writes request |
+
+`pack_list` takes no arguments and returns the `pack list --json` envelope, including `data.packs` and the store revision. It never exports, installs or changes Packs. Export remains CLI-only with the owner reviewing its plan. An invalid Pack store returns a failed CLI envelope. See [Publish a Pack](../how-to/publish-a-pack.md) for export and troubleshooting.
+
+All read tools leave workspace files unchanged. `registry_status` and `skill_detail` always build current data in memory from workspace files and installed copies (`source: "live"`, `stale: false`). They do not use or write the install-status cache; no `registry report` refresh is needed. `skill_detail` always reads current SKILL.md content within its 1 MiB limit.
+
+`drift_report` still reads the cached harness audit and returns `stale: true` with a `pitbox harness audit --json` refresh hint; a missing audit returns an error.
+
+Legacy `initialize` accepts `2025-03-26` as well as `2024-11-05`, `2025-06-18` and `2025-11-25`. Unknown legacy versions receive `2025-11-25`, so the client can decide whether to continue. Modern `2026-07-28` requests retain per-request `_meta` negotiation.
+
+## Check a request decision
+
+Save the `request_id` returned by `lifecycle_request`, `sync_request` or `propose_skill`, then call:
+
+```json
+{"id":"req-2026-01-01-your-agent-00000000-0000-0000-0000-000000000001"}
+```
+
+Pass that object to `request_status`. It returns `id`, `kind`, `action`, `skill`, `status`, `completed`, `decided_at`, `reason`, `request_reason` and `next_step`. Status is `pending`, `approved`, `denied` or `expired`. Legacy `rejected` records are read as `denied`. Expiry is calculated without changing the request. Paths are never accepted; IDs use 1 to 128 letters, digits, underscores or hyphens, beginning with a letter or digit, including older queue IDs.
+
+`reason` is the owner's decision reason (empty if none was supplied); `request_reason` is the agent's original request reason. `completed` is derived from current workspace and installation state for approved lifecycle or sync actions. It can become false again if that state later changes; it is not a stored execution receipt. Proposal approval applies files, but does not make `completed` true.
+
+Wait for the owner while pending. After denial, do not retry without a new reason; when the owner supplied none, ask before filing again. After expiry, ask whether a new request is needed. Approving lifecycle or sync requests records permission only: the owner must still review and run the action. Read `completed` and `next_step` to see whether that approved action is currently fulfilled. Approved proposals have their files applied, while activation and installation remain separate.
+
+Troubleshooting: an unknown ID means the local queue has no such request. Copy the returned ID exactly and check `PITBOX_ROOT`. Malformed IDs, linked files, corrupt requests and drafts larger than 1 MiB are refused; ask the owner to inspect the queue. The tool returns no proposal file contents and writes nothing.
+
+## Setup per harness
+
+Use [Connect agents: manual entries](../how-to/connect-agents.md#manual-entries) as the single canonical manual setup. `<package>` is the installed package directory (`npm root -g`, then `pitbox`); `<workspace>` is the separate initialized workspace. It has no `scripts/` folder.
+
+```bash
+claude mcp add --scope user pitbox --env PITBOX_ROOT=<workspace> -- node <package>/scripts/mcp-server.mjs
+```
+
+For Codex and OpenCode, use the equivalent entries on that page, including `PITBOX_ROOT`. Inside a container, both the package and workspace must be accessible there; configure its client to launch `node <package>/scripts/mcp-server.mjs` with `PITBOX_ROOT` set to that workspace. Requests and proposals need a writable workspace.
+
+## The agent flow (read + write + propose)
+
+Proposal `SKILL.md` frontmatter must be a YAML mapping with a `name` matching the requested Skill and a non-empty string `description`. The separate request description does not replace the Skill's description. Missing, blank or non-string descriptions and malformed frontmatter are rejected before queue files or quota are consumed. Approval revalidates stored drafts with the same rules. Syntax errors report a bounded frontmatter diagnostic; a parsed but different name reports a name mismatch.
+
+```
+Local MCP client                         Pitbox checkout in same environment
+1. registry_search {query:"pdf"}          <- matching registry skills
+2. propose_skill {name, description, agent, files}
+                                          -> registry/_requests/prop-*.json
+3. Owner: pitbox requests show <id> --diff --json
+4. Owner previews requests approve, then applies with --yes --expect PLAN_REF.
+   Proposal files are written into the workspace; request status becomes approved.
+5. Owner syncs an active skill explicitly if installation is wanted.
+```
+
+## Security model
+
+`lifecycle_request` accepts `targets` for every action. Removal (`action: "unsync"`) requires explicit targets, for example:
+
+```json
+{"skill":"your-skill","action":"unsync","targets":["pi"],"reason":"Remove only the Pi copy","agent":"your-agent"}
+```
+
+Approval guidance names every requested target, with one reviewed removal command per target. Old pending removal requests without targets cannot be approved: ask the agent to re-request with targets, then Reject the old request. No shared-folder target is inferred.
+
+Lifecycle and sync requests share a quota: 5/day per unauthenticated agent label, 20/day globally and 50 pending requests. Configure `preferences.requests.rate_limit_per_agent` and `preferences.requests.rate_limit_global` in workspace settings. The default label is `mcp-agent`. Limits count decided requests for the rest of the UTC day; decisions free pending slots. Concurrent clients share a queue lock; a busy response means retry shortly. Proposal quotas remain separate.
+
+- Local MCP writes request files only through request and proposal tools; read tools leave workspace files unchanged. It does not directly install or promote skills. Agent and Skill IDs must be bounded kebab-case names; request targets must be an array of at most 16 harness IDs. Proposals preserve `files[]` and up to 20 `questions: [{q: "..."}]` objects through owner approval; unknown file fields and string-only questions are rejected rather than silently rewritten.
+- Proposals reject duplicate paths (case-insensitive), `.git`, `skill.yaml`, `node_modules`, traversal and absolute paths before writing or consuming quota. The same rule runs again at approval. Include exactly named `SKILL.md`.
+- `agent` is an unauthenticated kebab-case label, not an identity. Changing it cannot bypass the global cap. Daily limits use UTC and include decided proposals; approving or denying a draft frees a pending slot. `preferences.propose.rate_limit_per_agent` defaults to 5 and `preferences.propose.rate_limit_global` to 20; the pending cap is 50. Counts use filenames and file metadata, without reading draft payloads.
+- Review third-party content before ingest or installation.
+- `mcp-server.mjs` uses stdio only; there is no network listener.
+
+## Environment options
+
+| Env var | Purpose |
+|---|---|
+| `PITBOX_ROOT` | Override workspace root (auto-resolved otherwise) |
+
+## Related pages
+
+- [Connect agents](../how-to/connect-agents.md) for local setup.
+- [Core concepts](../guide/core-concepts.md) for the registry model.
+- [JSON contract](./json-contract.md) for CLI output; MCP tool results have their own shapes.
+
+See [Review agent requests](../how-to/review-agent-requests.md) for file application and high-finding overrides.

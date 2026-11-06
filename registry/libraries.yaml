@@ -1,0 +1,3 @@
+schema_version: 1
+# Optional descriptions per library ID. library list also shows every ID a Skill names (for example your-library).
+libraries: {}

@@ -1,0 +1,131 @@
+---
+title: Update All (Batch Update)
+description: Check external skills with GitHub origins for updates and review a plan before applying it.
+navigation:
+  group: Reference
+  order: 5
+---
+
+# Update All (Batch Update)
+
+Checked sources include per-Skill security findings. Batch apply scans both changed and unchanged Skills and records successful final hashes, without unnecessary version bumps. High findings block the entire batch before any update, including in non-strict mode. After reviewing a false positive, supply `--allow-findings "<review reason>"` (1–1000 characters) on both check and apply. This explicit batch override also permits high findings under `--strict`; it does not bypass strict checks on subsequent sync. See [Security scan](../guide/security-scan.md) for rules, limitations and rescans before sync.
+
+> Check GitHub-origin skills as a batch. A fast local preview lists the scope; `--check` fetches sources and reports material file differences without changing the workspace.
+
+## How it works
+
+The [local UI](../how-to/use-the-local-ui.md#update-skills-from-their-sources) runs the same `pitbox update --all --check --json` and `pitbox update --all --yes --expect PLAN_REF --json` commands, with no findings override.
+
+```bash
+# Offline scope preview (no source comparison)
+pitbox update --all --json
+
+# Fetch upstream once per repository and preview material changes
+pitbox update --all --check --json
+
+# Execute: actually updates skills
+pitbox update --all --yes --expect PLAN_REF # replace PLAN_REF with the value printed above
+```
+
+## What it does
+
+1. **Collects** all skills with a GitHub `origin_url` in their provenance
+2. **Groups** them by unique repo (1 git clone per repo, not per skill)
+3. **Checks** each skill's source files against the governed copy, ignoring registry-managed metadata and mirror-only frontmatter
+4. **Updates** only skills where content actually changed
+5. **Skips** unchanged skills with a warning (no unnecessary version bumps)
+6. **Stops before writing** if any source cannot be checked or has blocking scan findings; execution errors after approval are reported per Skill
+
+GitHub imports record `provenance_meta.upstream_name` and `upstream_path` before applying `--rename`, plus `origin_branch` for a selected branch. Batch and single-Skill updates use that exact source identity while keeping the governed local name. A name change alone is ignored during comparison; upstream instruction and companion-file changes still appear normally. Repositories on different recorded branches are fetched separately.
+
+Legacy imports without those fields can use a recorded GitHub single-Skill folder URL (or the same repository's recorded ingest folder URL). An exact unrenamed match remains supported. An unresolved rename produces `source-mapping-required`; no approximate name is selected. Repair its mapping with the actual repository, branch and Skill folder:
+
+```bash
+pitbox provenance set local-skill --url "https://github.com/example/skills/tree/main/plugin/skills/original-skill" --yes
+pitbox update --all --check --json
+```
+
+Review the new check before applying. A recorded folder that no longer exists produces `skill-not-in-source` and stays a warning rather than substituting a different source.
+
+The reference binds the checked workspace files, source files, scope and update options. Apply fetches each repository once again and checks the complete batch before writing its first update. A changed source, changed workspace or changed options requires a fresh check. Use the same `--no-sync`, `--force`, `--bump`, scan mode and findings reason on both commands when supplied. The offline scope preview does not provide an apply reference.
+
+An update prepares a complete replacement under ignored local state before touching the live Skill directory. If installation of that prepared tree fails, the old directory is restored. A failed restore preserves the old backup path for manual recovery instead of deleting it.
+Update snapshots under `private/updates/` are retained for deliberate recovery rather than pruned automatically. Review storage usage before removing any older snapshot yourself; ignore rules affect only newly untracked snapshots, not historical private Git objects.
+If a source or live Skill contains a symlink that the copy step cannot preserve safely, the update stops before replacing the live tree. Resolve the link deliberately; the updater will not silently omit it from a snapshot.
+
+## Keep an installed copy
+
+For a governed Skill, select an installed source explicitly:
+
+```bash
+pitbox update your-skill --from "<installed-copy-folder>" --no-sync --json
+pitbox update your-skill --from "<installed-copy-folder>" --no-sync --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
+```
+
+Replace PLAN_REF with the preview's value. Review the changed file list, short SKILL.md diff and security findings. A workspace-newer warning means applying replaces newer workspace content; unknown direction is also explained. Every installed-copy apply requires a matching reference, even when its version is ahead. Source or workspace changes invalidate it.
+
+Material updates bump the version, preserve lifecycle and record a scan. Identical content keeps its version but still provides a verifiable plan and records the scan on apply. `--no-sync` leaves installed copies for a separate installation review. The local UI's **Keep this installed version** accepts only a fresh audited realpath for that Skill. Ordinary CLI folder sources remain supported.
+
+### Troubleshooting installed recovery
+
+If the selected copy is no longer audited, refresh Installations and choose it again. A copy of another Skill cannot replace this one. If the plan changed, compare again and use the new reference; do not reuse an old approval. See [Install targets](../how-to/install-targets.md), [Local UI](../how-to/use-the-local-ui.md) and [Skill lifecycle](../guide/skill-lifecycle.md).
+
+## Restore a snapshot
+
+Review the latest snapshot before replacing the current Skill. Add `--force` to both commands if you intend to replace uncommitted workspace edits.
+
+```bash
+pitbox update your-skill --restore-snapshot --json
+pitbox update your-skill --restore-snapshot --yes --expect PLAN_REF # replace PLAN_REF with the value printed above
+```
+
+The reference covers the selected snapshot id, its file tree and the current Skill file tree. A changed snapshot, a new latest snapshot or a changed workspace invalidates approval. A supplied mismatched reference refuses before any write, including creation of the recovery snapshot. Non-interactive restore requires `--expect`; `--force` does not override it. Text previews print the ready command too.
+
+## JSON contract
+
+```bash
+# Fetch and inspect changes without applying them
+pitbox update --all --check --json
+# inspect plan[].changed and file counts before deciding
+
+# Execute
+pitbox update --all --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
+# inspect the actions for updated skills and any errors
+```
+
+## UX: warnings before execution
+
+The default JSON preview shows the scope without cloning. Use `--check --json` for an upstream comparison BEFORE applying. You see:
+- How many repos will be checked
+- How many skills are in scope
+- Per-skill version, source repo and material added/changed/removed file counts with `--check`
+
+Collision and error warnings appear BEFORE execution:
+- `skill-not-in-source`: skill missing upstream, skipped.
+- `unchanged`: no version bump needed.
+- `clone-failed`: clone error; check the other results.
+
+## Scope
+
+Only skills with a **GitHub origin_url** in their provenance are included. Skills from local directories or ZIP files are excluded (use `pitbox update <skill> --from <local-path>` for those).
+
+## Error handling
+
+| Code | Meaning | Recovery |
+|---|---|---|
+| `clone-failed` | git clone failed for a repo | Check network/repo access; the batch writes nothing until every source is checked |
+| `skill-not-in-source` | Skill not found in the cloned repo | Check for an upstream rename. |
+| `update-failed` | Individual update error | Run `pitbox update <skill> --from <url>` for the full diff and rollback |
+
+### Troubleshooting batch approval
+
+Missing `--expect` or a changed plan: rerun `update --all --check --json`, review the findings and use its new `data.plan_ref`. High findings: resolve the source or explicitly review them with `--allow-findings "<reason>"` on both check and apply; `--no-strict` alone cannot permit a batch with high findings. Failed source checks block the batch before snapshots or Skill updates are written. Installed-copy refreshes preserve backups as described in [Install targets](../how-to/install-targets.md).
+
+## Related pages
+
+- [Commands](./commands.md) for update flags.
+- [JSON contract](./json-contract.md) for supported output.
+- [Skill lifecycle](../guide/skill-lifecycle.md) for the update flow.
+- [Troubleshooting](../how-to/troubleshoot.md) for failures.
+
+In the local UI, high findings direct you to review the affected Skill with `pitbox update <name>` (preview only). The UI cannot override scan findings. `--allow-findings "<reason>"` is supported only with `update --all`, on both the reviewed check and matching apply command; it is not a single-Skill update flag.

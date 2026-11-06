@@ -1,0 +1,20 @@
+schema_version: 1
+name: pitbox
+version: 0.1.3
+author: pitbox
+category: meta
+library: null
+lifecycle: active
+publication: eligible
+repository: null
+artifact_type: skill
+runtime_scope: portable
+privacy:
+  personal_context: false
+  personal_workflow: false
+  personal_dependencies: false
+customization:
+  supported: false
+dependencies: []
+targets: [codex, claude-code, opencode, pi, github-copilot, cursor]
+module: null

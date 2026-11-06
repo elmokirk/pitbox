@@ -1,0 +1,11 @@
+{
+  "name": "pitbox",
+  "owner": { "name": "Kirk Kleinau" },
+  "plugins": [
+    {
+      "name": "pitbox",
+      "source": "./plugins/claude-code",
+      "description": "The pitbox operator Skill and the Pitbox MCP server for Claude Code. Requires the pitbox CLI."
+    }
+  ]
+}

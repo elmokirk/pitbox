@@ -1,0 +1,100 @@
+---
+title: Create a workspace
+description: Run pitbox init to create a Git-versioned Pitbox workspace with one example Skill, then sync it and check status.
+navigation:
+  group: Getting Started
+  order: 3
+---
+
+# Create a workspace
+
+The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx once; local workspace operations work offline, but npm may contact its registry on later syncs, and remote imports, source updates and explicit update checks still need network.
+
+> `pitbox init [path]` turns an empty or new folder into a working Pitbox workspace in one step. It never writes into a harness.
+
+A workspace is the folder that holds your Skills, the registry and your settings. Every other command finds it from `PITBOX_ROOT` (must be a marked workspace), or by searching upward from the current directory for the `product: pitbox` marker, or from a marked `~/pitbox`, so you create it once and then work inside it.
+
+## Create it
+
+```bash
+pitbox init my-skills          # shows the plan and asks y/N in a terminal
+pitbox init my-skills --yes    # creates it without asking
+```
+
+Without `--yes`, `init` prints what it will create and asks for confirmation in a terminal; outside a terminal it stops and asks for `--yes`. With `--json` and no `--yes` it returns the plan as a preview envelope and writes nothing, like every other mutation (see [JSON contract](../reference/json-contract.md)).
+
+Without a path, `init` uses `~/pitbox`. Quoted `~/...` (and `~\...` on Windows) paths expand to your home folder. In a terminal this is the editable initial value of the path prompt. Scripts and agents use the same default directly: `pitbox init --json` previews it without prompting or writing.
+
+```bash
+pitbox init ./my-skills --yes --json
+```
+
+## Bring installed Skills into the workspace
+
+At the end of interactive init, Pitbox asks: `Found N Skills installed in your agents. Bring them into Pitbox as staged Skills now? [y/N]`. No is the default. Yes opens the `adopt --all` preview with scan findings and asks for confirmation again. Installed files stay untouched.
+
+Scripts choose `--adopt all|none` (default `none`). `--json` never prompts:
+
+```bash
+pitbox init ./my-skills --adopt none --yes --json
+pitbox init ./another-workspace --adopt all --yes --json
+```
+
+With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, JSON only previews workspace creation.
+
+You can stage installed Skills later in one reviewed batch:
+
+```bash
+pitbox adopt --all --require-plan --json
+pitbox adopt --all --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
+```
+
+Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch stages at most 500 Skills and reports `remaining`. Run it again for the next batch. Newly staged Skills have lifecycle `in-progress`; review before activation and installation.
+
+## What it creates
+
+```text
+my-skills/
+|-- .git/                          # git init (skipped with a note if Git is missing)
+|-- .gitignore                     # keeps private/, ingest/, local settings and logs out of Git
+|-- REPO_MAP.md                    # generated overview
+|-- registry/
+|   |-- skills.yaml                # generated registry; marks the folder as a workspace
+|   |-- pitbox.settings.json        # local preferences (ignored by Git)
+|   `-- scan-state.json             # private scan receipts (ignored by Git)
+`-- skills/active/
+    |-- business/ creative/ engineering/ knowledge/ misc/ pm/ productivity/
+    `-- meta/pitbox/                # example: the pitbox operator Skill
+```
+
+`registry/skills.yaml` and `REPO_MAP.md` come from the same generator as `pitbox registry build`, so `pitbox registry check` passes right away. Harness and library definitions come from the package defaults; copy one into `registry/` only when you want to change it.
+
+The example Skill teaches an agent the current Pitbox commands, with a preview before every change. It is a normal governed Skill: edit it, deactivate it or delete it.
+
+## Next steps
+
+`init` prints these steps when it finishes:
+
+```bash
+cd my-skills
+pitbox status                                  # lists the example Skill
+pitbox ui                                      # optional local browser view
+pitbox sync pitbox --target claude-code     # preview; add --yes to install
+git add -A
+git commit -m "Initial Pitbox workspace"
+```
+
+Then bring in more Skills with `pitbox ingest-from <source>` ([Quickstart](./quickstart.md)) and install them as shown in [Sync Skills](../how-to/sync-skills.md).
+
+## Existing folders
+
+- A folder that already is a Pitbox workspace is reported as `already a workspace`; nothing changes, and the exit code is `0`.
+- Any other non-empty folder is refused. Pick a new or empty folder.
+
+## Related pages
+
+- [Installation](./installation.md) for getting the `pitbox` command.
+- [Quickstart](./quickstart.md) for staging and syncing a real Skill.
+- [Commands](../reference/commands.md) for every command and its flags.
+- [Core concepts](../guide/core-concepts.md) for registry versus harness.
+- [Troubleshooting](../how-to/troubleshoot.md) for `init` errors.

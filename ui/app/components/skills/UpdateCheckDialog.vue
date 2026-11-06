@@ -1,0 +1,115 @@
+<script setup lang="ts">
+import { computed, watch } from 'vue'
+import type { RegistrySkill, UpdateCheckRow } from '#shared/types/pitbox'
+import { useActionPlan } from '../../composables/useActionPlan'
+import { useUpdateCheck } from '../../composables/useUpdateCheck'
+import { severityColor } from '../../utils/severity'
+import { useCopy } from '../../composables/view/useCopy'
+import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
+import SkillScanBlock from './SkillScanBlock.vue'
+import ActionPlanDialog from '../actions/ActionPlanDialog.vue'
+
+const props = defineProps<{ skills: RegistrySkill[] }>()
+const open = defineModel<boolean>('open', { default: true })
+const check = useUpdateCheck()
+const { copied, copyError, copy } = useCopy('Clipboard unavailable. Select and copy the update command.')
+const action = useActionPlan(async () => {
+  const updated = new Set(action.receipt.value?.actions.filter(row => (row as { result?: string }).result === 'updated').map(row => (row as { target: string }).target))
+  if (check.last.value) check.last.value = { ...check.last.value, plan: check.last.value.plan.filter(row => !updated.has((row as UpdateCheckRow).target)) }
+  await refreshNuxtData(['registry', 'harness-audit'])
+})
+const origins = computed(() => props.skills.filter(skill => ['active', 'in-progress'].includes(skill.lifecycle || '') && skill.origin_url?.includes('github.com')))
+const phase = computed(() => action.phase.value)
+const busy = computed(() => phase.value === 'previewing' || phase.value === 'executing')
+const plan = computed(() => action.plan.value)
+const rows = computed(() => (plan.value?.plan || []) as UpdateCheckRow[])
+const changed = computed(() => rows.value.filter(row => row.changed).length)
+const high = computed(() => rows.value.some(row => row.scan && 'summary' in row.scan && row.scan.summary.high > 0))
+const blocked = computed(() => !!plan.value?.blocked || high.value || !!plan.value?.update?.errors.length)
+const warnings = computed(() => plan.value?.warnings.filter(warning => (warning as { type?: string }).type !== 'scan-finding') || [])
+const blockedReason = computed(() => high.value || plan.value?.update?.errors.some(error => error.code === 'scan-high')
+  ? 'Resolve the security scan findings before updating this batch.'
+  : 'Resolve the source check errors before updating this batch.')
+const allCurrent = computed(() => plan.value?.update && plan.value.update.total > 0 && plan.value.update.checked === plan.value.update.total && !changed.value && !blocked.value && !plan.value.warnings.length)
+watch(plan, value => { if (value?.update) check.last.value = value }, { immediate: true })
+function start() { if (!busy.value && origins.value.length) void action.preview({ kind: 'updateAll' }) }
+function apply() { if (!blocked.value && changed.value) void action.execute() }
+function close() { if (!busy.value) { action.cancel(); open.value = false } }
+</script>
+<template>
+  <UModal v-model:open="open" title="Update Skills from their sources" description="Check sources, review changes, then approve the matching plan." :dismissible="!busy" :close="busy ? { disabled: true } : true" :ui="{ content: 'sm:max-w-5xl' }">
+    <template #body>
+      <ActionPlanDialog v-if="action.receipt.value" :action="action" embedded />
+      <template v-else>
+        <p v-if="!origins.length && !plan">Only Skills ingested from GitHub can be updated. Add a Skill with an upstream origin first.</p>
+        <p v-else-if="phase === 'idle'">Checks the source repositories of {{ origins.length }} Skills with an upstream origin. Needs network; nothing is written.</p>
+        <p v-if="phase === 'previewing'" role="status">Checking {{ origins.length }} sources... This can take a minute.</p>
+        <p v-if="phase === 'executing'" role="status">Updating Skills and re-syncing installed copies. Wait for the receipt.</p>
+        <UAlert v-if="action.error.value" color="error" title="Update needs attention" :description="action.error.value" />
+        <template v-if="plan">
+          <p v-if="plan.update?.total === 0">Only Skills ingested from GitHub can be updated. No upstream origins were found.</p>
+          <UBadge v-else-if="allCurrent" color="success">All {{ plan.update?.total }} Skills match their sources</UBadge>
+          <template v-if="blocked && plan.update?.total">
+            <UBadge color="error">Batch blocked</UBadge>
+            <p class="mt-3">Nothing can be updated until the reported problems are resolved. Other checked sources remain available for review below.</p>
+          </template>
+          <div v-if="high" class="sb-notice mt-3">
+            <p>High scan findings block the entire batch. Review them in the CLI; this UI has no override.</p>
+            <pre class="sb-code">pitbox update --all --check --json
+pitbox update --all --check --json --allow-findings "&lt;reason&gt;"
+pitbox update --all --yes --expect PLAN_REF --json --allow-findings "&lt;reason&gt;"</pre>
+            <p>Use the reference from the reviewed check with the same reason.</p>
+          </div>
+          <UAlert v-for="(error, i) in plan.update?.errors || []" :key="`error-${i}`" color="error" :title="error.code === 'scan-high' ? 'Blocked by security scan' : 'Source check failed'" :description="error.message" class="mt-3" />
+          <p v-for="(warning, i) in warnings" :key="`warning-${i}`" class="sb-notice mt-3">{{ (warning as { message?: string }).message || warning }}</p>
+          <div v-if="rows.length" class="overflow-x-auto mt-3">
+            <table class="sb-table" aria-label="Upstream update review">
+              <thead><tr><th scope="col">Skill</th><th scope="col">Current version</th><th scope="col">Files added / changed / removed</th><th scope="col">Scan result</th><th scope="col">Installed copies</th></tr></thead>
+              <tbody><tr v-for="row in rows" :key="row.target">
+                <td>{{ row.target }}<UBadge v-if="row.changed" color="warning" class="ml-2">Update available</UBadge></td>
+                <td>{{ row.from_version || '-' }}</td>
+                <td>+{{ row.added_files || 0 }} / ~{{ row.changed_files || 0 }} / -{{ row.removed_files || 0 }}</td>
+                <td>
+                  <template v-if="row.scan && 'summary' in row.scan">
+                    <UBadge v-if="!Object.values(row.scan.summary).some(Boolean)" color="success">No findings</UBadge>
+                    <div v-else class="flex flex-wrap gap-2"><template v-for="(count, level) in row.scan.summary" :key="level"><UBadge v-if="count" :color="severityColor(level)">{{ count }} {{ level }}</UBadge></template></div>
+                  </template>
+                  <UBadge v-else color="neutral">Scan unavailable</UBadge>
+                </td>
+                <td>
+                  <p v-if="row.resync_backups?.length">Back up and re-sync:</p>
+                  <div v-for="(copy, index) in row.resync_backups || []" :key="index" class="mt-2">
+                    <AgentTargetLabel :target="copy.target" />
+                    <p class="text-xs text-muted break-all">{{ copy.backup_dir || 'Linked copy: no backup' }}</p>
+                  </div>
+                  <span v-if="!row.resync_backups?.length">No installed copies to back up</span>
+                </td>
+              </tr></tbody>
+            </table>
+          </div>
+          <section v-for="row in rows.filter(item => item.scan && 'summary' in item.scan && item.scan.findings.length)" :key="row.target" class="mt-3">
+            <h3>{{ row.target }}: source findings</h3>
+            <SkillScanBlock :scan="row.scan" :name="row.target" />
+            <div v-if="row.scan && 'summary' in row.scan && row.scan.summary.high" class="mt-3">
+              <p class="text-sm">Review the findings first. Review this Skill in the terminal (preview only); high findings block the batch. The --allow-findings override is available only for a reviewed batch.</p>
+              <div class="sb-action-row">
+                <code class="sb-code break-all">pitbox update {{ row.target }}</code>
+                <UButton color="neutral" variant="outline" size="sm" :label="copied === row.target ? 'Copied' : `Copy update command for ${row.target}`" icon="i-lucide-clipboard-copy" @click="copy(`pitbox update ${row.target}`, row.target)" />
+              </div>
+            </div>
+          </section>
+          <p v-if="copyError" role="alert" class="mt-3">{{ copyError }}</p>
+          <p v-if="changed" class="sb-notice mt-3">Updates apply to the whole checked batch. Installed copies are re-synced using the same CLI rules.</p>
+        </template>
+      </template>
+    </template>
+    <template #footer>
+      <div class="sb-action-row w-full">
+        <UButton label="Close" color="neutral" variant="outline" :disabled="busy" @click="close" />
+        <UButton v-if="!action.receipt.value && origins.length" :label="plan ? 'Check again' : 'Check sources'" color="neutral" variant="outline" :disabled="busy" @click="start" />
+        <UButton v-if="phase === 'ready' && changed" :label="`Update ${changed} Skills`" :disabled="blocked || busy" :color="blocked ? 'neutral' : 'primary'" @click="apply" />
+        <p v-if="phase === 'ready' && changed && blocked" role="status" class="text-sm text-muted">{{ blockedReason }}</p>
+      </div>
+    </template>
+  </UModal>
+</template>
