@@ -11,6 +11,8 @@ navigation:
 The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx once; local workspace operations work offline, but npm may contact its registry on later syncs, and remote imports, source updates and explicit update checks still need network.
 
 You need Node.js 22.20+ and its bundled npm. Git is recommended for workspace history.
+Python is not required for the shipped CLI, MCP server or bundled UI. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported harnesses](../reference/harnesses.md) for the six global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
+
 Configure Git once before your first commit, using your own identity:
 
 ```bash

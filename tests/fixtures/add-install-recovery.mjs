@@ -7,7 +7,13 @@ import {hashTree} from '../../scripts/lib/hashing.mjs';
 
 // A real CLI journey with only the external installer replaced, always in an isolated home.
 export function addInstallRecovery(f,name='recovery-tool',failures=['early','late']){
-  for(const failure of failures)recover(f,failure==='late'?name+'-partial':name,failure==='late');
+  const names=failures.map(failure=>failure==='late'?name+'-partial':name);
+  for(const [index,failure] of failures.entries())recover(f,names[index],failure==='late');
+  // One final workspace read checks every recovered Skill; validation covers the complete workspace.
+  // Single-variant stress callers still run these checks on each of their five cycles.
+  const status=f.run(['status']);
+  for(const recovered of names)expect(status.data.skills.filter(entry=>entry.name===recovered)).toHaveLength(1);
+  expect(f.run(['validate']).ok).toBe(true);
 }
 
 function recover(f,name,late){
@@ -107,6 +113,4 @@ process.stderr.write('Installer authorization failed after partial copy\n');proc
   expect(fs.readFileSync(path.join(destination,'SKILL.md'))).toEqual(skill);
   expect(fs.readFileSync(path.join(active,'SKILL.md'))).toEqual(skill);
   expect(fs.readFileSync(path.join(active,'skill.yaml'))).toEqual(manifest);
-  expect(f.run(['status']).data.skills.filter(entry=>entry.name===name)).toHaveLength(1);
-  expect(f.run(['validate']).ok).toBe(true);
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { computed, createSSRApp, defineComponent, h, ref } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import PackMemberReview from '../../app/components/packs/PackMemberReview.vue'
+import LifecycleBadge from '../../app/components/LifecycleBadge.vue'
 import { installChips, INSTALL_CHIP_LEGEND } from '../../app/utils/view/installChips'
 import { skillColumnValues, sortSkills } from '../../app/utils/skillColumnMenu'
 import { TABLE_COLUMNS } from '../../app/utils/skillTableColumns'
@@ -27,10 +28,23 @@ describe('Round 6 owner feedback', () => {
     expect(source('app/components/actions/ActionPlanDialog.vue')).not.toContain("Skills: {{ members(entry).join(', ') }}")
   })
 
-  it('colours every lifecycle status through the shared badge', () => {
+  it('colours every lifecycle status through the shared badge', async () => {
     for (const file of ['app/components/packs/PackMemberTable.vue', 'app/components/skills/SkillTable.vue', 'app/components/HelpCenterDialog.vue']) expect(source(file), file).toContain('<LifecycleBadge')
     expect(source('app/components/packs/PackMemberTable.vue')).not.toContain("{{ lifecycleLabel(skill.lifecycle || '') }}")
-    expect(source('DESIGN.md')).toContain('Do show every status as a coloured badge')
+    const legend = source('app/components/HelpCenterDialog.vue')
+    expect(legend).toContain('v-for="(hint, lifecycle) in LIFECYCLE_HINTS"')
+    expect(legend).toContain('<LifecycleBadge :lifecycle="lifecycle" />')
+    for (const [lifecycle, label, color] of [
+      ['active', 'Active', 'success'], ['in-progress', 'Staged for review', 'info'],
+      ['deprecated', 'Retired', 'error'], ['', 'Unknown', 'neutral']
+    ]) {
+      const app = createSSRApp(LifecycleBadge, { lifecycle })
+      app.component('UTooltip', defineComponent({ setup: (_, { slots }) => () => slots.default?.() }))
+      app.component('UBadge', defineComponent({ props: ['color'], setup: (props, { slots }) => () => h('span', { 'data-color': props.color }, slots.default?.()) }))
+      const html = await renderToString(app)
+      expect(html).toContain(`<span data-color="${color}"`)
+      expect(html).toContain(`>${label}</span>`)
+    }
   })
 
   it('marks differences yellow and copies outside the workspace blue, and explains them in the legend', () => {

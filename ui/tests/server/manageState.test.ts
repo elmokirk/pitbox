@@ -1,12 +1,13 @@
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 const api = vi.hoisted(() => ({ localOnly: vi.fn(), auditSnapshotInvalidated: () => false, runSkillctl: vi.fn(), PATHS: { harnessAudit: () => '' } }))
 vi.mock('../../server/utils/pitbox', () => api)
 let root: string
 const snapshot = (generated = new Date().toISOString()) => ({ generated, started: generated, machine: 'private-machine', install_targets: [{ id: 'pi', label: 'Pi', destination: '/fixture/pi/skills', available: true, visible_to: ['pi'], config_dir: '/fixture/pi' }], skills: Array.from({ length: 200 }, (_, i) => ({ name: 'skill-' + i, registry: { lifecycle: 'active', targets: ['pi'], path: 'skills/active/demo' }, targets: { pi: { kind: 'copy', drift: { kind: 'content' } } } })) })
-beforeAll(async () => { root = await mkdtemp(path.join(tmpdir(), 'pitbox-manage-')); api.PATHS.harnessAudit = () => path.join(root, 'harness-audit.json') })
+beforeAll(async () => { root = realpathSync.native(await mkdtemp(path.join(tmpdir(), 'pitbox-manage-'))); api.PATHS.harnessAudit = () => path.join(root, 'harness-audit.json') })
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
 afterAll(async () => { await rm(root, { recursive: true, force: true }) })
 async function handler(query = {}) {

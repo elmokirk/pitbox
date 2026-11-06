@@ -12,6 +12,8 @@ The first sync needs network to fetch the pinned `skills@1.7.4` installer throug
 
 Start with [Installation](./installation.md) and a workspace from `pitbox init`. For the fastest first success, sync the bundled active `pitbox` Skill as shown in the [README](../../../README.md). This walkthrough follows the README's external-repository example.
 
+If you already have Skills installed in your agents, start with [adoption](./create-a-workspace.md#bring-installed-skills-into-the-workspace): review one to three of your own Skills, then bring in the rest with `adopt --all`. Existing installations stay untouched; activation and sync are separate choices.
+
 ## Add and install in one run
 
 Use a source you trust. In your workspace, run:

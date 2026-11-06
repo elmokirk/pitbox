@@ -4,17 +4,17 @@
 
 [![Pitbox in 80 seconds: one Skill drifts across two agent folders; Pitbox scans every download, keeps one of two copies, switches a Skill off without deleting it, shows its plan before syncing six agents, audits every installation, takes agent proposals for your approval, bundles a Pack and runs locally as a CLI, a web UI and an MCP server](docs/assets/pitbox-hero.gif)](docs/assets/pitbox-hero.mp4)
 
-One local, Git-versioned workspace of Agent Skills for people running two or more coding agents. Sync into each harness (an agent runtime such as Claude Code or Codex), with scans and previews before installation. One agent and a handful of Skills? `npx skills` is all you need.
+One local, Git-versioned workspace of Agent Skills for people running two or more coding agents. Skills are folders of task instructions for an agent. Keep one reviewed source, sync into each harness (an agent runtime such as Claude Code or Codex), and see which installed copies have drifted. Scans and previews come before installation. One agent and a handful of Skills? `npx skills` is all you need.
 
-**Quick first install** (after npm publication; before then, [install the reviewed local archive](docs/site/getting-started/installation.md#install-a-reviewed-local-archive-before-npm-publication)):
+**Quick first install:** Before npm publication, [verify the reviewed local archive](docs/site/getting-started/installation.md#install-a-reviewed-local-archive-before-npm-publication), then install that same file below (replace the example path). After publication, use `npm i -g pitbox` instead.
 
 ```bash
-npm i -g pitbox
+npm install --global --ignore-scripts "./artifacts/pitbox-0.1.0.tgz"
 pitbox init                              # shows the plan, asks before writing
 pitbox sync pitbox --target claude-code  # installs the example Skill into Claude Code
 ```
 
-Then add any Skill in one command, the way `npx skills add` does, except that the Skill also lands in your registry and you see the plan first. Choose this or the detailed Quickstart below for the same Skill:
+Already have Skills? [Bring your installed Skills into the workspace](#already-have-skills-bring-them-in). For a new source, add a Skill in one command, the way `npx skills add` does, except that the Skill also lands in your registry and you see the plan first. Choose this or the detailed Quickstart below for the same Skill:
 
 ```bash
 cd ~/pitbox
@@ -71,7 +71,7 @@ Requirements: Node 22.20+ and npm. Git is recommended for workspace history (and
 
 The CLI has exactly two direct runtime dependencies: `@clack/prompts` and `yaml`. The optional UI ships as a built app containing [third-party code](THIRD-PARTY-NOTICES.md); sync uses the separate pinned `skills@1.7.4` installer.
 
-Windows, Linux and macOS. v0.1 was developed and hand-tested on Windows 11; CI runs the suite on all three. Linux and macOS have no manual test pass, so report anything that behaves differently there.
+Windows, Linux and macOS. v0.1 was developed and hand-tested on Windows 11; CI targets Node 22 and 24 on all three operating systems. Linux and macOS have no manual test pass. The CI results for the reviewed commit show which jobs actually passed.
 
 Configure Git once before your first commit (use your own name and email):
 
@@ -87,7 +87,7 @@ Later updates: [Upgrade Pitbox and its plugins](docs/site/how-to/upgrade.md) wit
 
 ## Already have Skills? Bring them in
 
-Inside the workspace created above, list installed Skills, choose an ungoverned name, then adopt, review, activate and sync it. Replace `your-skill` with that name and each `PLAN_REF` with the value from the immediately preceding preview. Adopt copies the source; the existing harness installation stays intact. Identical copies in several agent folders become one candidate; different copies require an explicit `--path` after review.
+Inside the workspace created above, start with one to three installed Skills. List them, choose an ungoverned name, then adopt and review it. Replace `your-skill` with that name and each `PLAN_REF` with the value from the immediately preceding preview. Adopt copies the source; the existing harness installation stays intact. Identical copies in several agent folders become one candidate; different copies require an explicit `--path` after review. Activation and sync are separate, optional steps when you want Pitbox to manage an installation.
 
 ```bash
 cd ~/pitbox
@@ -101,7 +101,9 @@ pitbox sync your-skill --target codex
 pitbox sync your-skill --target codex --yes
 ```
 
-Bring several installed Skills into one staged batch with [`adopt --all` or `init --adopt all|none`](docs/site/getting-started/create-a-workspace.md#bring-installed-skills-into-the-workspace), and inspect conflicts with [`pitbox diff`](docs/site/reference/diff.md) before deciding which copy to keep.
+The sync example selects Codex, which maps to General agents, a shared folder read by five supported harnesses. Choose only the [install folders](docs/site/how-to/install-targets.md) you want to manage; adopting a Skill does not require installing it into every agent. Review the actual sync plan even if that Skill is already installed: activation can change metadata.
+
+For the rest of your collection, use [`adopt --all` or `init --adopt all|none`](docs/site/getting-started/create-a-workspace.md#bring-installed-skills-into-the-workspace): each batch stages at most 500 Skills and reports `remaining`. Review skipped conflicts and repeat for any remaining candidates. For Skills already in the workspace, [`pitbox diff`](docs/site/reference/diff.md) compares installed copies before you decide which one to keep.
 
 ## Quickstart
 
@@ -216,7 +218,7 @@ Standalone [Pack repositories](docs/site/how-to/publish-a-pack.md) install with 
 
 ## Extend your agents
 
-Pitbox works without any of the following. Each one gives agents a better way to use it. Hermes Agent reads the shared Skills folder and connects over MCP through its own configuration; see [Connect Hermes](docs/site/how-to/connect-hermes.md) and its [plugin](docs/site/how-to/install-plugins.md#hermes).
+Pitbox works without any of the following. Each one gives agents a better way to use it. Hermes Agent has a plugin and manual MCP integration, but no dedicated Skill-sync adapter in v0.1. It can read the shared Skills folder after configuration; see [Connect Hermes](docs/site/how-to/connect-hermes.md) and its [plugin](docs/site/how-to/install-plugins.md#hermes).
 
 ### Claude Code plugin
 

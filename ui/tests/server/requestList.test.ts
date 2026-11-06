@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, afterEach, expect, it, vi } from 'vitest'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 const api = vi.hoisted(() => ({ WORKSPACE: '', localOnly: vi.fn(), runSkillctl: vi.fn() }))
 vi.mock('../../server/utils/pitbox', () => api)
 beforeAll(async () => {
-  api.WORKSPACE = await mkdtemp(path.join(tmpdir(), 'pitbox-inbox-list-'))
+  api.WORKSPACE = realpathSync.native(await mkdtemp(path.join(tmpdir(), 'pitbox-inbox-list-')))
   await mkdir(path.join(api.WORKSPACE, 'registry/_requests'), { recursive: true })
   const request = { id: 'req-approved', skill: 'demo', action: 'sync', status: 'approved', targets: ['pi'], decided_at: '2020-01-01T00:00:00Z', files: [{ content: 'private draft' }] }
   await writeFile(path.join(api.WORKSPACE, 'registry/_requests/req-approved.json'), JSON.stringify(request))

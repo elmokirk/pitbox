@@ -7,7 +7,7 @@ import { PACKAGE_DIR } from '../../scripts/lib/workspace.mjs'
 import { connectInstructions } from '../server/utils/agentConnection'
 
 it('matches the installed package command and workspace environment from buildConnectPlan', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pitbox-connect-example-'))
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'pitbox-connect-example-')))
   try {
     const plan = buildConnectPlan(root, 'opencode', { cwd: root, env: { HOME: root, USERPROFILE: root } })
     const example = JSON.parse(connectInstructions('opencode').exampleJson).mcp.pitbox

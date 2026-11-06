@@ -18,7 +18,7 @@ Paste this into your coding agent (Claude Code, Codex, Cursor, OpenCode, Copilot
 Install Pitbox and set up my Skill workspace.
 
 1. Check that Node.js 22.20+ and Git are installed; report what you find.
-2. Install the Pitbox CLI globally: npm i -g pitbox.
+2. Before npm publication, use the maintainer-supplied reviewed .tgz, source commit and SHA-256 checksum. Verify the checksum, then install that exact archive with npm install --global --ignore-scripts "<reviewed-archive.tgz>". After publication, use npm i -g pitbox instead. Check the resolved command path as well as its version; version 0.1.0 alone does not identify a candidate.
 3. Check whether I already have a workspace; ask which folder to use if unclear.
 4. Create a workspace: run pitbox init in ~/pitbox, or in a folder I name.
 5. Show me the plan of every write command before applying it, and ask me before you add --yes.

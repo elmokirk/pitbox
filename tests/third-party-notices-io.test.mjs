@@ -143,3 +143,48 @@ it('propagates a source read failure without writing incomplete notices',()=>{
   expect(result.stderr).toContain('Fixture source read failed');
   expect(fs.existsSync(target)).toBe(false);
 });
+
+it('uses free read slots within a large package, including its final ownership evidence',()=>{
+  const {dir,write}=fixture('large-package');
+  // A late, large build-tool package must still contribute every shared owner.
+  // Its final source makes "distinct" ambiguous, so dropping it changes notices.
+  for(let i=0;i<16;i++)write(`ui/node_modules/@nuxt/kit/part-${String(i).padStart(2,'0')}.mjs`,
+    `export const value=${JSON.stringify(i===15?'distinct runtime package literal evidence':'ambiguous ownership shared with build tool')};`);
+  write('run.mjs',`
+    import fs from 'node:fs';
+    import {setImmediate} from 'node:timers';
+    const sources=[];
+    let active=0,peak=0,blocked=false,siblingBeforeRelease=false;
+    fs.readFile=function(file,...args){
+      const callback=args.pop();
+      const name=String(file).replaceAll('\\\\','/');
+      peak=Math.max(peak,++active);
+      const done=(error,source)=>{active--;callback(error,source);};
+      const source=fs.readFileSync(file,...args);
+      // Complete all other fixture reads synchronously, so runnable workers
+      // drain their promise work before the held source's immediate fires.
+      // Native async reads could otherwise keep every other slot occupied.
+      if(!name.includes('/@nuxt/kit/'))return done(null,source);
+      if(name.endsWith('.mjs'))sources.push(name.split('/@nuxt/kit/')[1]);
+      if(name.endsWith('/part-00.mjs')){
+        blocked=true;
+        return setImmediate(()=>{blocked=false;done(null,source);});
+      }
+      if(name.endsWith('/part-01.mjs'))siblingBeforeRelease=blocked;
+      done(null,source);
+    };
+    const {buildNotices}=await import('./generator.mjs');
+    const notices=await buildNotices();
+    console.log(JSON.stringify({siblingBeforeRelease,sources,peak,active,notices}));
+  `);
+  const result=spawnSync(process.execPath,[path.join(dir,'run.mjs')],{encoding:'utf8',timeout:10000});
+  expect(result.status,result.stderr).toBe(0);
+  const metrics=JSON.parse(result.stdout);
+  expect(metrics.sources.sort()).toEqual([...Array.from({length:16},(_,i)=>`part-${String(i).padStart(2,'0')}.mjs`),'source.mjs'].sort());
+  expect(metrics.notices).toContain('These notices cover 4 bundled packages');
+  for(const name of ['child','vue','vue-router','markdown-it'])expect(metrics.notices).toContain(`### ${name} @ 1.0.0`);
+  for(const name of ['distinct','ambiguous','@nuxt/kit'])expect(metrics.notices).not.toContain(`### ${name} @`);
+  expect(metrics.peak).toBeLessThanOrEqual(8);
+  expect(metrics.active).toBe(0);
+  expect(metrics.siblingBeforeRelease).toBe(true);
+});

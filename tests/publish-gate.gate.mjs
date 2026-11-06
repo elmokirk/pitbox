@@ -30,6 +30,9 @@ for(const name of ['spawn','spawnSync','execFile','execFileSync','exec','execSyn
 require('node:module').syncBuiltinESMExports();
 `;
 const PYTHON=/(^|[\s\\/"'])(python[\d.]*|py)(\.exe)?(?=$|[\s"'])/i;
+// Match the command launched by npx, including npm's POSIX quoting and Windows shell wrapper.
+// The npx parent alone (skills@1.7.4 add) does not prove its children inherited instrumentation.
+const SKILLS_ADD=/^spawn (?:sh -c |(?:[A-Za-z]:[\\/][^\s"']*[\\/])?cmd\.exe \/d \/s \/c )?(?:skills|'skills'|"skills") add(?: |$)/i;
 
 const listing=dir=>fs.readdirSync(dir,{recursive:true}).map(String).sort();
 
@@ -91,7 +94,7 @@ describe('publish gate',()=>{
 
     const events=fs.readFileSync(log,'utf8').trim().split('\n');
     // The npx process logs its own `skills add` launch, so the installer's processes were instrumented too.
-    expect(events.some(event=>/\bskills add\b/.test(event)),events.join('\n')).toBe(true);
+    expect(events.some(event=>SKILLS_ADD.test(event)),events.join('\n')).toBe(true);
     expect(events.filter(event=>event.startsWith('port '))).toEqual([]);
     expect(events.filter(event=>PYTHON.test(event))).toEqual([]);
     expect(listing(pkg)).toEqual(pkgBefore);

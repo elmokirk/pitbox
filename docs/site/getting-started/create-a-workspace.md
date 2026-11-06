@@ -40,7 +40,7 @@ pitbox init ./my-skills --adopt none --yes --json
 pitbox init ./another-workspace --adopt all --yes --json
 ```
 
-With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, JSON only previews workspace creation.
+With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, `--adopt all --json` previews creation and adoption without writing. Review that preview and pass its `data.plan_ref` as `--expect PLAN_REF` on confirmation.
 
 You can stage installed Skills later in one reviewed batch:
 
@@ -50,6 +50,8 @@ pitbox adopt --all --require-plan --expect PLAN_REF --yes --json # replace PLAN_
 ```
 
 Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch stages at most 500 Skills and reports `remaining`. Run it again for the next batch. Newly staged Skills have lifecycle `in-progress`; review before activation and installation.
+
+Start with one to three Skills using `pitbox adopt` to list candidates and `pitbox adopt your-skill --require-plan --json` to preview one. Then use the batch for the rest. Adoption leaves every installed copy intact. Activation and sync are separate steps: choose only the install folders you intend to manage, rather than syncing the whole collection into every agent. General agents is shared by five supported harnesses; see [install targets](../how-to/install-targets.md).
 
 ## What it creates
 

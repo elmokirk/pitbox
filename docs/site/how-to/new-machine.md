@@ -12,7 +12,7 @@ navigation:
 
 ## Step 1: Install the prerequisites
 
-Node.js 22.20+ and Git. Then install the Pitbox CLI:
+Node.js 22.20+ and Git. Before npm publication, [verify and install the reviewed local archive](../getting-started/installation.md#install-a-reviewed-local-archive-before-npm-publication). After publication, install the Pitbox CLI from npm:
 
 ```bash
 npm i -g pitbox

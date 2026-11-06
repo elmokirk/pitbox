@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtemp, mkdir, writeFile, symlink, rm, readFile } from 'node:fs/promises'
+import { realpathSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
@@ -13,7 +14,7 @@ vi.mock('node:child_process', async importOriginal => {
 let root: string
 let api: typeof import('../server/utils/pitbox')
 beforeAll(async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'ui-test-'))
+  root = realpathSync.native(await mkdtemp(path.join(tmpdir(), 'ui-test-')))
   for (const dir of ['scripts', 'registry', 'ingest/raw', 'skills/active/demo']) await mkdir(path.join(root, dir), { recursive: true })
   await writeFile(path.join(root, 'skills/active/demo/SKILL.md'), '# Safe document\n<script>alert(1)</script>')
   await writeFile(path.join(root, 'ingest/raw/demo.zip'), 'ZIP fixture')

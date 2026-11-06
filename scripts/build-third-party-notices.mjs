@@ -51,24 +51,14 @@ export async function buildNotices(){
   const bundle=new Set(bundleFiles.flatMap(file=>literals(fs.readFileSync(file,'utf8'),true)));
   const lock=JSON.parse(fs.readFileSync(path.join(ui,'package-lock.json'),'utf8'));
   const direct=JSON.parse(fs.readFileSync(path.join(ui,'package.json'),'utf8')).dependencies;
-  async function scanPackage([relative,locked]){
+  async function loadPackage([relative,locked]){
     const dir=path.join(ui,relative),manifest=path.join(dir,'package.json');
     if(!relative||locked.dev||!fs.existsSync(manifest)||relative.includes('@fontsource'))return null;
     const pkg=JSON.parse(await readFile(manifest,'utf8'));
     if(pkg.version!==locked.version)throw new Error(`Installed version differs from UI lock: ${pkg.name}`);
-    const hits=new Set();
-    for(const file of files(dir).filter(file=>/\.(?:[cm]?js|ts|vue|json)$/.test(file)&&!file.endsWith('.d.ts')&&!/(?:package|tsconfig[^/]*)\.json$/.test(file))){
-      const source=await readFile(file,'utf8');
-      const code=file.endsWith('.vue')?[...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match=>match[1]).join('\n'):source;
-      // Small Vue adapters can contain only property names, without long strings.
-      const adapter=/^(?:@floating-ui\/vue|@tanstack\/vue-(?:table|virtual)|vue-demi|tslib)$/.test(pkg.name);
-      for(const literal of literals(code,adapter))if(bundle.has(literal))hits.add(literal);
-    }
-    return {dir,pkg,hits};
+    return {dir,pkg,hits:new Set()};
   }
-  // Keep at most eight packages reading, replenishing each slot independently.
-  // Retain lock order and every candidate's ownership evidence, including build
-  // tools. No cross-run cache.
+  // Validate manifests with at most eight reads, retaining lock order.
   // The lock's production flag is a cross-check, never an inclusion signal.
   const entries=Object.entries(lock.packages);
   const scanned=new Array(entries.length);
@@ -76,10 +66,28 @@ export async function buildNotices(){
   await Promise.all(Array.from({length:8},async()=>{
     while(next<entries.length){
       const index=next++;
-      scanned[index]=await scanPackage(entries[index]);
+      scanned[index]=await loadPackage(entries[index]);
     }
   }));
   const candidates=scanned.filter(Boolean);
+  function* sources(){
+    for(const candidate of candidates)for(const file of files(candidate.dir)){
+      if(/\.(?:[cm]?js|ts|vue|json)$/.test(file)&&!file.endsWith('.d.ts')&&!/(?:package|tsconfig[^/]*)\.json$/.test(file))yield {candidate,file};
+    }
+  }
+  // Share eight source-read slots across files, including within a large package.
+  // Traverse lazily; retain every candidate's ownership evidence, including build
+  // tools. No cross-run cache or retained source text.
+  const pending=sources();
+  await Promise.all(Array.from({length:8},async()=>{
+    for(const {candidate,file} of pending){
+      const source=await readFile(file,'utf8');
+      const code=file.endsWith('.vue')?[...source.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/g)].map(match=>match[1]).join('\n'):source;
+      // Small Vue adapters can contain only property names, without long strings.
+      const adapter=/^(?:@floating-ui\/vue|@tanstack\/vue-(?:table|virtual)|vue-demi|tslib)$/.test(candidate.pkg.name);
+      for(const literal of literals(code,adapter))if(bundle.has(literal))candidate.hits.add(literal);
+    }
+  }));
   const owners=new Map();
   for(const {pkg,hits} of candidates)for(const hit of hits){
     if(!owners.has(hit))owners.set(hit,new Set());

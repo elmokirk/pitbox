@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {afterEach,expect,it} from 'vitest';
 import {cli,isolatedCli,writeSkill} from './fixtures/isolated-cli.mjs';
 import {addInstallRecovery} from './fixtures/add-install-recovery.mjs';
+import {stressFixture} from './stress/fixture.mjs';
 
 const fixtures=[];
 afterEach(()=>{for(const f of fixtures.splice(0))f.cleanup();});
@@ -17,8 +18,8 @@ function fixture(){
 function output(result){expect(result.status,result.stdout+result.stderr).toBe(0);return JSON.parse(result.stdout);}
 
 it('recovers early and partial new-target installer failures with fresh reviewed sync plans',()=>{
-  const f=isolatedCli();fixtures.push(f);
-  f.apply(['init',f.root,'--adopt','none']);
+  // Reuse the recovery stress fixture without its generated Skills; init has separate journey coverage.
+  const f=stressFixture();fixtures.push(f);
   addInstallRecovery(f);
 });
 

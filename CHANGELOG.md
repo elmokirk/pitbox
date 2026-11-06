@@ -10,6 +10,16 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Fixed
 
+- Make the notices scheduling regression deterministic by completing unblocked fixture reads synchronously, retaining sibling progress, complete ownership evidence, bounded reads and output checks.
+
+- Share the notices generator's eight bounded source-read slots across files within large packages. Complete ownership evidence and licence bytes remain unchanged; regeneration keeps its existing 60-second limit.
+
+- Clarify prepublication installation from the reviewed local archive, adoption of existing Skills in bounded batches, deliberate install-target selection, and the Node, platform and Hermes integration limits.
+
+- Fix UI test portability by canonicalizing test-owned temporary directories, checking shipped lifecycle badges without private design files, and keeping scan metadata private while preserving exact preview destinations on POSIX and Windows.
+
+- Fix the package gate's recognition of quoted installer child commands, and reduce redundant recovery-test setup and final reads while retaining both failure journeys and their integrity checks.
+
 - Read notices package manifests and sources through native `fs.readFile` with `node:util`'s `promisify`, retaining eight independent slots, complete ownership analysis, deterministic bytes and refusal before writing on read errors. The existing regeneration deadline is unchanged; performance must be verified on the release candidate.
 
 - Run the root notices test file before the other root tests using native Vitest project groups, avoiding overlap within the suite while retaining every test, the remaining files' four-worker pool, the separate package gate and all existing deadlines.
