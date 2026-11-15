@@ -3,7 +3,7 @@ title: Skill bundle file reads
 description: List and safely preview canonical Skill references, scripts and assets through local CLI and UI contracts.
 navigation:
   group: Reference
-  order: 11
+  order: 90
 ---
 
 # Skill bundle file reads

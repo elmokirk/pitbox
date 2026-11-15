@@ -16,6 +16,8 @@ import {readPackReferences} from '../lib/pack-export.mjs';
 import {ZipExtractError,extractZipSafe,isZipMagic} from '../lib/zip.mjs';
 import {normalizeVersion,sanitizeFolder} from '../lib/naming.mjs';
 import {normalizeInput} from '../lib/input-normalizer.mjs';
+import {bundleRelativePath} from '../lib/skill-files.mjs';
+import {assertUnlinkedPath} from '../lib/copy-diff.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {loadSettings} from './settings.mjs';
 import {readYamlSafe} from './lifecycle.mjs';
@@ -232,6 +234,23 @@ function ledgerEntryFor({ingestId,name,version,prov,targetRel,origin}){
 export function registryNames(rs){
   return new Set(rs.map(r=>r.manifest?.name).filter(Boolean));
 }
+// Never echo arbitrary source names or paths into the generic error/preview contract.
+// Keep complete canonical identifiers for links; omit oversized names rather than aliasing them.
+function conflictName(name){
+  return typeof name==='string'&&name.length<=128&&SKILL_NAME_PATTERN.test(name)?name:null;
+}
+function ingestConflicts(collisions){
+  const safe=collisions.filter(c=>conflictName(c.name));
+  const items=safe.slice(0,20).map(c=>({unit_name:conflictName(c.unitName),name:c.name,role:c.role,existing_name:c.name}));
+  const conflicts={unit_count:new Set(collisions.map(c=>c.dir)).size,name_count:collisions.length,items,omitted:collisions.length-items.length};
+  const hint=collisions.some(c=>c.role==='member')
+    ?'Open the existing workspace entries or choose another unit. --rename changes only a single unit root, not its members.'
+    :'Open the existing workspace entry or choose another Skill. For a single unit, preview again with --rename <new-name>.';
+  const names=[...new Set(safe.map(c=>c.name))].slice(0,3);
+  const label=names.length?`: ${names.map(name=>`"${name}"`).join(', ')}${collisions.length>names.length?` (+${collisions.length-names.length} more)`:''}`:' (names omitted)';
+  const warnings=items.map(item=>({type:'collision',message:`${item.name} already exists in the workspace; unit skipped`,hint}));
+  return {conflicts,hint,label,warnings};
+}
 function collideOther(name,dest,rs){
   const dup=rs.find(r=>r.manifest?.name===name&&path.resolve(r.dir)!==path.resolve(dest));
   if(dup)fail(`Collision after staging: "${name}" already exists at ${dup.relDir}. Remove the duplicate and retry.`);
@@ -296,7 +315,7 @@ export function stageUnits(units,{category,tpl,rs,provenance,ledgerOrigin,idPref
 function cloneGithub(url,branch,quiet=false){
   const tempRoot=path.join(os.tmpdir(),'pitbox-ingest');
   fs.mkdirSync(tempRoot,{recursive:true});
-  const dest=fs.mkdtempSync(path.join(tempRoot,'clone-'));
+  const dest=fs.realpathSync(fs.mkdtempSync(path.join(tempRoot,'clone-')));
   if(!quiet)console.log(`Cloning ${url}${branch?` (branch ${branch})`:''} (depth 1) into ${dest} ...`);
   const branchArgs=branch?['--branch',branch]:[];
   const r=spawnSync(GIT_BIN,['clone','--depth','1',...branchArgs,'--',url,'.'],{
@@ -314,20 +333,33 @@ function cloneGithub(url,branch,quiet=false){
   const ref=(sha.stdout||'').trim();
   return {dir:dest,ref};
 }
-// Clone a normalized GitHub source; a requested sub-path must exist in the clone.
+// Validate before Git, then copy only the selected, unlinked clone subtree into
+// our own disposable preparation directory. Bundle generation never edits the clone.
 export function cloneGithubSource(normalized,quiet){
-  if(normalized.subPath?.split('/').some(segment=>['..','.',''].includes(segment))){
-    fail(`invalid subPath (traversal): ${normalized.subPath}`);
-  }
+  let relative='';
+  try{if(normalized.subPath!=null)relative=bundleRelativePath(normalized.subPath);}
+  catch{throw Object.assign(new Error('Invalid GitHub subPath: expected a safe bundle-relative path'),{code:'invalid-subpath'});}
   const url=normalized.branch?`${normalized.url}.git`:normalized.url;
   const clone=cloneGithub(url,normalized.branch||undefined,quiet);
-  if(!normalized.subPath)return {...clone,workDir:clone.dir};
-  const workDir=path.join(clone.dir,...normalized.subPath.split('/'));
-  if(!fs.existsSync(workDir)){
+  let snapshot;
+  try{
+    const workDir=relative?path.join(clone.dir,...relative.split('/')):clone.dir;
+    assertUnlinkedPath(workDir);
+    if(!fs.existsSync(workDir))fail(`GitHub sub-path not found in ${normalized.url}: ${normalized.subPath}`);
+    const real=fs.realpathSync(workDir),inside=path.relative(clone.dir,real);
+    if(path.isAbsolute(inside)||inside==='..'||inside.startsWith('..'+path.sep))fail('GitHub sub-path is outside the clone');
+    if(!fs.statSync(real).isDirectory())fail('GitHub sub-path must be a directory');
+    snapshot=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-github-plan-')));
+    // Preserve the clone-relative layout for provenance and later upstream updates.
+    const prepared=relative?path.join(snapshot,...relative.split('/')):snapshot;
+    copyTree(real,prepared,{rejectSymlinks:true,skillLimits:false});
+    return {dir:snapshot,workDir:prepared,ref:clone.ref};
+  }catch(error){
+    if(snapshot)cleanupTempDir(snapshot);
+    throw error;
+  }finally{
     cleanupTempDir(clone.dir);
-    fail(`GitHub sub-path not found in ${normalized.url}: ${normalized.subPath}`);
   }
-  return {...clone,workDir};
 }
 export function cleanupTempDir(dir){
   try{fs.rmSync(dir,{recursive:true,force:true});}catch{}
@@ -467,16 +499,13 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
   let origin,sourceRef='',workDir,cleanupDir=null;
   const jsonOnlyWarnings=[];
   if(normalized.kind==='github'){
-    // subPath traversal guard runs BEFORE any side effect (no clone, no network with hostile paths).
-    const traversal=normalized.subPath?.split('/').some(segment=>['..','.',''].includes(segment));
-    if(traversal&&opts.json){
-      const message=`subPath contains traversal segments: ${normalized.subPath}`;
-      emit(envelope({command,errors:[{code:'invalid-subpath',message}],plan:[]}));
-      process.exitCode=1;
-      return;
-    }
     origin='github';
-    const clone=cloneGithubSource(normalized,Boolean(opts.json));
+    let clone;
+    try{clone=cloneGithubSource(normalized,Boolean(opts.json));}
+    catch(error){
+      if(opts.json&&error.code==='invalid-subpath')return emitFailure(command,[{code:error.code,message:error.message}]);
+      throw error;
+    }
     workDir=clone.workDir;
     sourceRef=clone.ref;
     cleanupDir=clone.dir;
@@ -560,7 +589,8 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     const prefs=loadSettings().preferences||{};
     if(!fromLibSubdir&&units.length>=2&&!fs.existsSync(path.join(workDir,'SKILL.md'))&&!fs.existsSync(path.join(workDir,'..','SKILL.md'))){
       // rootless candidate tree: every unit already sits inside the extraction dir
-      const underRoot=units.every(u=>fs.realpathSync(u).startsWith(fs.realpathSync(workDir)));
+      const realRoot=fs.realpathSync(workDir);
+      const underRoot=units.every(u=>fs.realpathSync(u).startsWith(realRoot+path.sep));
       if(underRoot&&prefs.ingest?.library_ask_on_rootless!==false){
         const libName=sanitizeFolder(path.basename(src,path.extname(src)).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'library');
         if(!opts.json&&!installing)console.log(`Library candidate detected: ${units.length} skill(s) without a root SKILL.md in ${path.basename(src)}.`);
@@ -614,68 +644,56 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     const plan=[];
     const inputErrors=[];
     const collisions=[];
-    const collidedUnitDirs=new Set();
+    const taken=registryNames(rs);
+    const invalidUnitDirs=new Set();
+    let invalidNames=0;
     for(const dir of units){
       try{validateUnitFrontmatter(dir);}
       catch(error){if(error.code!=='invalid-frontmatter')throw error;inputErrors.push({code:error.code,message:error.message});continue;}
       const rootName=extractSkillName(dir);
-      const unitCollides=unitNames(dir).some(n=>{
-        const name=(opts.rename&&units.length===1&&n===rootName)?sanitizeFolder(String(opts.rename)):n;
-        return registryNames(rs).has(name);
-      });
+      const names=unitNames(dir).map(rawName=>(opts.rename&&units.length===1&&rawName===rootName)?sanitizeFolder(String(opts.rename)):rawName);
+      for(const name of names){
+        if(!SKILL_NAME_PATTERN.test(name)){invalidNames++;invalidUnitDirs.add(dir);}
+      }
       // RT1-#2: if any name inside the unit collides, the whole unit is skipped.
       // staging it would copy the colliding member into the tree and break validate (duplicate).
+      const unitCollides=names.some(name=>taken.has(name));
       if(unitCollides){
-        for(const rawName of unitNames(dir)){
-          const name=(opts.rename&&units.length===1&&rawName===rootName)?sanitizeFolder(String(opts.rename)):rawName;
-          if(registryNames(rs).has(name)){collisions.push({type:'collision',name,dir,hint:`already in registry; unit '${rootName}' skipped entirely (would stage a duplicate member)`});}
+        for(const [index,name] of names.entries()){
+          if(taken.has(name))collisions.push({type:'collision',name,dir,unitName:names[0],role:index===0?'root':'member'});
         }
-        collidedUnitDirs.add(dir);
-        continue;
       }
-      for(const rawName of unitNames(dir)){
-        const name=(opts.rename&&units.length===1&&rawName===rootName)?sanitizeFolder(String(opts.rename)):rawName;
-        // reject schema-invalid names at plan time, before staging.
-        if(!SKILL_NAME_PATTERN.test(name)){
-          collisions.push({type:'invalid-name',name,dir,hint:`name must match ^[a-z0-9]+(?:-[a-z0-9]+)*$ (unicode/spaces/uppercase rejected); unit '${rootName}' skipped`});
-          continue;
-        }
-        if(registryNames(rs).has(name)){
-          collisions.push({type:'collision',name,dir,hint:`already in registry; rename (e.g. family prefix 'webos-${name}') or skip`});
-          continue;
-        }
-        if(planHas(plan,name))continue;
-        // Only the unit root gets a plan entry; members are governed inside the tree.
-        if(rawName!==rootName)continue;
-        const provenance=packProvenance.get(dir)||(normalized.kind==='github'?{
-          layer:'external',origin,origin_url:prov0.origin_url,origin_ref:prov0.origin_ref,
-          upstream_name:rootName,upstream_path:path.relative(cleanupDir,dir).replaceAll(path.sep,'/')||'.',
-          ...(normalized.branch?{origin_branch:normalized.branch}:{})
-        }:null);
-        plan.push({dir,name,...(provenance?{provenance}:{})});
-      }
+      if(unitCollides||invalidUnitDirs.has(dir)||planHas(plan,names[0]))continue;
+      // Only the unit root gets a plan entry; members are governed inside the tree.
+      const provenance=packProvenance.get(dir)||(normalized.kind==='github'?{
+        layer:'external',origin,origin_url:prov0.origin_url,origin_ref:prov0.origin_ref,
+        upstream_name:rootName,upstream_path:path.relative(cleanupDir,dir).replaceAll(path.sep,'/')||'.',
+        ...(normalized.branch?{origin_branch:normalized.branch}:{})
+      }:null);
+      plan.push({dir,name:names[0],...(provenance?{provenance}:{})});
     }
+    const {conflicts,hint:conflictHint,label:conflictLabel,warnings:collisionWarnings}=ingestConflicts(collisions);
+    if(invalidNames)inputErrors.push({code:'invalid-name',message:`Cannot stage ${invalidUnitDirs.size} unit(s): ${invalidNames} invalid Skill name(s).`,hint:'Use lowercase letters and digits separated by single hyphens. Fix source names; for a single root, --rename <new-name> is available.'});
     if(inputErrors.length){
-      if(opts.json)return emitFailure(command,inputErrors,{plan:plan.map(p=>({type:'stage',target:p.name}))});
-      fail(inputErrors.map(error=>error.message).join('\n'));
+      if(opts.json)return emitFailure(command,inputErrors,{plan:plan.map(p=>({type:'stage',target:p.name})),warnings:collisionWarnings,data:{conflicts}});
+      fail(inputErrors.map(error=>error.message+(error.hint?`\nTIP: ${error.hint}`:'')).join('\n'));
     }
-    const collisionWarnings=collisions.map(c=>({type:'collision',message:`${c.name} already exists`}));
     if(collisions.length&&!plan.length){
+      const error={code:'all-collided',message:`Cannot stage ${conflicts.unit_count} unit(s): workspace name conflicts${conflictLabel}. ${conflictHint}`,hint:conflictHint};
       if(opts.json){
-        const error={code:'all-collided',message:`all ${collisions.length} unit(s) collided with the registry`,hint:'rename or remove existing skills first'};
-        return emitFailure(command,[error],{warnings:collisionWarnings});
+        return emitFailure(command,[error],{warnings:collisionWarnings,data:{conflicts}});
       }
-      fail(`Nothing to stage: all skills collided with the workspace registry. Colliding: ${collisions.map(c=>c.name).join(', ')}`);
+      fail(error.message);
     }
     if(collisions.length){
       if(strict){
+        const error={code:'strict-collision',message:`Cannot stage in --strict mode: ${conflicts.unit_count} unit(s) have workspace name conflicts${conflictLabel}. ${conflictHint}`,hint:conflictHint};
         if(opts.json){
-          const error={code:'strict-collision',message:`${collisions.length} collision(s) in --strict mode`};
-          return emitFailure(command,[error],{warnings:collisionWarnings,plan:plan.map(p=>({type:'stage',target:p.name}))});
+          return emitFailure(command,[error],{warnings:collisionWarnings,plan:plan.map(p=>({type:'stage',target:p.name})),data:{conflicts}});
         }
-        fail(`--strict: ${collisions.length} collision(s); aborting. Colliding: ${collisions.map(c=>c.name).join(', ')}`);
+        fail(error.message);
       }
-      if(!opts.json)console.log(`WARN ${collisions.length} collision(s) skipped (partial staging): ${collisions.map(c=>c.name).join(', ')}`);
+      if(!opts.json)console.log(`WARN ${conflicts.unit_count} unit(s) skipped (partial staging): workspace name conflicts${conflictLabel}. ${conflictHint}`);
     }
     const sourceHash=copiedSourceHash(workDir);
     const archiveHash=normalized.kind==='zip'?hashFile(normalized.path):null;
@@ -703,12 +721,12 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     // In text mode review.lines already prints every finding as a FINDING line; carrying
     // them as WARN lines too said the same thing twice. The JSON envelope keeps them.
     const scanWarnings=opts.json?review.warnings:review.warnings.filter(warning=>warning.type!=='scan-finding');
-    const stageWarnings=[...scanWarnings,...jsonOnlyWarnings,...collisions.map(c=>({type:'collision',message:`${c.name} skipped: already in registry`,hint:c.hint}))];
+    const stageWarnings=[...scanWarnings,...jsonOnlyWarnings,...collisionWarnings];
     const preview={
       command,
       plan:[...plan.map((p,i)=>({type:'stage',target:p.name,detail:'skills/in-progress, lifecycle: in-progress, publication: private',...scanFields(scanned[i])})),...projectionPlan,...(installPlan||[])],
       warnings:stageWarnings,
-      data:{plan_ref:planRef,source_ref:sourceRef||null,...(installing?{workspace_root:root}: {})}
+      data:{plan_ref:planRef,source_ref:sourceRef||null,conflicts,...(installing?{workspace_root:root}: {})}
     };
     const lines=[
       `Will stage ${plan.length} skill unit(s) under skills/in-progress/ (lifecycle: in-progress, publication: private). ${installing?'Activation and harness installation follow in this plan.':'No harness sync, no activation.'}`,
@@ -741,12 +759,12 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     if(installing){
       lock?.release();
       const result=await finishAddJourney(stagedUnits,opts,installPlan);
-      if(opts.json)emit(envelope({command,actions:[...stagedUnits.map(unit=>({type:'stage',target:unit.name,result:unit.targetRel})),...result.actions],warnings:stageWarnings,data:{staged,collisions:collisions.length,workspace_root:root,harness_folders:result.folders}}));
+      if(opts.json)emit(envelope({command,actions:[...stagedUnits.map(unit=>({type:'stage',target:unit.name,result:unit.targetRel})),...result.actions],warnings:stageWarnings,data:{staged,collisions:collisions.length,conflicts,workspace_root:root,harness_folders:result.folders}}));
       return;
     }
     if(opts.json){
       const actions=stagedUnits.map(unit=>({type:'stage',target:unit.name,result:`${unit.targetRel}${unit.members?` (${unit.members} members)`:''}`}));
-      emit(envelope({command,actions,warnings:stageWarnings,data:{staged,collisions:collisions.length}}));
+      emit(envelope({command,actions,warnings:stageWarnings,data:{staged,collisions:collisions.length,conflicts}}));
       return;
     }
     for(const unit of stagedUnits){

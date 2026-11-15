@@ -20,15 +20,15 @@ const raw=process.argv.slice(2);
 const args=raw.filter(x=>x!=='--yes');
 // main() reports failures as a JSON envelope on stdout when --json is active.
 let JSON_MODE=false;
-const booleanOptions=new Set(['json','yes','help','all','check','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin']);
-const valueOptions=new Set(['install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','url','ref','custom','members','description','expect','skills','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt']);
+const booleanOptions=new Set(['json','yes','help','all','catalog','check','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin']);
+const valueOptions=new Set(['install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt']);
 const restrictedOptions={
   update:new Set(['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings']),
   sync:new Set(['replace-divergent','target','no-interactive','expect','require-plan','strict','no-strict']),
   'sync-all':new Set(['target','status','resume','max-batches','skills','expect','strict','no-strict']),
   'deactivate-selected':new Set(['harness','skills','status','resume','expect','max-batches']),
   search:new Set(['all','library','layer','k']),
-  adopt:new Set(['all','path','category','expect','require-plan','strict','no-strict']),
+  adopt:new Set(['all','catalog','sources','path','category','expect','require-plan','strict','no-strict']),
   'ingest-from':new Set(['category','rename','strict','no-strict','expect','require-plan','skill'])
 };
 const routeOptions={
@@ -45,7 +45,7 @@ const routeOptions={
   'lab status':[],'lab setup':['force'],'lab doctor':[],
   'ingest-from':['category','rename','strict','no-strict','expect','require-plan','skill'],update:['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings'],
   add:['install','category','rename','strict','no-strict','expect','require-plan','skill'],
-  adopt:['all','path','category','expect','require-plan','strict','no-strict'],'provenance list':['untagged','layer','origin','handle'],
+  adopt:['all','catalog','sources','path','category','expect','require-plan','strict','no-strict'],'provenance list':['untagged','layer','origin','handle'],
   'provenance set':['all','library','group','layer','origin','tool','handle','labels','labels-map','url','ref','custom','publication','expect'],
   'settings show':[],'settings set':[],
   'harness audit':['skill'],'harness sync':['align','target','skill','library','strict','no-strict'],deactivate:['harness','expect','require-plan'],activate:['expect'],
@@ -71,6 +71,8 @@ function validateRouteOptions(command,sub,options,tokens){
   }
   if(command==='adopt'&&options.path&&sub)fail('Choose an installed name or --path, not both.');
   if(command==='adopt'&&options.all&&(sub||options.path||options.category))fail('Choose --all, an installed name, or --path, not a combination.');
+  if(command==='adopt'&&(options.catalog||options.sources!==undefined)&&!options.all)fail('--catalog and --sources require adopt --all.');
+  if(command==='adopt'&&options.catalog&&(options.sources!==undefined||options.yes||options.expect||options.strict||options.noStrict||options.requirePlan))fail('--catalog is discovery only; request a separate --sources preview before applying.');
   if(command==='update'&&options.all&&sub)fail('Choose an update name or --all, not both.');
   if(command==='sync-all'&&options.status&&(options.target||options.resume||options.maxBatches||options.skills||options.expect))fail('--status cannot be combined with target, resume or batch-limit options.');
   if(command==='update'&&options.all&&(options.from||options.bump||options.restoreSnapshot))fail('update --all does not support a per-skill source, bump, or snapshot restore.');
@@ -85,6 +87,7 @@ function parseArgs(argv,command){
     const key=separator===-1?token:token.slice(0,separator);
     const inline=separator===-1?undefined:token.slice(separator+1);
     const name=key.slice(2);
+    if(command==='adopt'&&['sources','catalog'].includes(name)&&Object.hasOwn(opts,name))fail(`Duplicate --${name} option; submit one explicit selection.`);
     if(!booleanOptions.has(name)&&!valueOptions.has(name))fail(`Unknown option --${name}. Run ${optionHelp(command)} for supported options.`);
     if(restrictedOptions[command]&&!restrictedOptions[command].has(name)&&!['json','yes','help'].includes(name))fail(`--${name} is not supported by ${command}. Run ${optionHelp(command)}.`);
     if(booleanOptions.has(name)&&inline!==undefined)fail(`--${name} is a switch; omit the value.`);
@@ -256,7 +259,7 @@ async function commandRouter(cmd,sub,argsRest,opts){
   if(cmd==='ingest-from'||cmd==='add'){if(argsRest.length)fail(`Usage: pitbox ${cmd} <source>; supply one source argument`);await (await import('./commands/ingest.mjs')).ingestFromCommand(sub,opts,{command:cmd});return;}
   if(cmd==='update'&&opts.all){await (await import('./commands/update.mjs')).updateAllCommand(opts);return;}
   if(cmd==='update'){await (await import('./commands/update.mjs')).updateCommand(argsRest[0]||sub,opts);return;}
-  if(cmd==='adopt'&&opts.all){await (await import('./commands/adopt.mjs')).adoptAllCommand(opts);return;}
+  if(cmd==='adopt'&&opts.all){if(sub||argsRest.length)fail('adopt --all does not accept extra positional arguments.');await (await import('./commands/adopt.mjs')).adoptAllCommand(opts);return;}
   if(cmd==='adopt'&&opts.path){await (await import('./commands/adopt.mjs')).adoptPathCommand(opts);return;}
   if(cmd==='adopt'){await (await import('./commands/adopt.mjs')).adoptCommand(argsRest[0]||sub,opts);return;}
   if(cmd==='search'){(await import('./commands/audits.mjs')).searchCommand([sub,...argsRest].filter(x=>x&&x!=='--all'&&!String(x).startsWith('--')),opts);return;}

@@ -9,7 +9,7 @@ import { independentInstallTargets } from '../../utils/harnessStorage'
 import { brandFor } from '../../utils/agentBrands'
 import SkillScanBlock from './SkillScanBlock.vue'
 import LifecycleBadge from '../LifecycleBadge.vue'
-import type { ActionPreview, ActionReceipt, SkillScan } from '#shared/types/pitbox'
+import type { ActionPreview, ActionReceipt, AuditResponse, RegistryResponse, SkillScan } from '#shared/types/pitbox'
 import { activationChanges, matrixCell, packCheck, togglePack, manageChanges, previewChanges, executeChanges, type ManageState, type MatrixCell } from '../../utils/manageAgents'
 import { useFeedback } from '../../composables/useFeedback'
 import { planSummary } from '../../utils/view/planSummary'
@@ -24,6 +24,9 @@ const loading = ref(false)
 const error = ref('')
 const reviewing = ref(false)
 const busy = ref(false)
+const verification = ref<'idle' | 'checking' | 'verified' | 'failed'>('idle')
+const registryQuery = useLazyFetch<RegistryResponse>('/api/registry', { key: 'registry', immediate: false })
+const auditQuery = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit', immediate: false })
 watch(busy, value => emit('busy', value))
 const plans = ref<ActionPreview[]>([])
 const receipts = ref<ActionReceipt[]>([])
@@ -58,7 +61,7 @@ async function load(refresh = false) {
   finally { if (current === generation) loading.value = false }
 }
 watch(open, value => {
-  if (value) { reviewing.value = false; plans.value = []; receipts.value = []; void load() }
+  if (value) { reviewing.value = false; plans.value = []; receipts.value = []; verification.value = 'idle'; void load() }
   else generation++
 }, { immediate: true })
 function column(id: string) { return cells.value.filter(cell => cell.target === id) }
@@ -82,11 +85,24 @@ async function confirm() {
   busy.value = true
   receipts.value = await executeChanges(plans.value, plan => $fetch<ActionReceipt>('/api/actions/execute', { method: 'POST', body: { intent: plan.intent, plan_ref: plan.plan_ref } }))
   if (receipts.value.some(receipt => receipt.errors.length)) feedback.failure('Manage in agents', new Error('Changes stopped after a failure. Remaining changes did not run.'))
-  else feedback.success('Agent installations updated', 'All reviewed changes returned receipts.')
-  busy.value = false
-  try { await refreshNuxtData(['registry', 'harness-audit']) }
-  catch (cause) { error.value = feedback.failure('Refresh agent installations', cause) }
+  await verify()
   emit('done')
+}
+async function verify() {
+  if (verification.value === 'checking') return
+  busy.value = true
+  error.value = ''
+  verification.value = 'checking'
+  try {
+    await refreshNuxtData(['registry', 'harness-audit'])
+    if (registryQuery.error.value || auditQuery.error.value) throw registryQuery.error.value || auditQuery.error.value
+    if (!registryQuery.data.value || registryQuery.data.value.stale || !auditQuery.data.value || auditQuery.data.value.stale) throw new Error('Current installation verification is unavailable')
+    verification.value = 'verified'
+    if (!receipts.value.some(receipt => receipt.errors.length)) feedback.success('Installations verified', 'Changes applied and the installation check completed.')
+  } catch (cause) {
+    verification.value = 'failed'
+    error.value = feedback.failure('Installation verification unavailable', cause)
+  } finally { busy.value = false }
 }
 function scanColor(plan: ActionPreview) {
   const summary = plan.scan && 'summary' in plan.scan ? plan.scan.summary : null
@@ -104,7 +120,7 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
 <template>
   <component v-if="open" :is="embedded ? InlineDialog : resolveComponent('UModal')" v-model:open="open" :title="receipts.length ? 'Action results' : reviewing ? 'Review agent changes' : activateOnly ? 'Activate selected' : 'Choose harnesses'" description="Choose where each Skill is installed. Review exact paths before confirming." :dismissible="!busy" :close="busy ? { disabled: true } : true" :ui="{ content: 'sm:max-w-6xl z-[50]', overlay: 'z-[50]' }">
     <template #body>
-      <div class="sb-action-row"><UButton label="Refresh installed copies" color="neutral" variant="outline" :disabled="loading || busy || reviewing" @click="load(true)" /></div>
+      <div class="sb-action-row"><UButton label="Refresh installed copies" color="neutral" variant="outline" :disabled="loading || busy || reviewing && !receipts.length" @click="receipts.length ? verify() : load(true)" /></div>
       <UAlert v-if="error" color="error" title="Agent changes need attention" :description="error" />
       <LoadingSkeleton v-if="loading" label="Loading installed copies" shape="table" :rows="2" :columns="7" />
       <template v-else-if="!reviewing && state">
@@ -164,6 +180,9 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
       </template>
         <section v-if="receipts.length" role="status">
           <h3>Results</h3>
+          <UBadge v-if="verification === 'checking'" color="neutral" variant="subtle">Changes recorded. Checking installations…</UBadge>
+          <UBadge v-else-if="verification === 'verified'" color="success" variant="subtle">Installations verified</UBadge>
+          <UBadge v-else-if="verification === 'failed'" color="warning" variant="subtle">Changes recorded; installation verification is unavailable. Retry the check.</UBadge>
           <p v-if="receipts.some(receipt => receipt.errors.length)" class="text-error">Changes stopped after a failure. Remaining changes, including subsequent installations, did not run. Refresh and review again.</p>
           <article v-for="(receipt, index) in receipts" :key="index" class="my-3">
             <h4>{{ plans[index]?.intent.kind === 'activate' ? 'Activation result' : plans[index]?.intent.kind === 'manageRemove' ? 'Removal result' : 'Installation result' }}</h4>

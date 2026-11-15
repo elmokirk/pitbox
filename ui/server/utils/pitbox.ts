@@ -7,16 +7,18 @@ import { resolveWorkspace } from '../../../scripts/lib/workspace-root.mjs'
 import { fileURLToPath } from 'node:url'
 import { readFileSync, realpathSync } from 'node:fs'
 import type { H3Event } from 'h3'
-import type { ActionIntent, RegistrySkill, SkillScan, TagUsage } from '#shared/types/pitbox'
+import type { ActionIntent, RegistrySkill, SkillScan, TagUsage, SkillLoadFailures } from '#shared/types/pitbox'
 import { normalizeLabels, tagVocabulary } from '../../../scripts/lib/labels.mjs'
 import { isSkillName, MAX_UPLOAD, PLAN_REF_RE, STAGED_NAME_RE } from '#shared/constants'
 import { installTargets, isInstallTargetId } from '../../../scripts/lib/harness-paths.mjs'
-import { compareSides, directorySide } from '../../../scripts/lib/copy-diff.mjs'
+import { assertUnlinkedPath, compareSides, directorySide } from '../../../scripts/lib/copy-diff.mjs'
 import { scanSkillBundle } from '../../../scripts/lib/skill-scan.mjs'
 import { parse as parseYaml } from 'yaml'
 import { bundleRelativePath } from '../../../scripts/lib/skill-files.mjs'
+import { importConflicts, type ImportConflicts } from '#shared/importConflicts'
+import { validSourceIds } from '#shared/types/adoption'
 
-const bad = (statusCode: number, statusMessage: string, errors?: Array<{ message: string }>) => createError({ statusCode, statusMessage, ...(errors ? { data: { errors } } : {}) })
+const bad = (statusCode: number, statusMessage: string, errors?: Array<{ message: string; code?: string }>, conflicts?: ImportConflicts) => createError({ statusCode, statusMessage, ...(errors ? { data: { errors, ...(conflicts ? { conflicts } : {}) } } : {}) })
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idPattern = /^[a-z0-9][a-z0-9-]{0,127}$/
 const names = (v: unknown) => Array.isArray(v) && v.length > 0 && v.length <= 100 && v.every(isSkillName) && new Set(v).size === v.length
@@ -34,6 +36,18 @@ function packageRoot() {
 }
 export const PACKAGE_ROOT = packageRoot()
 const cli = path.join(PACKAGE_ROOT, 'scripts', 'skillctl.mjs')
+export function adoptionSelectionArgs(sourceIds: string[]): string[] {
+  return ['adopt', '--all', '--sources', sourceIds.join(','), '--strict']
+}
+// Budget the complete confirmation command before preview, including quotes and NUL.
+export function adoptionSelectionLimit(cliPath = cli, executable = process.execPath, platform = process.platform): number {
+  if (platform !== 'win32') return 500
+  const command = [executable, cliPath, ...adoptionSelectionArgs([]), '--require-plan', '--expect', '0'.repeat(64), '--yes', '--json']
+  // Quoting every token conservatively covers Node's quoting of these fixed args
+  // and Windows file paths (which cannot contain quotes or end in a backslash).
+  const fixed = command.reduce((length, token) => length + token.length + 2, 0) + command.length - 1 + 1
+  return Math.max(0, Math.min(500, Math.floor((32767 - fixed + 1) / 65)))
+}
 function workspacePath(...parts: string[]) {
   if (!WORKSPACE) throw bad(503, 'Workspace missing; start with pitbox ui from your workspace')
   assertExternalWorkspace(WORKSPACE, PACKAGE_ROOT)
@@ -104,6 +118,11 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
       // CLI usage errors report only the top-level command; surface their messages instead of hiding them.
       if (!isEnvelope(payload, command) && !(isEnvelope(payload, operation) && !payload.ok)) { finish(bad(502, 'Unexpected CLI response')); return }
       if (code !== 0 || !payload.ok) {
+        // Adoption catalog/strict preview failures are read-only evidence, never apply receipts.
+        if (command === 'adopt' && !args.includes('--yes') && args.includes('--all') && payload.errors.length) {
+          if (args.includes('--catalog') && payload.data?.catalog_version === 1 && payload.data.complete === false && payload.errors.every((error: any) => error.code === 'discovery-incomplete')) { finish(undefined, payload); return }
+          if (allowBlockedScan && args.includes('--sources') && args.includes('--strict') && PLAN_REF_RE.test(payload.data?.plan_ref || '') && payload.errors.every((error: any) => /^scan-/.test(error.code || ''))) { finish(undefined, payload); return }
+        }
         // Doctor failures are findings to display, not a failed UI transport.
         if (command === 'doctor' && Array.isArray(payload.data?.checks) && payload.data.checks.every((check: any) => object(check) && ['pass', 'info', 'warn', 'fail'].includes(check.status) && ['id', 'message', 'hint'].every(key => typeof check[key] === 'string'))) { finish(undefined, payload); return }
         // A checked batch can contain useful rows beside failed sources. Never relax apply errors without a receipt.
@@ -112,8 +131,13 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
         // Read-only request review must show the findings which block approval.
         if (allowBlockedScan && ['requests approve', 'edit'].includes(command) && !args.includes('--yes') && payload.errors.length && payload.errors.every((error: any) => /^scan-/.test(error.code || ''))) { finish(undefined, payload); return }
         if (['sync-all', 'deactivate-selected'].includes(command) && args.includes('--yes') && payload.actions.length) { finish(undefined, payload); return }
-        const errors = payload.errors.slice(0, 10).map((error: unknown) => ({ message: object(error) && typeof error.message === 'string' ? redactPaths(error.message).slice(0, 1200) : 'CLI rejected the operation' }))
-        finish(bad(/plan changed|changed meanwhile|revision|already decided|already approved|already denied/i.test(JSON.stringify(payload.errors)) ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors)); return
+        const errors = payload.errors.slice(0, 10).map((error: unknown) => ({
+          ...(object(error) && typeof error.code === 'string' && /^[a-z0-9-]{1,80}$/.test(error.code) ? { code: error.code } : {}),
+          message: object(error) && typeof error.message === 'string' ? redactPaths(error.message).slice(0, 1200) : 'CLI rejected the operation'
+        }))
+        if (errors.some(error => error.code === 'workspace-busy')) { finish(bad(503, 'Another Pitbox operation is using the workspace. Retry the check shortly.', errors)); return }
+        const conflicts = command === 'ingest-from' && errors.some(error => ['all-collided', 'strict-collision', 'invalid-name'].includes(error.code || '')) ? importConflicts(payload.data?.conflicts) : undefined
+        finish(bad(/plan changed|changed meanwhile|revision|already decided|already approved|already denied/i.test(JSON.stringify(payload.errors)) ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors, conflicts)); return
       }
       finish(undefined, payload)
     })
@@ -154,6 +178,7 @@ export function queryValue(value: unknown, label: string, valid: (v: unknown) =>
 export function workspaceName() { return path.basename(WORKSPACE) }
 
 async function readProjection(file: string, started: number) {
+  try { assertUnlinkedPath(file) } catch { throw bad(502, 'Unsafe CLI projection') }
   const stat = await fs.lstat(file).catch(() => null)
   if (!stat?.isFile() || stat.isSymbolicLink() || stat.size > 4 * 1024 * 1024 || stat.mtimeMs < started - 2000) throw bad(502, 'Fresh CLI projection unavailable')
   let data: unknown
@@ -163,35 +188,57 @@ async function readProjection(file: string, started: number) {
 }
 
 type Snapshot<T> = { value?: T; pending?: Promise<T>; dirty?: boolean; epoch: number; version?: string }
-const registrySnapshot: Snapshot<RegistryView> = { epoch: 0 }
-const auditSnapshot: Snapshot<AuditView> = { epoch: 0 }
+// Each server builds every needed projection once before trusting saved reports.
+const registrySnapshot: Snapshot<RegistryView> = { epoch: 0, dirty: true }
+const auditSnapshot: Snapshot<Record<string, any>> = { epoch: 0, dirty: true }
+// Both full projections take the same exclusive CLI lock. Order only these
+// rebuilds in this server; external operations retain their normal Busy refusal.
+let projectionQueue: Promise<unknown> = Promise.resolve()
+function orderedProjection<T>(load: () => Promise<T>): Promise<T> {
+  const next = projectionQueue.then(load)
+  projectionQueue = next.catch(() => {})
+  return next
+}
 
 async function projectionVersion(file: string) {
+  try { assertUnlinkedPath(file) } catch { return undefined }
   const stat = await fs.lstat(file).catch(() => null)
   return stat?.isFile() && !stat.isSymbolicLink() ? stat.mtimeMs + ':' + stat.size : undefined
 }
 
-async function snapshot<T>(state: Snapshot<T>, refresh: boolean, file: string, load: () => Promise<T>, stored: () => Promise<T>): Promise<T> {
-  if (state.pending) return state.pending
-  const epoch = state.epoch
+async function snapshot<T>(state: Snapshot<T>, refresh: boolean, file: string, load: () => Promise<T>, stored: () => Promise<T>, usable: (value: T) => boolean = () => true): Promise<T> {
+  if (refresh) state.dirty = true
+  if (state.pending) {
+    const value = await state.pending
+    return state.dirty ? snapshot(state, false, file, load, stored, usable) : value
+  }
   const pending = (async () => {
-    const version = await projectionVersion(file)
-    if (!refresh) {
-      if (state.value && version !== undefined && state.version === version) return state.value
+    // One follow-up for the latest generation, never a detached old process or
+    // an unbounded retry loop under continuing writes. No mutation is retried.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const epoch = state.epoch
+      const version = await projectionVersion(file)
       if (!state.dirty) {
+        if (state.value && version !== undefined && state.version === version && usable(state.value) && state.epoch === epoch) return state.value
         try {
           const value = await stored()
-          // Use the pre-read version: a concurrent disk write must trigger another read.
-          if (state.epoch === epoch) { state.value = value; state.version = version }
-          return value
+          if (state.epoch !== epoch) continue
+          if (!state.dirty && usable(value)) { state.value = value; state.version = version; return value }
         } catch { /* no usable snapshot: generate one */ }
       }
+      state.dirty = true
+      try {
+        const value = await orderedProjection(async () => state.epoch === epoch ? load() : undefined)
+        if (state.epoch !== epoch) continue
+        if (value === undefined || !usable(value)) throw bad(502, 'Fresh CLI projection unavailable')
+        // Leave the disk version unset: a concurrent publication must be read.
+        state.value = value; state.version = undefined; state.dirty = false
+        return value
+      } catch (cause) {
+        if (state.epoch === epoch) throw cause
+      }
     }
-    const value = await load()
-    // load() writes the projection; leave its version unset so the next read
-    // checks disk again rather than pairing old bytes with a concurrent write.
-    if (state.epoch === epoch) { state.value = value; state.version = undefined; state.dirty = false }
-    return value
+    throw bad(503, 'Workspace changed during the check. Retry to verify current installations.')
   })()
   state.pending = pending
   try { return await pending }
@@ -199,23 +246,23 @@ async function snapshot<T>(state: Snapshot<T>, refresh: boolean, file: string, l
 }
 
 function invalidate(state: Snapshot<unknown>) {
-  state.value = undefined
   state.dirty = true
   state.epoch++
-  state.pending = undefined
 }
 
 // Snapshots hold the projection only; staleness is evaluated at read time.
 const STALE_AFTER_MS = 5 * 60_000
-const isStale = (generated: string) => Date.now() - Date.parse(generated) > STALE_AFTER_MS
+function isStale(generated: string) {
+  const age = Date.now() - Date.parse(generated)
+  return !Number.isFinite(age) || age < 0 || age > STALE_AFTER_MS
+}
 
-type RegistryView = { generated: string; skills: RegistrySkill[]; tag_vocabulary: TagUsage[]; workspace: { name: string; skillCount: number } }
-type AuditView = ReturnType<typeof auditView>
+type RegistryView = { generated: string; skills: RegistrySkill[]; load_failures: SkillLoadFailures; tag_vocabulary: TagUsage[]; workspace: { name: string; skillCount: number } }
 
 function registryView(data: Record<string, any>): RegistryView {
   const tag_vocabulary = tagVocabulary(data.skills)
   const skills = data.skills.map((skill: RegistrySkill) => ({ ...skill, labels: normalizeLabels(skill.labels || [], tag_vocabulary) }))
-  return { generated: data.generated, skills, tag_vocabulary, workspace: { name: workspaceName(), skillCount: skills.length } }
+  return { generated: data.generated, skills, load_failures: data.load_failures || { total: 0, items: [], truncated: false }, tag_vocabulary, workspace: { name: workspaceName(), skillCount: skills.length } }
 }
 
 function auditView(data: Record<string, any>) {
@@ -253,7 +300,7 @@ async function storedRegistry() {
 
 export async function registry(refresh = false) {
   const view = await snapshot(registrySnapshot, refresh, PATHS.installStatus(), loadRegistry, storedRegistry)
-  return { ...view, stale: isStale(view.generated) }
+  return { ...view, stale: !!registrySnapshot.dirty || isStale(view.generated) }
 }
 
 async function loadAudit() {
@@ -261,7 +308,26 @@ async function loadAudit() {
   const response = await runSkillctl(['harness', 'audit', '--json'])
   const data = await readProjection(PATHS.harnessAudit(), started)
   if (response.data?.generated !== data.generated) throw bad(502, 'Audit projection changed during refresh')
-  return auditView(data)
+  return checkedAudit(data)
+}
+
+function checkedAudit(data: Record<string, any>) {
+  if (!Array.isArray(data.install_targets) || auditSnapshotInvalidated(data.started) || Date.parse(data.started) > Date.parse(data.generated)) throw bad(502, 'Audit projection requires a current installation check')
+  return data
+}
+
+// Manage and the general audit share raw observations, before their different
+// display projections. Manage requires a recent observation for its matrix.
+export async function auditForManage(refresh = false) {
+  return fullAudit(refresh, true)
+}
+async function fullAudit(refresh: boolean, current = false) {
+  const usable = (data: Record<string, any>) => !auditSnapshotInvalidated(data.started) && (!current || !isStale(data.generated))
+  const view = await snapshot(auditSnapshot, refresh, PATHS.harnessAudit(), loadAudit, async () => checkedAudit(await readProjection(PATHS.harnessAudit(), 0)), usable)
+  // A joined display read may have accepted an older snapshot. Re-enter the
+  // same coalescer when Manage needs a current observation.
+  if (!usable(view)) return snapshot(auditSnapshot, true, PATHS.harnessAudit(), loadAudit, async () => checkedAudit(await readProjection(PATHS.harnessAudit(), 0)), usable)
+  return view
 }
 
 export async function audit(refresh = false, name?: string) {
@@ -270,8 +336,8 @@ export async function audit(refresh = false, name?: string) {
     if (!Array.isArray(response.data?.skills) || !Array.isArray(response.data?.install_targets)) throw bad(502, 'Install target audit unavailable')
     return { ...auditView(response.data!), stale: false }
   }
-  const view = await snapshot(auditSnapshot, refresh, PATHS.harnessAudit(), loadAudit, async () => auditView(await readProjection(PATHS.harnessAudit(), 0)))
-  return { ...view, stale: isStale(view.generated) }
+  const view = await fullAudit(refresh)
+  return { ...auditView(view), stale: !!auditSnapshot.dirty || auditSnapshotInvalidated(view.started) || isStale(view.generated) }
 }
 
 export async function skillText(skill: RegistrySkill) {
@@ -409,6 +475,11 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
   if (['manageInstall', 'manageRemove'].includes(kind) && exact(i, ['kind', 'names', 'targets'], kind === 'manageInstall' ? ['activateFirst'] : []) && (i.activateFirst === undefined || i.activateFirst === true) && names(i.names) && names(i.targets) && i.targets.every((target: string) => ['claude-code', 'agents', 'codex', 'pi', 'opencode', 'cursor', 'github-copilot'].includes(target))) {
     args = [kind === 'manageInstall' ? 'sync-all' : 'deactivate-selected', '--skills', i.names.join(','), kind === 'manageInstall' ? '--target' : '--harness', i.targets.join(',')]
   } else if (kind === 'adoptAll' && exact(i, ['kind'])) { args = ['adopt', '--all']; legacy = true }
+  else if (kind === 'adoptSelected' && exact(i, ['kind', 'sourceIds']) && validSourceIds(i.sourceIds)) {
+    const limit = adoptionSelectionLimit()
+    if (i.sourceIds.length > limit) throw bad(400, `Select at most ${limit} units for this installation; choose a smaller batch before review, then reload the catalog for the next batch.`)
+    args = adoptionSelectionArgs(i.sourceIds); legacy = true
+  }
   else if (kind === 'updateAll' && exact(i, ['kind'])) { args = ['update', '--all'] }
   else if (kind === 'sync' && exact(i, ['kind', 'names', 'targets']) && names(i.names) && names(i.targets) && i.targets.length <= 20) {
     // Use the selected-batch CLI for multiple names or targets; no simulated batch loop.
@@ -422,13 +493,13 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
    } else if (kind === 'unsync' && exact(i, ['kind', 'name', 'target']) && isSkillName(i.name) && isSkillName(i.target)) { args = ['deactivate', i.name, '--harness', i.target]; legacy = true }
    else if (kind === 'activate' && exact(i, ['kind', 'name']) && isSkillName(i.name)) args = ['activate', i.name]
   else if (kind === 'editLabels' && exact(i, ['kind', 'labels']) && validLabelsMap(i.labels)) args = ['provenance', 'set', '--labels-map', JSON.stringify(i.labels)]
-  else if (kind === 'ingest' && exact(i, ['kind', 'source'], ['skill']) && typeof i.source === 'string' && (i.skill === undefined || isSkillName(i.skill))) {
+  else if (kind === 'ingest' && exact(i, ['kind', 'source'], ['skill', 'rename']) && typeof i.source === 'string' && (i.skill === undefined || isSkillName(i.skill)) && (i.rename === undefined || isSkillName(i.rename))) {
     const source = await rawSource(i.source)
-    if (!/^https:/i.test(source)) {
+    if (!/^https:/i.test(source) && !i.skill && !i.rename) {
       const imported = (await importedUploads((await registry()).skills))[path.basename(source)]
       if (imported?.length) throw bad(422, `Already in your workspace as ${imported.join(', ')}. Open the Skill instead of importing again.`)
     }
-    args = ['ingest-from', source, ...(i.skill ? ['--skill', i.skill] : [])]; legacy = true
+    args = ['ingest-from', source, ...(i.skill ? ['--skill', i.skill] : []), ...(i.rename ? ['--rename', i.rename] : [])]; legacy = true
   }
   else if (kind === 'keepInstalled' && exact(i, ['kind', 'name', 'path']) && isSkillName(i.name)) {
     const row = (await audit(true)).skills.find((skill: { name: string }) => skill.name === i.name)

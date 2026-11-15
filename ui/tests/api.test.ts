@@ -27,18 +27,20 @@ if(args.includes('--expect') && args[args.indexOf('--expect')+1]!==ref){console.
 else if(command==='doctor'){ console.log(JSON.stringify({schema_version:1,command,ok:false,plan:[],actions:[],errors:[{code:'doctor-registry',message:'Registry unreadable'}],warnings:[],data:{checks:[{id:'registry',status:'fail',message:'Registry unreadable',hint:'Repair registry'}]}}));process.exitCode=1;}
 else {
  if(command==='registry report')writeFileSync(join(root,'registry/install-status.json'),JSON.stringify({generated:now,skills:[{name:'demo',lifecycle:'active',description:'Fixture description',author:'example',path:'skills/active/demo'}]}));
-const audit={generated:now,install_targets:[],skills:[],storage_groups:[{id:'agents',label:'Shared fixture',members:['codex','pi'],destination:'fixture'}],harnesses:{per_skill_counts:{}}};
+const audit={started:now,generated:now,install_targets:[],skills:[],storage_groups:[{id:'agents',label:'Shared fixture',members:['codex','pi'],destination:'fixture'}],harnesses:{per_skill_counts:{}}};
 if(command==='harness audit'&&!args.includes('--skill'))writeFileSync(join(root,'registry/harness-audit.json'),JSON.stringify(audit));
  const data=command==='registry report'?{wrote:'registry/install-status.json'}:command==='harness audit'?audit:command==='pack list'?{packs:[],revision:ref}:command==='search'?{results:[{name:'demo',description:'Fixture',score:2}]}:command==='duplicate-audit'?{scanned:1,exact:[],shared_sources:[]}:process.env.TEST_NO_REF?{}:{plan_ref:ref};
  console.log(JSON.stringify({schema_version:1,command,ok:true,plan:[{type:'preview',target:'demo',scan:{findings:[],hash:'fixture-hash'},destination:join(root,'harness','demo'),shared_with:['codex','opencode']}],actions:[],errors:[],warnings:[],data}));}`)
   await mkdir(path.join(root, 'registry'), { recursive: true })
   await writeFile(path.join(root, 'registry/skills.yaml'), 'product: pitbox\nskills: []\n')
-  process.env.PITBOX_ROOT = root
+  const home = path.join(root, 'home')
+  await mkdir(home)
+  for (const [key, value] of Object.entries({ PITBOX_ROOT: root, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), CLAUDE_CONFIG_DIR: path.join(home, '.claude') })) vi.stubEnv(key, value)
   vi.stubGlobal('createError', ({ statusCode, statusMessage }: { statusCode: number; statusMessage: string }) => Object.assign(new Error(statusMessage), { statusCode }))
   vi.resetModules()
   api = await import('../server/utils/pitbox')
 })
-afterAll(async () => { delete process.env.PITBOX_ROOT; vi.unstubAllGlobals(); if (root) await rm(root, { recursive: true, force: true }) })
+afterAll(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); if (root) await rm(root, { recursive: true, force: true }) })
 
 describe('local HTTP to CLI boundary (synthetic workspace)', () => {
   it('returns doctor failure checks for the health card despite the CLI exit code', async () => {
@@ -93,7 +95,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     await api.audit(true)
     expect((await count('harness audit')) - auditBefore).toBe(2)
   })
-  it('opens a new server from valid stored projections without a cold CLI scan', async () => {
+  it('builds each needed projection once per new server and caches subsequent reads', async () => {
     await api.registry(true)
     await api.audit(true)
     const before = (await readFile(path.join(root, 'calls.log'), 'utf8')).split('\n').length
@@ -101,20 +103,22 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     const restarted = await import('../server/utils/pitbox')
     expect((await restarted.registry()).skills[0].name).toBe('demo')
     expect((await restarted.audit()).skills).toEqual([])
-    expect((await readFile(path.join(root, 'calls.log'), 'utf8')).split('\n').length).toBe(before)
+    expect((await readFile(path.join(root, 'calls.log'), 'utf8')).split('\n').length).toBe(before + 2)
+    await Promise.all([restarted.registry(), restarted.registry(), restarted.audit(), restarted.audit()])
+    expect((await readFile(path.join(root, 'calls.log'), 'utf8')).split('\n').length).toBe(before + 2)
   })
   it('flags projections older than five minutes as stale and fresh ones as current', async () => {
-    expect((await api.registry(true)).stale).toBe(false)
-    expect((await api.audit(true)).stale).toBe(false)
+    vi.resetModules()
+    const current = await import('../server/utils/pitbox')
+    expect((await current.registry()).stale).toBe(false)
+    expect((await current.audit()).stale).toBe(false)
     const old = new Date(Date.now() - 10 * 60_000).toISOString()
     await writeFile(path.join(root, 'registry/install-status.json'), JSON.stringify({ generated: old, skills: [{ name: 'demo', description: 'd', author: 'a', path: 'skills/active/demo' }] }))
-    await writeFile(path.join(root, 'registry/harness-audit.json'), JSON.stringify({ generated: old, skills: [], harnesses: { per_skill_counts: {} } }))
-    vi.resetModules()
-    const restarted = await import('../server/utils/pitbox')
-    expect((await restarted.registry()).stale).toBe(true)
-    expect((await restarted.audit()).stale).toBe(true)
-    expect((await restarted.registry(true)).stale).toBe(false)
-    expect((await restarted.audit(true)).stale).toBe(false)
+    await writeFile(path.join(root, 'registry/harness-audit.json'), JSON.stringify({ started: old, generated: old, install_targets: [], skills: [], harnesses: { per_skill_counts: {} } }))
+    expect((await current.registry()).stale).toBe(true)
+    expect((await current.audit()).stale).toBe(true)
+    expect((await current.registry(true)).stale).toBe(false)
+    expect((await current.audit(true)).stale).toBe(false)
   })
   it('loads a newly generated projection rather than returning an old snapshot', async () => {
     expect((await api.registry()).skills[0].name).toBe('demo')

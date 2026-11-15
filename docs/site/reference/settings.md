@@ -3,7 +3,7 @@ title: Settings
 description: "Every configurable key in pitbox.settings.json"
 navigation:
   group: Reference
-  order: 4
+  order: 40
 ---
 
 # Settings
@@ -65,7 +65,7 @@ v0.1 always uses `--copy`. The removed `preferences.sync.link_kind` setting is i
 
 | Key | Default | What |
 |---|---|---|
-| `strict` | `false` | Block high scan findings before ingest/adopt/update, proposal approval and sync; also block missing/changed scan hashes before sync. Accepts `true` or `false`. `--strict` enables blocking and `--no-strict` overrides the workspace default for one invocation. |
+| `strict` | `false` | Block high scan findings before ingest/adopt/update and sync; also block missing/changed scan hashes before sync. Proposal approval blocks high findings even without strict mode, unless reviewed with an explicit findings reason. Accepts `true` or `false`. `--strict` enables blocking and `--no-strict` overrides the workspace default for one invocation. |
 
 ```bash
 pitbox settings set preferences.scan.strict true --json

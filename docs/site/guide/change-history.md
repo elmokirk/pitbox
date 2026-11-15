@@ -3,7 +3,7 @@ title: Skill change history
 description: Read when a Skill last changed and which client reported the change.
 navigation:
   group: Guide
-  order: 35
+  order: 50
 ---
 
 # Skill change history
@@ -33,6 +33,14 @@ update records `upstream:<origin>`. Set `PITBOX_ACTOR` for another CLI caller to
 non-reserved kebab-case label of at most 64 characters, for example `my-agent`.
 The names `cli`, `pitbox-ui`, `upstream:*` and `mcp:*` are reserved. The UI bridge
 sets its internal marker itself; callers do not need to configure it.
+
+Recovering an audited installed edit of the same Skill records
+`upstream:harness-copy` in the existing manifest change fields and operations log;
+the update ledger keeps the installed source path. Its upstream origin, URL, base
+revision and path mapping stay unchanged, including when using **Keep this
+installed version** in the [local UI](../how-to/use-the-local-ui.md). The next
+[source update](../reference/update-all.md) may show a divergence from that local
+edit; review the diff before applying it.
 
 MCP actors use `mcp:<client>` from `initialize.clientInfo.name`. Stateless calls
 can provide `_meta["io.modelcontextprotocol/clientInfo"].name` (the short

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
+import SkillLoadFailures from '../components/skills/SkillLoadFailures.vue'
 import UpdateCheckButton from '../components/skills/UpdateCheckButton.vue'
 import { useUpdateCheck } from '../composables/useUpdateCheck'
 import { skillSections } from '../utils/skillColumnMenu'
@@ -19,6 +20,9 @@ import PagerNav from '../components/PagerNav.vue'
 import { useSkillCatalog } from '../composables/useSkillCatalog'
 import { useSkillSelection } from '../composables/useSkillSelection'
 import { CATALOG_PAGE_SIZE, pageCount } from '../utils/view/paging'
+import AuditStatus from '../components/installations/AuditStatus.vue'
+import SourceFilter from '../components/skills/SourceFilter.vue'
+import AdoptionSelectionDialog from '../components/skills/AdoptionSelectionDialog.vue'
 
 const catalog = useSkillCatalog()
 const updates = useUpdateCheck()
@@ -27,7 +31,9 @@ const reviewBusy = ref(false)
 const action = useActionPlan(async () => { await refreshNuxtData(['registry', 'harness-audit']) })
 
 const auditOpen = ref(false)
+const adoptionOpen = ref(false)
 const inventoryMenu = [
+  { label: 'Bring installed Skills', icon: 'i-lucide-download', onSelect: () => { adoptionOpen.value = true } },
   { label: 'Refresh inventory', icon: 'i-lucide-refresh-cw', onSelect: () => catalog.refresh() },
   { label: 'Find duplicate candidates', icon: 'i-lucide-copy', onSelect: () => { auditOpen.value = true } }
 ]
@@ -80,7 +86,9 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
         <UButton to="/ingest" icon="i-lucide-plus" label="Add skill" />
       </div>
     </div>
-    <FirstRunPanel :skills="catalog.data.value?.skills" :audit="catalog.auditRows.value || undefined" :workspace="catalog.data.value?.workspace?.name" @adopt="action.preview({ kind: 'adoptAll' })" />
+    <FirstRunPanel :skills="catalog.data.value?.skills" :audit="catalog.auditRows.value || undefined" :workspace="catalog.data.value?.workspace?.name" @adopt="adoptionOpen = true" />
+    <AdoptionSelectionDialog v-if="adoptionOpen" v-model:open="adoptionOpen" @adopted="catalog.refresh()" />
+    <SkillLoadFailures :failures="catalog.data.value?.load_failures" />
     <SkillFilters
       v-model:query="catalog.query.value"
       :facets="catalog.facets"
@@ -89,6 +97,7 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
       :harnesses="catalog.harnesses.value"
       @facets="updateFacets"
     />
+    <SourceFilter v-if="catalog.data.value" v-model="catalog.sourceQuery.value" />
     <div class="inventory-meta">
       <span>
         {{ catalog.result.value.total }} {{ catalog.result.value.total === 1 ? 'skill' : 'skills' }}<span v-if="catalog.harnesses.value.length"> · {{ catalog.harnesses.value.length }} {{ catalog.harnesses.value.length === 1 ? 'tool' : 'tools' }}</span>
@@ -115,16 +124,19 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
       :description="catalog.error.value?.message || catalog.refreshError.value || catalog.searchError.value"
       class="my-4"
     />
-    <LoadingSkeleton v-if="catalog.pending.value || catalog.searching.value" :label="catalog.searching.value ? 'Searching skills' : 'Loading skills'" shape="table" :rows="8" :columns="6" />
-    <template v-else-if="!catalog.error.value && !catalog.searchError.value">
+    <LoadingSkeleton v-if="catalog.pending.value && !catalog.data.value || catalog.searching.value" :label="catalog.searching.value ? 'Searching skills' : 'Loading skills'" shape="table" :rows="8" :columns="6" />
+    <template v-else-if="catalog.data.value && !catalog.searchError.value">
       <div class="sb-toolbar table-mode-bar">
         <USelect v-model="catalog.installMode.value" :disabled="!catalog.auditRows.value" :items="INSTALL_MODE_ITEMS" aria-label="Installation type" class="w-40" />
         <USelect v-model="groupBy" :items="[{ label: 'No grouping', value: 'none' }, { label: 'Group by Library', value: 'library' }, { label: 'Group by Status', value: 'lifecycle' }]" aria-label="Group Skills" />
         <div class="ml-auto"><ColumnsMenu /></div>
       </div>
-      <p v-if="!catalog.auditRows.value" role="status" class="sb-notice mb-3">
-        Install modes need an audit snapshot. Refresh to retry; unchecked installations are not classified as missing.
-      </p>
+      <div v-if="catalog.auditState.value !== 'ready'" class="sb-notice mb-3" role="status">
+        <AuditStatus :state="catalog.auditState.value" :previous="!!catalog.auditRows.value" />
+        <p v-if="catalog.auditState.value === 'busy'">Another Pitbox operation is using the workspace. Retry the installation check shortly.</p>
+        <p v-else-if="catalog.auditState.value === 'error'">Installation verification is unavailable. Refresh to retry. Previous results are not current verification.</p>
+        <p v-else-if="catalog.auditState.value === 'stale'">Refresh to verify current installations.</p>
+      </div>
       <section v-for="section in sections" :key="section.name" class="skill-group-block">
         <h2 v-if="groupBy !== 'none'" class="group-heading">{{ section.name }}<span>{{ groupTotals.get(section.name) ?? section.skills.length }}</span></h2>
         <SkillTable
@@ -138,6 +150,7 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
           :selected="selection.names.value"
           :selection-rows="catalog.selectionRows.value"
           :audit-rows="catalog.auditRows.value"
+          :audit-state="catalog.auditState.value"
           :harnesses="catalog.harnesses.value"
           :phrase="catalog.phrase.value"
           :description-only="catalog.descriptionOnly.value"

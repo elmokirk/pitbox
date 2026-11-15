@@ -3,43 +3,48 @@ title: Troubleshooting
 description: "Known issues and fixes"
 navigation:
   group: How-To
-  order: 2
+  order: 170
 ---
 
 # Troubleshooting
 
-> Known issues and fixes for a local checkout.
+Start with the problem you see:
 
-When a checkout test reports a missing OpenCode target, its temporary config folder
-must match the CLI subprocess's `XDG_CONFIG_HOME` (or its temporary home's `.config`
-when empty). Shared stress fixtures and harness coverage prepare these isolated
-folders independently of the caller's XDG and Claude configuration overrides.
-Keep test homes and target folders temporary; do not create real harness folders
-to make a test pass.
+- [Installation](#install--setup)
+- [Missing Skills](#skill-missing-from-the-app)
+- [Changed copies](#own-folder-targets-and-changed-copies)
+- [Connections](#mcp)
+- [Blocked plans](#local-ui-action-recovery)
+- [Import and adoption](#ingest--adopt)
+- [Security scan](#security-scan)
 
-Generated-command E2E failures include the shell, source-folder index, process
-status, signal, spawn error, elapsed time and whether the argument recorder ran.
-An empty output with a spawn timeout is not evidence of a stale-plan refusal:
-the check requires a completed exit code of 1 and `Plan changed`. Inspect that
-diagnostic before investigating shell startup or CLI execution; retain the
-failure rather than extending its deadline or counting it as a successful refusal.
 
-An explicit `pitbox sync your-skill --target pi --yes --expect PLAN_REF` holds the existing installation and workspace locks from its first canonical read through plan validation and copying. A competing action can still cause an immediate busy refusal before that read. Wait for it to finish, preview again, then apply the fresh plan reference. Interactive selection and confirmation do not hold these locks while waiting for your answer; sync revalidates the plan before copying.
+## Skill missing from the app
 
-Read-only workspace access briefly acquires the same lock as writers. After the read,
-any empty lock directories created by that read are removed; existing directories,
-concurrent locks and newly written files are preserved.
+If a hand edit breaks `skill.yaml` or the frontmatter in `SKILL.md`, or either file exceeds the 1 MiB read limit, the Skill may disappear from the normal inventory. The Skills page and Inbox show **N Skills could not be loaded**, with each affected name and a short reason. Use its information button for the workspace-relative folder. Healthy Skills remain available; this warning is not an installation result.
 
-Workspace reads and writes use the same action-lock diagnostics: a held lock reports
-its age and command when known, followed by wait-and-retry guidance. Access failures
-and interrupted recovery retain their distinct repair instructions.
+Run `pitbox validate` in your workspace for details, fix the named file, then use **Refresh** (or **Refresh inbox**). The warning clears after the repaired files pass validation. The banner lists at most 50 affected Skills; use validation for the full list. `pitbox registry report --json` and MCP `registry_status` expose the same bounded `load_failures` summary without file contents.
 
-For `pitbox search "your query" --json`, failures keep `command: "search"`
-regardless of the query text. MCP `registry_search` preserves the same
-`workspace-busy` error and wait-and-retry guidance while another action holds the
-lock. Wait for that action to finish, then repeat the search; the refused search
-does not change workspace content. Invalid JSON, schema versions and command
-identities are still refused by MCP rather than treated as search results.
+See [Local UI](use-the-local-ui.md), [JSON contract](../reference/json-contract.md) and [MCP tools](../reference/mcp-tools.md).
+
+In **Bring installed Skills**, an incomplete catalog blocks review. A candidate
+name conflict can be resolved by excluding one whole bundle; a workspace collision
+requires keeping the existing Skill or choosing another valid source. A strict
+scan block stays visible in the review and cannot be bypassed in this dialog.
+
+**Outcome unknown** means no complete adoption receipt arrived, for example after
+a timeout. Refresh inventory and inspect the actual staged Skills before another
+review. Do not assume success, failure or rollback, and do not repeat Apply from
+an old plan. Reloading the catalog discards old selection and source IDs. See
+[selected adoption](../reference/adoption-selection.md#select-sources-in-the-app).
+
+For an adoption catalog with `complete: false`, repair the reported discovery or
+registry error before retrying. For root/member name conflicts, exclude whole
+conflicting units and review a fresh [explicit source selection](../reference/adoption-selection.md).
+An unavailable source ID or changed plan needs a new catalog and preview; no
+adoption happened when the CLI refuses before staging.
+
+If another Pitbox action is running, wait for it to finish, then preview and confirm a fresh plan. Do not delete an active lock. The same wait-and-retry rule applies to searches and read-only checks.
 
 ## Install / Setup
 
@@ -57,13 +62,23 @@ identities are still refused by MCP rather than treated as search results.
 | `--... is not supported by <command>` | A valid flag was used on the wrong command | Check the command-specific help rather than assuming a flag is shared across families. |
 | An old installation is a link | v0.1 uses copies | Inspect `pitbox harness audit` and review the current sync plan. |
 | `Node/npm CLI not found` on Windows | Node installation does not expose npm's JavaScript entrypoint next to Node | Set `PITBOX_DEBUG=1` and `PITBOX_NPM_CLI_DIR` to npm's `bin` directory; the CLI runs JS directly without a Windows shell |
-| Local UI will not start or shows `CLI unavailable` | UI dependencies are missing, Node.js is too old, or the checkout's CLI cannot run | From the checkout run `npm ci`; from `ui` run `npm ci` and `npm run dev`. Check Node 22.20+ and run `node scripts/skillctl.mjs doctor` from the checkout. |
+| Local UI will not start or shows `CLI unavailable` | UI dependencies are missing, Node.js is too old, or the checkout's CLI cannot run | For an installed release, check Node 22.20+, run `pitbox doctor` inside your workspace and reinstall the reviewed package if its UI build is missing. Contributors can follow `CONTRIBUTING.md` for source builds. |
 | UI returns `Local access only` / `Same-origin request required` | Request is not from the same loopback origin | Open `http://127.0.0.1:3690/` locally (or the configured port); do not use a network hostname or a remote browser. |
 | UI registry/audit says projection unavailable or stale | The CLI failed to produce a fresh report, or the projection changed during refresh | Use the view's Refresh control after checking the CLI with `pitbox registry report --json` or `pitbox harness audit --json` from the checkout. Do not treat an older snapshot as success. |
+| Installations show `Checking installations…`, `Refreshing`, or `Previous result` | The installation check is pending; a previous observation may remain visible | Wait for the check to finish. Previous results are not current verification. `Unknown / unchecked` is distinct from a verified `Not installed` result. |
+| Installation check shows `Temporarily unavailable` or `Check failed` | Another Pitbox process holds the workspace lock, or the check failed | Let the other operation finish, then use Refresh to retry the check. Do not repeat confirmed changes merely to refresh their display. Locks and receipts remain authoritative. |
 | UI rejects an upload or shows `Staged file already exists` | Only one ZIP/`.skill` file up to 10 MiB is allowed; upload cannot replace an existing raw item | Choose a valid smaller file, or review the existing raw item before selecting a different filename. Folder drop and arbitrary local paths are not supported. |
 | UI shows `CLI timed out`, `CLI output limit exceeded`, or `Request size limit exceeded` | The local server bounds CLI time/output and request size | Check the current state/receipt before retrying; split a large selection or inspect an oversized draft locally using the CLI. |
 | `Another Pitbox action is running` | Another workspace write or registry build holds the workspace lock | Nothing was written. Wait for it to finish and retry. If no Pitbox command is running, retry after five minutes; a live process keeps its lock. |
 | `Cannot find package 'yaml'` | Dependencies not installed | Reinstall the package with `npm i -g pitbox` |
+
+## Installation verification after changes
+
+After a change, wait for **Installations verified**. If verification fails, keep the receipt and choose Refresh. Do not repeat the change just to refresh its display. After terminal edits, refresh Skills or Installations.
+
+See [Use the local UI](use-the-local-ui.md),
+[Installation states](../guide/installation-states.md), and
+[CLI reference](../reference/commands.md) for the related workflows.
 
 ## Plugins cannot find the Pitbox CLI
 
@@ -158,32 +173,6 @@ A divergent selected copy blocks ordinary sync and removal. Compare the copies b
 | `No valid SKILL.md or .skill archives found` | Folder has no valid skill contents | Check the archive and its SKILL.md; `adopt --path` includes `.skill` archives |
 | `Multiple independent installations named ...` | Several harnesses contain different source directories for the same name | Inspect each and choose the intended source with `adopt --path <specific-folder> --json`; none is selected silently. |
 
-## Adoption preview test failures
-
-The adoption text-preview check in `tests/harness-coverage.test.mjs` requires no
-spawn error, no termination signal, exit status exactly 0 and the existing `Next:`
-command with its plan reference. Its assertion message includes `status`,
-`error.code` and `error.message` when available, `signal`, complete `stderr` and
-`stdout`, and `elapsedMs`. Inspect these together before investigating an empty
-preview; keep the diagnostic with the failed run.
-
-Run the focused check and its diagnostic regressions from a development checkout:
-
-```bash
-node node_modules/vitest/vitest.mjs run tests/harness-coverage.test.mjs -t "diagnoses adoption text preview preparation failure|rejects an unsuccessful adoption process|prints compact group counts and clear"
-```
-
-The regressions inject `ENOSPC` and `EACCES` into temporary candidate preparation
-in real CLI children, using only disposable homes and temporary folders. Both
-must exit 1 with empty stdout and the injected error on stderr, leaving source
-and workspace bytes unchanged and no adoption preparation directories behind.
-The controls require a successful preview; the existing plan, stale-reference
-and apply checks remain in place. These injected errors exercise error handling
-without filling a disk or changing real permissions. They do not establish the
-cause of an earlier empty preview. If that run lacks process diagnostics, its
-cause remains unresolved; a later passing run does not prove a historical fix.
-The child-process deadline remains 20 seconds.
-
 ## Registry / Conflicts
 
 | Error | Cause | Fix |
@@ -200,7 +189,7 @@ The child-process deadline remains 20 seconds.
 | `Harness-copy replacement requires --expect` | A `workspace-newer` or `direction-unknown` warning requires approval of the reviewed replacement | Review both paths and the short SKILL.md diff, then run the printed `--yes --expect` command. Missing or equal installed versions cannot prove freshness. |
 | `Snapshot restore requires --expect` / `Plan changed or --expect missing` | Restore approval is absent or differs from the selected snapshot or current Skill tree | Preview `update <name> --restore-snapshot --json` again and use its `data.plan_ref` with `--yes --expect`. Keep any reviewed `--force` or scan flags; `--force` never bypasses a reference mismatch. |
 | `schema mirror mismatch` | `schema_version` in SKILL.md ≠ skill.yaml | Align both to `1` |
-| Trigger-audit finds many conflicts | Description bloat | Read `suggestions[]` in `--json` output (suggestedTrimTokens) |
+| Trigger-audit finds many conflicts | Descriptions share task words; broad or repeated descriptions can raise overlap | Read `data.conflicts` and `data.suggestions` in `--json` output. Compare complete instructions before editing; overlap is not a measured agent error. |
 | Duplicate audit flags a shared source | Several Skills come from the same upstream repository/ref | Treat it as a source grouping, not proof of duplicate content; compare each Skill before any lifecycle change. |
 | Duplicate audit reports `unscanned` | A linked or unreadable reference cannot be compared without following it | Review the affected Skill locally; absence from exact candidates does not clear it. |
 | MCP drift returns `stale: true` or `harness-audit-missing` | The harness audit snapshot can be old or absent | Run `pitbox harness audit --json` for drift, then retry. `drift_report` keeps files unchanged and labels its snapshot `stale: true`. Registry and detail reads use live data with `stale: false` and need no report refresh. |
@@ -236,9 +225,8 @@ own folders when named explicitly. See [Compare Skill copies](../reference/diff.
 | `Scope or revision changed` / 409 | Refresh the affected view, inspect a new preview, and confirm only its new CLI plan. A previous `plan_ref` cannot be reused. |
 | Action returned a receipt but refresh failed | Read the per-skill actions/errors, refresh the affected view, and check the observed install/request/Pack state before further action. |
 | Selected sync or deactivation ended with partial results | Inspect the receipt/run status in the [local workflows reference](../reference/local-workflows.md); resolve conflicts before any resume. There is no automatic rollback. |
-| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Approval never executes the requested action. |
+| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Proposal approval applies reviewed, scanned files: new Skills are staged, existing Skills keep their lifecycle and installed copies stay unchanged. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the action separately. See [Review agent requests](./review-agent-requests.md). |
 | Navigation opens but results still say Loading | A missing projection or manual Refresh is running a registry/audit scan. Wait for the view status; subsequent navigation reuses the snapshot. Use Refresh after changes made outside Pitbox. |
-| Nuxt UI controls are unstyled after dependency installation | Restart the Nuxt server; check the `@nuxt/ui` module, `UApp` root and CSS imports. See Theme customization. |
 
 ## Linux and macOS
 
@@ -260,3 +248,122 @@ New Skills brought in with `ingest-from`, `add` or any `adopt` form require a no
 ## Selected Skill has several source copies
 
 When `add` or `ingest-from --skill your-skill` finds identical copies, it stages one candidate and preserves `--rename`. If any copied file differs, the command lists the source folders and offers no apply. Choose the reviewed folder as the source, for example `pitbox add ./source/one --skill your-skill --rename local-skill`, or use its GitHub folder URL. The file limit still applies to the selected Skill.
+
+## Import name already exists in the workspace
+
+If every selected unit conflicts, `add` and `ingest-from` return `all-collided` and name the existing workspace Skills. Nothing is staged. A Skill in your workspace may still need installation in your agents.
+
+Open the existing entry to review it, or choose a different Skill or source unit.
+To keep another copy under a new canonical name, preview the existing single-unit
+rename flow:
+
+```bash
+pitbox add owner/repository --skill your-skill --rename local-skill --json
+```
+
+Review the returned plan before confirming it with `--yes --expect PLAN_REF`.
+The upstream name and repository remain provenance. `--rename` changes only the
+selected root; it cannot resolve conflicts in bundle members. A conflicting member
+skips its entire bundle. With other valid units, the default preview offers only
+those units; `--strict` refuses partial staging with `strict-collision`.
+Nothing overwrites an existing Skill.
+
+`invalid-name` is a separate refusal, never an "already exists" diagnosis.
+Names must use lowercase letters and digits separated by single hyphens.
+Fix source names, or use `--rename` for a single root. A bad member blocks its
+unit before staging; raw invalid names are not echoed in the diagnostic.
+
+See [Quickstart](../getting-started/quickstart.md), [CLI commands](../reference/commands.md)
+and [Security scan](../guide/security-scan.md) for selection, confirmation and
+scan requirements.
+
+## Maintainers: concurrent reads and writes
+
+An explicit `pitbox sync your-skill --target pi --yes --expect PLAN_REF` holds the existing installation and workspace locks from its first canonical read through plan validation and copying. A competing action can still cause an immediate busy refusal before that read. Wait for it to finish, preview again, then apply the fresh plan reference. Interactive selection and confirmation do not hold these locks while waiting for your answer; sync revalidates the plan before copying.
+
+Read-only workspace access acquires the same lock as writers. A full or scoped
+installation audit holds it through metadata, bundle hashes, installed-file checks
+and report publication. Registry reports hold it through observation and publication
+too, including the terminal view. A scoped audit never replaces the global report.
+During these checks, a competing Pitbox write receives Busy without changing files
+or recording a successful action. After the check finishes, preview the write again
+and explicitly confirm its new plan. Registry and audit remain separate observations;
+their reports are not one atomic transaction. Programs that edit files without the
+Pitbox lock are outside this guarantee. After the read,
+any empty lock directories created by that read are removed; existing directories,
+concurrent locks and newly written files are preserved.
+
+Workspace reads and writes use the same action-lock diagnostics: a held lock reports
+its age and command when known, followed by wait-and-retry guidance. Access failures
+and interrupted recovery retain their distinct repair instructions.
+
+For `pitbox search "your query" --json`, failures keep `command: "search"`
+regardless of the query text. MCP `registry_search` preserves the same
+`workspace-busy` error and wait-and-retry guidance while another action holds the
+lock. Wait for that action to finish, then repeat the search; the refused search
+does not change workspace content. Invalid JSON, schema versions and command
+identities are still refused by MCP rather than treated as search results.
+
+## Maintainers: UI report refresh
+
+The local UI orders its full registry and audit rebuilds and shares one running
+audit with Manage in agents. A missing or invalid display snapshot can therefore
+make a GET request run a CLI command that writes a derived report. These display
+reads do not authorize installation changes; previews and confirmations still
+check the current workspace separately.
+
+After reviewed changes return receipts, Manage keeps `Checking installations…`
+visible until the display refresh finishes. `Installations verified` means that
+the refreshed registry and audit both succeeded. If verification fails, keep the
+receipts and retry the check; do not automatically apply the same changes again.
+Older results remain labelled while the check is pending or unavailable.
+
+Audits started before a known UI change are rejected even if they finish later.
+Changes made in a terminal still need an explicit Refresh; snapshot age alone
+does not detect every external change. For example, after a reviewed terminal
+edit, refresh Skills or Installations to see the current version and copy drift.
+After each UI server start, the first request for each needed report builds it
+afresh, even when the saved report has a recent timestamp. Registry and full audit
+builds run in order and concurrent callers share the same work. Later ordinary
+navigation reuses the checked snapshots; it does not watch external edits live.
+For example, after `pitbox adopt --path <installed-skill-folder>` and its reviewed
+confirmation, choose Refresh in a running UI or restart the server and open Skills.
+No separate terminal report command is required. External CLI or MCP operations
+can still return a controlled Busy refusal. The UI never removes their locks to
+complete a refresh.
+
+For source builds with unstyled Nuxt UI controls, restart the Nuxt server and check the `@nuxt/ui` module, `UApp` root and CSS imports. See [Contributing](../../../CONTRIBUTING.md) for checkout setup.
+
+## Maintainers: import conflict fields
+
+The first JSON error's `message` names the existing workspace Skills and includes the next step, so a client that displays only that message still explains the refusal. Workspace presence does not establish installation in any harness.
+
+JSON previews, results and conflict refusals include `data.conflicts`:
+
+```json
+{
+  "unit_count": 1,
+  "name_count": 2,
+  "items": [
+    {"unit_name": "your-library", "name": "first-member", "role": "member", "existing_name": "first-member"},
+    {"unit_name": "your-library", "name": "second-member", "role": "member", "existing_name": "second-member"}
+  ],
+  "omitted": 0
+}
+```
+
+`unit_count` counts skipped source units; `name_count` counts conflicting root or
+member occurrences, including repeated names across different units. `role` is
+`root` or `member`. `unit_name` is the planned root name; `existing_name` is the
+exact canonical workspace name for a future client link. `name` is the affected
+root/member name. These fields contain identifiers, never file paths or Skill
+content. Clients must still render identifiers as text and escape links correctly.
+
+At most 20 conflict items and 20 collision warnings are returned. Only names that
+match the Skill-name syntax and are at most 128 characters are exposed; an unsafe
+or oversized root identifier becomes `unit_name: null`. Conflict items with an
+unsafe or oversized existing name are omitted rather than shortened into a
+different identifier. `omitted` counts all entries excluded by those limits;
+counts still cover the complete selection. The error message shows up to three
+existing names and a remainder count. The existing successful-result field
+`data.collisions` continues to count conflicting name occurrences.

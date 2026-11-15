@@ -1,3 +1,10 @@
+import { importConflicts } from './importConflicts'
+
+export function actionConflicts(cause: unknown) {
+  const error = cause as { data?: { data?: { conflicts?: unknown } } }
+  return importConflicts(error?.data?.data?.conflicts)
+}
+
 export function actionError(cause: unknown) {
   const err = cause as { statusCode?: number; status?: number; statusMessage?: string; message?: string; data?: { statusCode?: number; statusMessage?: string; data?: { errors?: Array<{ message?: unknown }> } } }
   if (err?.statusCode === 409 || err?.status === 409 || err?.data?.statusCode === 409) {

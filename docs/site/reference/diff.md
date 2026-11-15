@@ -3,7 +3,7 @@ title: Compare Skill copies
 description: Inspect workspace and installed Skill files with a bounded read-only diff.
 navigation:
   group: Reference
-  order: 18
+  order: 60
 ---
 
 # Compare Skill copies
@@ -31,6 +31,13 @@ For an agent draft, `pitbox requests show <id> --diff --json` returns this shape
 
 ## Troubleshooting
 
+The **Bring installed Skills** selection dialog opens this bounded comparison
+for ungoverned copies using catalog IDs resolved on the server. Both compared
+paths must still pass the existing fresh audit and realpath checks. A folder name
+that differs from the Skill name is refused with local inspection guidance;
+the app never substitutes an unchecked path. File times are labelled **last modified**,
+with unknown values kept unknown. See [selected adoption](adoption-selection.md#select-sources-in-the-app).
+
 - Unknown Skill: adopt it first; the command needs a governed workspace copy.
 - Invalid governed Skill: Compare shows an **Invalid workspace Skill** repair state, and `diff` or `harness audit --skill` refuses with the metadata error. Repair the selected `skill.yaml` and mirrored SKILL.md fields, run `pitbox validate`, then retry. This case offers no adoption shortcut and does not replace the global audit snapshot.
 - Missing target copy: there is no fallback to another folder. For example, if Pi reads only a shared installation, use `--target agents`. Use audit to locate another copy, then pass its folder with `--path`.
@@ -39,6 +46,7 @@ For an agent draft, `pitbox requests show <id> --diff --json` returns this shape
 
 ## Related
 
+- [Selected adoption](adoption-selection.md): catalog ungoverned installed copies, compare them in the app and explicitly select reviewed source IDs for one batch.
 - [Requests](../how-to/review-agent-requests.md)
 - [JSON contract](./json-contract.md)
 - [Sync Skills](../how-to/sync-skills.md)

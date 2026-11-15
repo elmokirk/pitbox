@@ -5,6 +5,7 @@ import LoadingSkeleton from '../LoadingSkeleton.vue'
 import InlineDialog from './InlineDialog'
 import ManageAgentsDialog from '../skills/ManageAgentsDialog.vue'
 import PackNextSteps from '../packs/PackNextSteps.vue'
+import LifecycleBadge from '../LifecycleBadge.vue'
 import { lifecycleLabel } from '../../utils/view/lifecycle'
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
 import AgentTargetText from '../brand/AgentTargetText.vue'
@@ -16,6 +17,9 @@ import { severityColor } from '../../utils/severity'
 import type { SkillScan } from '#shared/types/pitbox'
 import type { ActionIntent } from '#shared/types/pitbox'
 import type { useActionPlan } from '../../composables/useActionPlan'
+import ImportReview from '../inbox/ImportReview.vue'
+import DiffViewer from '../diff/DiffViewer.vue'
+import type { CopyDiff } from '#shared/types/pitbox'
 
 const props = defineProps<{ action: ReturnType<typeof useActionPlan>; embedded?: boolean }>()
 const emit = defineEmits<{ back: []; busy: [value: boolean] }>()
@@ -55,9 +59,12 @@ onMounted(() => watch(phase, value => {
   }
 }, { immediate: true }))
 onUnmounted(() => clearInterval(timer))
-const status = computed(() => {
+const status = computed<{ text: string; color: 'warning' | 'error' | 'info' | 'success' | 'neutral'; icon: string }>(() => {
+  if (intent.value?.kind === 'adoptSelected' && error.value.startsWith('Outcome unknown')) return { text: 'Outcome unknown', color: 'warning', icon: 'i-lucide-circle-alert' }
+  if (plan.value?.blocked && intent.value?.kind === 'adoptSelected') return { text: 'Scan blocked', color: 'error', icon: 'i-lucide-circle-alert' }
   if (phase.value === 'failed' || error.value || receipt.value?.errors.length) return { text: 'Action failed', color: 'error', icon: 'i-lucide-circle-alert' }
   if (phase.value === 'previewing') return { text: intent.value?.kind === 'ingest' ? 'Downloading, unpacking and scanning the source' : 'Preparing the review', color: 'info', icon: 'i-lucide-loader-circle' }
+  if (phase.value === 'editing') return { text: 'Choose import options', color: 'neutral', icon: 'i-lucide-pencil' }
   if (phase.value === 'ready') return { text: 'Review ready', color: 'success', icon: 'i-lucide-circle-check' }
   if (phase.value === 'executing') return { text: 'Applying changes', color: 'info', icon: 'i-lucide-loader-circle' }
   if (props.action.progress?.value === 'verifying') return { text: 'Verifying the result', color: 'info', icon: 'i-lucide-loader-circle' }
@@ -70,6 +77,7 @@ const titles: Record<ActionIntent['kind'], string> = {
   manageInstall: 'Review installations',
   manageRemove: 'Review removals',
   adoptAll: 'Bring installed Skills into your workspace',
+  adoptSelected: 'Review selected installed Skills',
   updateAll: 'Review upstream updates',
   sync: 'Review installation',
   replaceDivergent: 'Review replacement and backup',
@@ -85,7 +93,9 @@ const titles: Record<ActionIntent['kind'], string> = {
   packUpdate: 'Review pack changes',
   packDelete: 'Review pack deletion'
 }
-const title = computed(() => phase.value === 'finished' ? 'Action results' : plan.value ? titles[plan.value.intent.kind] : 'Preparing your review')
+const title = computed(() => intent.value?.kind === 'adoptSelected' && phase.value === 'failed'
+  ? error.value.startsWith('Outcome unknown') ? 'Adoption outcome unknown' : 'Adoption needs attention'
+  : phase.value === 'finished' ? 'Action results' : plan.value ? titles[plan.value.intent.kind] : intent.value?.kind === 'ingest' ? titles.ingest : 'Preparing your review')
 const open = computed({
   get: () => phase.value !== 'idle',
   set: (value) => { if (!value) props.action.cancel() }
@@ -138,6 +148,14 @@ function members(entry: unknown) {
       <ManageAgentsDialog v-if="managing && savedPack" v-model:open="managing" :names="savedPack.members" :pack="savedPack.name" :embedded="true" @busy="nestedBusy = $event" />
       <div v-else>
       <UAlert v-if="error" color="error" variant="subtle" title="Action needs attention" :description="error" />
+      <ImportReview v-if="intent?.kind === 'ingest' && phase !== 'finished'" :intent="intent" :conflicts="action.conflicts?.value || plan?.conflicts" :busy="phase === 'executing' || phase === 'previewing'" :reviewable="!plan" @change="action.reviseImport($event)" @preview="action.preview($event)" />
+      <div v-if="receipt && intent?.kind === 'adoptSelected'" class="sb-notice mb-3">
+        <UBadge color="info">{{ receipt.data?.selected }} selected</UBadge>
+        <UBadge color="success" class="ml-2">{{ receipt.data?.adopted }} adopted</UBadge>
+        <UBadge color="neutral" class="ml-2">{{ receipt.data?.deferred }} deferred</UBadge>
+        <p class="mt-2">Counts describe whole units, including bundles.</p>
+        <p v-for="item in (receipt.data?.skipped as Array<{ name: string; reason: string }>) || []" :key="item.name">{{ item.name }}: deferred ({{ item.reason }})</p>
+      </div>
       <LoadingSkeleton v-if="phase === 'previewing' && !plan" label="Preparing the review" :rows="5" />
       <div v-if="plan" class="review-list">
         <div v-if="plan.adoption" class="sb-notice">
@@ -149,8 +167,11 @@ function members(entry: unknown) {
         <details v-if="plan.requested_mode || plan.invocation?.length" class="text-sm text-muted"><summary>Installation details</summary><p v-if="plan.requested_mode">Requested mode: {{ plan.requested_mode }}</p><p v-if="plan.invocation?.length">Will run: <code class="block text-xs break-all">{{ plan.invocation.join(' ') }}</code></p></details>
         <article v-for="(entry, i) in planRows" :key="i" class="review-item">
           <template v-if="plan.intent.kind === 'edit' || plan.intent.kind === 'editDescription'">
-            <p>Version {{ field(entry, 'from_version') }} to {{ field(entry, 'to_version') }}. Lifecycle: {{ lifecycleLabel(String(field(entry, 'lifecycle') || '')) }}.</p>
-            <div v-for="file in (field(field(entry, 'diff'), 'files') as any[]) || []" :key="file.path"><template v-if="file.status !== 'same'"><strong>{{ file.path }}</strong><pre v-for="(hunk, index) in file.hunks || []" :key="index" class="sb-code">{{ hunk }}</pre><p v-if="file.note || file.hunks_truncated">{{ file.note || 'Diff truncated; inspect the complete proposal before confirming.' }}</p></template></div>
+            <div v-if="field(entry, 'from_version') || field(entry, 'to_version') || field(entry, 'lifecycle')" class="flex flex-wrap items-center gap-2">
+              <p v-if="field(entry, 'from_version') && field(entry, 'to_version')">Version {{ field(entry, 'from_version') }} to {{ field(entry, 'to_version') }}</p>
+              <LifecycleBadge v-if="field(entry, 'lifecycle')" :lifecycle="String(field(entry, 'lifecycle'))" />
+            </div>
+            <DiffViewer v-if="field(entry, 'diff')" :diff="field(entry, 'diff') as CopyDiff" old-label="Current files" new-label="Proposed files" />
           </template>
           <strong><AgentTargetText :text="planSummary(entry)" /></strong>
           <PackMemberReview v-if="members(entry).length" :names="members(entry)" />
@@ -167,7 +188,7 @@ function members(entry: unknown) {
         <p v-if="keptInstalled" role="status">Workspace updated and scanned. The other installed copies are now older. <NuxtLink :to="'/skills/' + keptInstalled + '?manage=1'">Manage in agents</NuxtLink></p>
         <p v-if="activated && activationScan" role="status">Activated with {{ activationScan.high }} high finding{{ activationScan.high === 1 ? '' : 's' }} <template v-for="(count, level) in activationScan" :key="level"><UBadge v-if="count" :color="severityColor(level)">{{ count }} {{ level }}</UBadge></template></p>
         <p role="status" class="text-sm text-muted">{{ resultRows.length }} {{ resultRows.length === 1 ? 'result' : 'results' }} · {{ receipt.errors.length }} {{ receipt.errors.length === 1 ? 'error' : 'errors' }} · {{ receipt.warnings.length }} {{ receipt.warnings.length === 1 ? 'warning' : 'warnings' }}</p>
-        <article v-for="(result, i) in resultRows" :key="i" class="review-item"><div class="flex items-center justify-between gap-3"><strong class="break-all"><AgentTargetText :text="label(result)" /></strong><UBadge color="neutral">{{ lifecycleLabel(String(field(result, 'result') || 'Result')) }}</UBadge></div><p v-if="field(result, 'reason') || field(result, 'error')" class="mt-2 text-sm text-error">{{ field(result, 'reason') || field(result, 'error') }}</p><details class="mt-3 text-xs text-muted"><summary>Complete result</summary><pre class="sb-code mt-2">{{ JSON.stringify(result, null, 2) }}</pre></details></article>
+        <article v-for="(result, i) in resultRows" :key="i" class="review-item"><div class="flex items-center justify-between gap-3"><strong class="break-all"><AgentTargetText :text="label(result)" /></strong><LifecycleBadge v-if="intent?.kind === 'adoptSelected' && field(result, 'type') === 'adopt'" lifecycle="in-progress" /><UBadge v-else color="neutral">{{ lifecycleLabel(String(field(result, 'result') || 'Result')) }}</UBadge></div><p v-if="field(result, 'reason') || field(result, 'error')" class="mt-2 text-sm text-error">{{ field(result, 'reason') || field(result, 'error') }}</p><details class="mt-3 text-xs text-muted"><summary>Complete result</summary><pre class="sb-code mt-2">{{ JSON.stringify(result, null, 2) }}</pre></details></article>
         <UAlert v-for="(item, i) in receipt.errors" :key="`error-${i}`" color="error" variant="subtle" title="Not completed" :description="String(field(item, 'message') || JSON.stringify(item))" />
         <div v-for="(item, i) in receipt.warnings" :key="`warning-${i}`" class="sb-notice">
           <UBadge color="warning">Warning</UBadge>
@@ -188,7 +209,8 @@ function members(entry: unknown) {
       <template v-if="!managing">
       <UButton v-if="embedded && phase !== 'executing' && phase !== 'finished'" label="Back" variant="outline" @click="action.cancel(); emit('back')" />
       <div class="sb-action-row w-full">
-        <p role="status" class="flex items-center gap-2 mr-auto text-sm" :class="{ 'text-info': status.color === 'info', 'text-success': status.color === 'success', 'text-error': status.color === 'error' }"><UIcon :name="status.icon" :class="{ 'animate-spin': status.color === 'info' }" class="size-4" />{{ status.text }} <span class="text-muted">{{ elapsed }}s</span></p>
+        <UBadge v-if="intent?.kind === 'adoptSelected'" :color="status.color" :icon="status.icon" class="mr-auto">{{ status.text }} · {{ elapsed }}s</UBadge>
+        <p v-else role="status" class="flex items-center gap-2 mr-auto text-sm" :class="{ 'text-info': status.color === 'info', 'text-success': status.color === 'success', 'text-error': status.color === 'error' }"><UIcon :name="status.icon" :class="{ 'animate-spin': status.color === 'info' }" class="size-4" />{{ status.text }} <span class="text-muted">{{ elapsed }}s</span></p>
         <UTooltip :text="phase === 'executing' ? 'Wait until Pitbox finished applying the change' : 'Close review'">
           <span><UButton color="neutral" variant="outline" :disabled="phase === 'executing'" label="Close" @click="action.cancel()" /></span>
         </UTooltip>

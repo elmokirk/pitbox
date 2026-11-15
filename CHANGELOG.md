@@ -6,9 +6,66 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Added
 
+- Add a single-Skill removal how-to, manual retirement steps, strict-mode rescan guidance, adopted-source repair instructions, and private Pack backup/restore plus machine-local request guidance.
+
+- Add an agent setup guide with prerequisite checks, user choices, reviewed adoption and installation plans, stop conditions and recovery guidance.
+
+- Add an isolated Pack-bearing concurrency regression with real CLI/MCP readers and one confirmed proposal writer. Verify controlled Busy responses, fresh results after completion, unchanged Pack bytes and membership, canonical integrity and untouched temporary harness copies; this adds correctness evidence without a mixed-load or performance claim.
+
+- Select installed Skills in the local app before staging: whole-unit checkboxes, explicit divergent-source choices, audited bounded comparison and strict findings feed the existing confirmed batch. Selection changes discard old plans; incomplete discovery and invalid sources block adoption. Receipts separate selected, adopted and deferred units; missing or incomplete receipts show an unknown outcome without automatic retry.
+
+- Review installed candidate units before normalization with `adopt --all --catalog --json`, including root/member name conflicts and per-source errors. Select reviewed sources with `--sources ID_A,ID_B`; source fingerprints and the selection plan are rechecked under the write lock before one isolated batch stage. Excluded sources stay untouched, incomplete discovery and stale selections refuse, and receipts distinguish selected, adopted and deferred units.
+
 - Install a Skill in one reviewed command: `add --install <targets|default>` covers staging, activation and sync in a single plan, and a terminal run without the option offers the same step after staging. Success names the workspace root and the harness folders written.
 
+### Changed
+
+- Clarify the README's user-owned, portable Skill workspace and scan limits. Align its video and poster with the selected full-length v6 film, using a delivery derivative under 10 MB with recorded provenance.
+
+- Keep npm installation first across setup guides, label the reviewed-archive route for maintainers, and specify the default folder and expected audit columns for the README trial. Move UI refresh and import-conflict internals into maintainer sections, qualify Git initialization, remove the new-machine time promise and include more agents in the v0.2 summary.
+
+- Explain Pitbox before the walkthrough, use a five-step diagram and benefit links, and give one bundled-Skill first try with an audit. Shorten the public roadmap, order navigation by task and separate maintainer details from user instructions.
+
+- Rewrite the README around setup and daily use, replace the hero with the current walkthrough, and add workspace discovery, switching and team guidance.
+- Reorganize public documentation by task, consolidate agent setup, correct capability and roadmap claims against v0.1, and check public navigation and exported links.
+
+- Restore the full "All your Skills. One home. Every agent." slogan and npm-first release instructions. Keep candidate archive installation in the installation guide, reserve npm and CI badges for the owner after publication, and define Pitbox once before explaining its interfaces.
+
 ### Fixed
+
+- Label the README video as a launch film and give maintainers a numbered first-publication runbook. Explain the 7-day artifact window and partial-rerun attempt mismatch: inspect registry state first, then prepare a fresh candidate only if unpublished, with fresh owner approval.
+
+- Raise the UI Nuxt minimum to 4.6.4 with its required Nitro 2.13.6, Archiver 8 and Rollup 4.67.4 dependencies. Preserve unrelated locked versions and optional platform packages. Add raw malformed-page-path HTTP and isolated workspace-resolution regressions for the two Nuxt advisories; keep the separate Forge/deepmerge dispositions and require fresh release gates.
+
+- Prepare the npm release archive before protected upload approval. Bind its manifest, checksums and public product origin to the same run; reject altered or missing artifacts without rebuilding, using pinned Node 24 artifact actions. First-version tag pushes prepare only; explicit v0.1.0 bootstrap uses a short-lived protected token, followed by OIDC-only later releases without token fallback or fetch retries. Align the npm description with the existing README introduction.
+
+- Show selected upload filenames and built-in readable sizes inside the drop area, with a full-name tooltip for truncated names. Rename the Installations bulk entry to **Bring installed Skills…** and explain that filters do not carry over and selection starts empty.
+- Add collapsed **Other agents and remote hosts** guidance to Connect your agent: Hermes, SSH-only stdio access from Docker/containers or a VPS, and a generic config generated from the local package/workspace paths.
+- Route external Skill installation requests through advisory `pitbox add` previews in all plugin reminders and operator Skill copies (operator version 0.1.4). Require plan confirmation and target choice; ask before fallback when the CLI is missing. No blocking hook or command interception is added.
+
+- Branch uninstall instructions by lifecycle so adopted staged and retired installations can be removed without activation. Distinguish retaining installed Skill copies from removing them, with a final audit for either choice.
+
+- Report Skill load and validation failures alongside healthy inventory in registry JSON and MCP `registry_status`. Skills and Inbox show affected names, safe bounded reasons and repair/Refresh guidance instead of silently omitting broken Skills.
+
+- Render Skill file-edit reviews with the shared coloured diff viewer and lifecycle badge; omit empty version/lifecycle fragments for registry entries. Put optional import fields under Advanced with information tooltips, validate archive drops before upload, and retain selection/target names in upload reviews. Prove uploaded name conflicts and existing archive bounds through the actual CLI; explicitly reject ZIP symlink entries. Add **Bring installed Skills…** to the Not in workspace installation filter, opening the existing full-catalog selection and confirmed strict batch flow.
+- Preserve upstream identity and path mapping when recovering an audited installed edit of the same Skill, keeping GitHub Skills in batch update scope. Record the harness-copy recovery through existing change history and ledger entries; warn before deliberate replacement changes source tracking.
+
+- Correct proposal approval and staged lifecycle documentation, including the Skills Studio comparison and troubleshooting: proposal approval applies reviewed, scanned files; lifecycle/sync approval records a decision only. Staging preserves existing installations, and Manage in agents can review activation and installation together. Document `--allow-findings` for request approval only and guard the corrected wording against regressions.
+
+- Budget selected adoption against the complete Windows confirmation command before scanning, using the actual package and executable paths. Bulk and manual selection share the displayed installation limit (never above 500); oversized batches require an explicit smaller selection. Cleanup attempts every owned temporary copy and releases the action lock without replacing the staging outcome; successful receipts retain adopted counts and separate cleanup warnings. Unsupported root/member names over 128 characters remain bounded, nonselectable findings without hiding valid catalog neighbors or inventing shortened identities.
+
+- Add explicit **Select conflict-free units** and **Clear selection** controls to installed-Skill adoption. Start with no selected units, preserve manual exclusions and source choices, exclude every root/member collision participant and differing or invalid copies from bulk selection, and show whole-unit counts and remaining individual decisions. Keep the 500-unit bound, discard old plans on selection changes and lock selection during execution; strict review and confirmation remain required. Clarify fresh preview references in the adoption command examples.
+
+- Isolate CLI test fixture harness configuration paths alongside their synthetic home and workspace, preserving explicit test overrides and existing divergent-copy assertions under an outer test environment. Product path resolution is unchanged.
+
+- Hold the existing workspace lock throughout full and scoped audit observations and registry reports, including report publication and terminal output. Competing Pitbox writers receive Busy and can proceed after a fresh explicit confirmation. Rebuild each needed UI report once per server start so external path adoption appears after startup or Refresh without a separate report command; retain ordered scans, shared pending work and warm navigation caches.
+- Expose existing single-unit import selection and full target names in the UI, bind confirmation to the reviewed choice, and retain upstream provenance. Link bounded validated root/member conflicts to existing workspace entries without retrying writes. Add an explicit repository/source filter over loaded Skills, safe source links, and clear ZIP/local/unknown-origin labels. Root naming does not rename Library members or existing workspace Skills.
+- Preserve the selected source IDs in adoption's generated text confirmation hint, including its strict scan mode and reviewed plan reference.
+
+- Name existing workspace Skills and recovery steps directly in import conflict errors. Report bounded root/member conflict identifiers and separate unit/name counts for clients; refuse invalid names separately without echoing source names or paths. Preserve whole-bundle refusal, partial/strict selection, single-unit rename, scanning and overwrite protection.
+- Bind `adopt --path` confirmation to isolated, scanned source bytes and recheck the source, template and fresh registry under the write lock. Changed companion files, new name collisions and link swaps refuse before staging or recording receipts; explicit source selection preserves installed copies.
+- Refuse GitHub folder traversal with backslashes or mixed separators before Git runs; reject linked clone folders and linked auto-detected library paths. Prepare imports in a separate disposable copy so rootless bundle previews, cancellation and scan failures leave source and clone payloads unchanged while ordinary subfolder imports retain their upstream identity.
+- Order full UI registry and audit rebuilds, share pending audits with Manage, and reject results invalidated while running. Preserve the audit start-time freshness check across display routes, keep external Busy errors structured, and distinguish installation loading, refresh, previous results, failure, unknown and verified absence. Manage verifies refreshed data before announcing completion; confirmed changes are never retried automatically.
 
 - Make the notices scheduling regression deterministic by completing unblocked fixture reads synchronously, retaining sibling progress, complete ownership evidence, bounded reads and output checks.
 
@@ -90,6 +147,10 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 ## 0.1.0
 
 First public release: one local, Git-versioned workspace of Agent Skills, scanned before installation and synced into six coding agents.
+
+### Security
+
+- UI dev tooling: node-forge pinned to 1.4.3 (four advisories); remaining deepmerge advisory has no upstream fix and only affects the build.
 
 ### Added
 

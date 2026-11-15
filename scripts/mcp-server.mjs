@@ -94,7 +94,7 @@ function registryStatus(a){
     const j=status.report;
     const f=String(a?.name||'').toLowerCase();
     const skills=(j.skills||[]).filter(s=>!f||s.name.toLowerCase().includes(f));
-    return {generated:j.generated,total:skills.length,skills,tag_vocabulary:j.tag_vocabulary||tagVocabulary(j.skills||[]),...status.freshness};
+    return {generated:j.generated,total:skills.length,skills,tag_vocabulary:j.tag_vocabulary||tagVocabulary(j.skills||[]),load_failures:j.load_failures,...status.freshness};
   }catch(e){return {error:e.message};}
 }
 function driftReport(){

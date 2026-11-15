@@ -8,11 +8,11 @@ navigation:
 
 # Why Pitbox
 
-> Pitbox pays off from the second harness. Before that, `npx skills` is all you need.
+> Pitbox is for people managing reviewed Skills across coding agents. With one agent and a handful of Skills, `npx skills` may be enough.
 
 ## The problems
 
-Agent Skills are folders with a `SKILL.md` that teach an agent a task. A few are easy to manage by hand. Past a dozen, three problems show up:
+Agent Skills are folders with a `SKILL.md` that teach an agent a task. As your collection grows, keeping track of copies and sources takes more work:
 
 - **Sprawl.** The same Skill sits in several harness folders, some copied, some linked, and none of them is clearly the original.
 - **Silent rot.** Skills describe tools and conventions that keep changing. Nobody notices a Skill went stale until an agent gets something wrong.
@@ -32,9 +32,9 @@ One agent and a handful of Skills? `npx skills` installs and manages that fine. 
 
 ## What you get instead
 
-`npx skills` already installs into multiple agents and provides `list`, `check`, `update` and `remove`. Pitbox is not needed just to install twice. Its focus is a reviewed canonical source in your Git repository, approvals bound to the current plan, and observed drift against that source. Other tools also offer central stores, GUIs and audits; see the [source-linked comparison](../../../README.md#why-not-just-npx-skills).
+`npx skills` already installs into multiple agents and provides `list`, `check`, `update` and `remove`. Pitbox is not needed just to install twice. Its focus is a reviewed canonical source in your Git repository, approvals bound to the current plan, and observed drift against that source. Other tools also offer central stores, GUIs and audits; see the [README comparison](../../../README.md#why-pitbox).
 
-- Every write shows a [plan first](../reference/json-contract.md); apply happens only with `--yes`.
+- Skill mutations show a [plan first](../reference/json-contract.md). Review it before terminal confirmation or `--yes`; use its plan reference where supported or required. Read commands may refresh generated reports, and `scan` records a local receipt without a confirmation step.
 - A [security scan](./security-scan.md) on ingest, adopt, update and before sync, with a strict mode that blocks high findings.
 - A [harness audit](../reference/harnesses.md) that reports drift and extra copies per harness.
 - [Pack export](../how-to/publish-a-pack.md) for publishing curated Skills as their own repository.
@@ -47,4 +47,4 @@ Keep one authoritative workspace per global Skill set. v0.1 does not warn when a
 
 - [Core concepts](./core-concepts.md) for the registry model.
 - [Installation](../getting-started/installation.md) for the setup commands.
-- [The README](../../../README.md) for the full product overview and comparison tables.
+- [The README](../../../README.md) for the product overview and first try.

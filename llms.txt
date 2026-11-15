@@ -4,8 +4,10 @@
 
 Pitbox is a command-line tool for managing agent Skills. This index is for coding agents and LLMs; every link is relative to this file.
 
-- [AGENTS.md](AGENTS.md): how agents work in this repository
+- [Agent setup: start here](docs/site/getting-started/agent-setup.md): install and set up Pitbox safely for your user
+- [AGENTS.md](AGENTS.md): how agents develop Pitbox in this repository
 - [Quickstart](docs/site/getting-started/quickstart.md): stage a Skill and inspect an active installation
+- [Workspaces](docs/site/guide/workspaces.md): choose one workspace or switch safely between separate collections
 - [MCP tools](docs/site/reference/mcp-tools.md): the stdio MCP server tools an agent can call
 - [JSON contract](docs/site/reference/json-contract.md): the --json envelope, exit codes and the plan_ref flow
 

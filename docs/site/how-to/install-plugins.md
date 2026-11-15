@@ -3,7 +3,7 @@ title: Install Native Agent Plugins
 description: Install Pitbox in Claude Code, Codex, Hermes, Pi or OpenCode with a registry reminder and local discovery tools.
 navigation:
   group: How-To
-  order: 2
+  order: 110
 ---
 
 # Install Native Agent Plugins
@@ -18,6 +18,21 @@ search before non-trivial work; they never install discovered Skills automatical
 For local testing, replace `/absolute/path/to/pitbox-package` below with a reviewed
 Pitbox checkout or installed package folder. Keep that folder in place while a
 local package or OpenCode plugin refers to it. No server needs to be started by hand.
+
+## Route Skill installation requests through Pitbox
+
+The reminders are advisory: no command interception or blocking hook is added. For a GitHub URL, a skills.sh link or a pasted `npx skills add` command, the agent extracts the source and previews `pitbox add <source>` instead of running `npx skills add` or copying folders. The CLI works without MCP. The agent shows the plan and waits for confirmation before `--yes --expect PLAN_REF`; it asks which agents before adding `--install <targets>`. If `pitbox` is not on PATH, it tells you and asks before falling back.
+
+```bash
+pitbox add https://github.com/example/skills --json
+# Only after choosing agents: preview a combined import and install.
+pitbox add https://github.com/example/skills --install agents --json
+# Only after confirmation:
+# replace PLAN_REF with the value printed above
+pitbox add https://github.com/example/skills --install agents --yes --expect PLAN_REF --json
+```
+
+This is guidance for the agent, not proof that a model follows it. Hermes loads the same reminder from its registry Skill on demand; it has no start hook. See [agent setup](../getting-started/agent-setup.md), [add command](../reference/commands.md) and [connection guide](connect-agents.md).
 
 ## Claude Code
 
@@ -160,6 +175,7 @@ generated file before reconnecting; conflicts are never overwritten.
 
 ## Troubleshooting and verification
 
+- **`pitbox` not on PATH:** make the CLI available in the agent environment; the agent must ask before using an alternative installer.
 - **No reminder:** restart the harness, check plugin enablement and, for Codex,
   hook trust in `/hooks`. An OpenCode host that omits the experimental event will
   not inject the reminder; add the discovery instruction from

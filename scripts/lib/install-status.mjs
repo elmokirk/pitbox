@@ -4,6 +4,37 @@ import {withWorkspaceRead} from './concurrency.mjs';
 import {scanHarnessInstallations} from './harness-paths.mjs';
 import {normalizeLabels,tagVocabulary} from './labels.mjs';
 import {isLegacyInstallId,isUnusableInstall,parseSkillLoose} from './cli/core.mjs';
+import path from 'node:path';
+
+// Summarize existing validation without exposing YAML parser excerpts or input values.
+function loadFailures(records,validation){
+  const byPath=new Map();
+  for(const error of validation.errors){
+    const folder=error.split(':')[0].replace(/\/(?:SKILL\.md|skill\.yaml)$/,'');
+    if(!byPath.has(folder))byPath.set(folder,[]);
+    byPath.get(folder).push(error);
+  }
+  const items=[];
+  let total=0;
+  for(const record of records){
+    const errors=byPath.get(record.relDir)||[];
+    if(!record.loadError&&!errors.length)continue;
+    total++;
+    if(items.length>=50)continue;
+    let code='validation-failed',message='Skill validation failed; run pitbox validate for details.';
+    if(record.loadError){
+      code='scan-limit';
+      message=`${record.loadError.message.includes(': skill.yaml over 1 MiB')?'skill.yaml':'SKILL.md'} exceeds the 1 MiB read limit.`;
+    }else if(record.manifestError){code='invalid-manifest';message='Invalid YAML in skill.yaml.';}
+    else if(errors.some(error=>error.includes(': invalid SKILL.md frontmatter:'))){code='invalid-frontmatter';message='Invalid frontmatter in SKILL.md.';}
+    else if(errors.includes(record.relDir+': missing skill.yaml'))message='Missing skill.yaml.';
+    else if(errors.includes(record.relDir+': missing SKILL.md'))message='Missing SKILL.md.';
+    const clean=(value,max)=>value.replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,max);
+    const name=typeof record.manifest?.name==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(record.manifest.name)?record.manifest.name:path.basename(record.dir);
+    items.push({name:clean(name,128),path:clean(record.relDir,512),code,message:message.slice(0,200)});
+  }
+  return {total,items,truncated:total>items.length};
+}
 
 export function buildInstallStatus(root,{includeSkillText=false}={}){
   return withWorkspaceRead(root,()=>readInstallStatus(root,includeSkillText));
@@ -11,7 +42,7 @@ export function buildInstallStatus(root,{includeSkillText=false}={}){
 
 function readInstallStatus(root,includeSkillText){
   const records=loadWorkspace(root,{withBundleHashes:false});
-  validateWorkspace(root,records,{enforceBaseline:false});
+  const validation=validateWorkspace(root,records,{enforceBaseline:false});
   const installed=scanHarnessInstallations();
   const skills=records.filter(record=>record.manifest?.name).sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name)).map(record=>{
     const m=record.manifest,meta=m.provenance_meta,installation=installed.get(m.name);
@@ -34,5 +65,5 @@ function readInstallStatus(root,includeSkillText){
   });
   const tag_vocabulary=tagVocabulary(skills);
   for(const row of skills)row.labels=normalizeLabels(row.labels,tag_vocabulary);
-  return {generated:new Date().toISOString(),skills,tag_vocabulary};
+  return {generated:new Date().toISOString(),skills,tag_vocabulary,load_failures:loadFailures(records,validation)};
 }

@@ -23,7 +23,7 @@ it('keeps exactly the shipped API routes, each guarded before any work', () => {
   const dir = fileURLToPath(new URL('../server/api/', import.meta.url))
   const routes = files(dir).map(file => file.slice(dir.length).replaceAll('\\', '/')).sort()
   expect(routes).toEqual([
-    'actions/execute.post.ts', 'actions/preview.post.ts', 'agents/probe.post.ts', 'agents/setup.get.ts',
+    'actions/execute.post.ts', 'actions/preview.post.ts', 'adoption/catalog.get.ts', 'adoption/compare.get.ts', 'agents/probe.post.ts', 'agents/setup.get.ts',
     'diff.get.ts', 'doctor.get.ts', 'duplicate-audit.get.ts', 'harness-audit.get.ts', 'ingest.get.ts', 'ingest/upload.post.ts',
     'manage-state.get.ts', 'packs.get.ts', 'packs/detail.get.ts', 'registry.get.ts', 'requests.get.ts', 'requests/detail.get.ts',
     'search.get.ts', 'skill-detail.get.ts', 'skill-file.get.ts', 'skill-files.get.ts', 'trigger-audit.get.ts'

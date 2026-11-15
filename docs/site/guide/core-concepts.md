@@ -3,7 +3,7 @@ title: Core Concepts
 description: "The mental model: registry, harnesses, non-blocking"
 navigation:
   group: Guide
-  order: 1
+  order: 10
 ---
 
 # Core Concepts
@@ -12,23 +12,20 @@ navigation:
 
 ## The one rule
 
-**The Registry is the source of truth. Harnesses are projections.**
+Skill folders and their `skill.yaml` manifests are the canonical source. The registry is a generated index. Agent folders hold installed copies.
 
-```
-┌─────────────────────────────┐         ┌──────────────────────────┐
-│  Registry (Git workspace)   │ ──sync→ │  Harnesses (projections) │
-│                             │         │                          │
-│  skills/active/...          │         │  harness skill folders   │
-│  + skill.yaml (governed)    │         │  on accessible hosts     │
-│  + provenance               │         │  (sync installs copies)  │
-│  registry/skills.yaml       │         │                          │
-│  + operations.jsonl (audit) │         └──────────────────────────┘
-└─────────────────────────────┘
+```mermaid
+flowchart LR
+  S[Skill folders and manifests] --> R[Generated registry]
+  S --> P[Reviewed sync plan]
+  P --> A[Installed agent copies]
+  A --> D[Audit and compare]
+  D --> P
 ```
 
-Governed skill source lives in the registry. `pitbox sync` installs into configured harness directories; `pitbox harness audit` reports drift in those installations. MCP reads and request queues do not install a skill in a remote container.
+Governed Skill source lives in workspace folders under `skills/`. `pitbox registry build` generates `registry/skills.yaml` from those files. `pitbox sync` installs into configured agent folders; `pitbox harness audit` reports drift in those installations. MCP reads and request queues do not install a Skill in a remote container.
 
-## Three taxonomy terms (never conflated)
+## Ways to organize Skills
 
 | Term | Meaning | Example |
 |---|---|---|
@@ -44,18 +41,18 @@ A skill's `library:` field references a real bundle or is `null`. Category and l
 in-progress ←──→ active
     │               │
     │               └── synced to harnesses
-    └── staged, NOT in harnesses
+    └── staged, waiting for review
 ```
 
-**K1 rule:** `deactivate` = deinstalled from harnesses + `_disabled-` leftovers purged. The Registry keeps the skill (lifecycle → `in-progress`).
+Global `deactivate` removes verified installed copies before setting lifecycle to `in-progress`. Source files stay in the workspace. Invalid, divergent and legacy copies can block removal; Pitbox does not blindly purge `_disabled-` leftovers.
 
-The UI calls `in-progress` Staged for review. Turn off returns a Skill there. Retired means manually marked `deprecated`, blocks new installs and does not prove existing copies were removed.
+The UI calls `in-progress` Staged for review: in your workspace, waiting for your review. Activate it before installing it anywhere new; copies installed before staging (for example through `adopt`) stay as they are. Turn off returns a Skill there. Retired means manually marked `deprecated`, blocks new installs and does not prove existing copies were removed.
 
 `ingest-from` and `adopt` stage Skills under `skills/in-progress/`; `pitbox status` lists them with lifecycle `in-progress` until you `activate` them. Files under `skills/in-progress/inbox/` are ignored.
 
 ## Non-blocking principle
 
-An agent may create and use a skill in its own environment without waiting for registry approval. If the agent has a local MCP connection to a checkout, `propose_skill` queues a draft there. `requests approve <id>` records a decision; the owner must separately inspect and stage the draft. No MCP approval poll or automatic activation is implemented. The agent can check a filed request's decision with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
+An agent may create and use a skill in its own environment without waiting for registry approval. If the agent has a local MCP connection to a checkout, `propose_skill` queues a draft there. After you review the files, scan findings and approval plan, confirming `requests approve <id>` applies the scanned proposal files to the workspace before recording the decision. New Skills are staged; existing Skills keep their lifecycle, and installed copies stay unchanged. High findings block proposal approval unless you record a reviewed reason with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the requested action separately. See [Review agent requests](../how-to/review-agent-requests.md). No MCP approval poll or automatic activation is implemented. The agent can check a filed request's decision with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
 
 ## The JSON contract
 

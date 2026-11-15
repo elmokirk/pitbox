@@ -57,6 +57,31 @@ it('records upstream identity and checks renamed imports in text and JSON before
   }finally{f.cleanup();}
 },60000);
 
+it.each(['directory','github'])('discloses a deliberate replacement from a different external source: %s',origin=>{
+  const f=fixture();
+  try{
+    const replacement=path.join(f.repo,'replacement');
+    writeSkill(replacement,'local-tool');
+    fs.appendFileSync(path.join(replacement,'SKILL.md'),'\nReviewed replacement instructions.\n');f.commit();
+    const url='https://github.com/example/replacement-skills';
+    Object.assign(f.env,{GIT_CONFIG_COUNT:'4',GIT_CONFIG_KEY_2:`url.${pathToFileURL(f.repo).href}.insteadOf`,GIT_CONFIG_VALUE_2:url+'.git',GIT_CONFIG_KEY_3:`url.${pathToFileURL(f.repo).href}.insteadOf`,GIT_CONFIG_VALUE_3:url});
+    const source=origin==='github'?url+'/tree/main/replacement':replacement;
+    const before=YAML.parse(fs.readFileSync(path.join(f.local,'skill.yaml'),'utf8')).provenance_meta;
+    const args=['update','local-tool','--from',source,'--no-sync','--force'];
+    const preview=f.run(args);
+    const message=`Source tracking changes from ${before.origin_url} to ${origin==='github'?source:origin}.`;
+    expect(preview.warnings).toContainEqual({type:'source-tracking-change',message});
+    const text=f.invoke(args);expect(text.status,text.stdout+text.stderr).toBe(0);
+    expect(text.stdout).toContain('WARN '+message);
+    f.run([...args,'--yes','--expect',preview.data.plan_ref]);
+    const after=YAML.parse(fs.readFileSync(path.join(f.local,'skill.yaml'),'utf8')).provenance_meta;
+    expect(after.origin).toBe(origin);
+    expect(after.origin_url).toBe(origin==='github'?source:null);
+    expect(after.updated_by).toBe('upstream:'+origin);
+    if(origin==='directory')expect(after.previous_origin).toBe('github');
+  }finally{f.cleanup();}
+},60000);
+
 it('resolves a legacy recorded single-folder source and warns with an exact repair for an unmapped rename',()=>{
   const f=fixture();
   try{

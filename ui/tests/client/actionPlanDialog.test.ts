@@ -176,13 +176,27 @@ it('embedded edit review shows diff and scan once, and its result offers install
   const scan = { summary: { high: 0, medium: 0, low: 1 }, findings: [{ severity: 'low', rule: 'link', message: 'Inspect changed link', file: 'SKILL.md', line: 1 }] }
   const ready = await render({ phase: 'ready', plan: { ...plan, intent, plan: [{ from_version: '1.0.0', to_version: '1.0.1', lifecycle: 'active', scan, diff: { files: [{ path: 'SKILL.md', status: 'changed', hunks: ['+ changed text'] }] } }] }, receipt: null, error: '', embedded: true } as any)
   expect(ready).toContain('Version 1.0.0 to 1.0.1')
-  expect(ready).toContain('+ changed text')
+  expect(ready).toContain('changed text')
   expect(ready.match(/Inspect changed link/g)).toHaveLength(2) // Visible finding and raw plan details.
   expect(ready).toContain('Back')
   expect(ready).not.toContain('dismissible=')
   const result = await render({ phase: 'finished', plan: null, receipt: { actions: [], warnings: [], errors: [], data: { installed_targets: ['pi'] } }, context: { intent }, error: '', embedded: true } as any)
   expect(result).toContain('Yes, review agent updates')
   expect(result).not.toContain('dismissible=')
+})
+
+it('uses the shared coloured diff and omits absent registry version/lifecycle metadata', async () => {
+  const html = await render({ phase: 'ready', receipt: null, error: '', plan: { ...plan,
+    intent: { kind: 'edit', name: 'demo', file: 'SKILL.md', content: 'new' },
+    plan: [
+      { from_version: '1.0.0', to_version: '1.0.1', lifecycle: 'active', diff: { files: [{ path: 'SKILL.md', status: 'changed', hunks: ['@@ -1 +1 @@\n-old <script>\n+new'] }] } },
+      { type: 'write', target: 'registry/skills.yaml' }
+    ] } })
+  const visible = html.replace(/<details[\s\S]*?<\/details>/g, '')
+  for (const value of ['File differences', 'diff-removed', 'diff-added', 'diff-context', 'Version 1.0.0 to 1.0.1', '&lt;script&gt;']) expect(visible).toContain(value)
+  expect(visible).not.toContain('Version  to .')
+  expect(visible).not.toContain('Lifecycle: .')
+  expect(visible).not.toContain('<script>')
 })
 
 it.each([false, true])('shows execute warnings and a copyable rebuild command in embedded=%s receipts', async embedded => {

@@ -20,8 +20,11 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
     const {default:extension}=await import('../../plugins/pi/extensions/pitbox.js');
     extension({on:(name,handler)=>events[name]=handler,registerTool:tool=>tools.push(tool)});
     const prompt=await events.before_agent_start({systemPrompt:'Existing prompt'});
-    expect(prompt.systemPrompt).toContain('Existing prompt\n\nPitbox registry is available.');
+    expect(prompt.systemPrompt).toContain('Existing prompt\n\nBefore non-trivial tasks, search the Pitbox registry');
     expect(prompt.systemPrompt).toContain('pitbox_search, then pitbox_skill_detail');
+    expect(prompt.systemPrompt).toContain('preview `pitbox add <source>`');
+    expect(prompt.systemPrompt).toContain('confirm before `--yes --expect <plan_ref>`');
+    expect(prompt.systemPrompt).toContain('ask before falling back');
     const search=await tools.find(t=>t.name==='pitbox_search').execute('id',{query:'sample',k:2},undefined,undefined,{cwd:f.base});
     expect(JSON.parse(search.content[0].text).command).toBe('search');
     const detail=await tools.find(t=>t.name==='pitbox_skill_detail').execute('id',{name:'sample-skill'},undefined,undefined,{cwd:f.base});

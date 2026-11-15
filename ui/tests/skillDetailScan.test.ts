@@ -1,9 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { spawn } from 'node:child_process'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
-// The detail route must answer from the stored projection and scan files in-process; the CLI writes scan receipts.
+// Registry cold-start regeneration has separate integration coverage. Supply only
+// its loader here so the real detail route and in-process scan cannot use a CLI.
+vi.mock('../server/utils/pitbox', async importOriginal => {
+  const actual = await importOriginal<typeof import('../server/utils/pitbox')>()
+  return { ...actual, registry: vi.fn(async () => JSON.parse(await readFile(path.join(actual.WORKSPACE, 'registry/install-status.json'), 'utf8'))) }
+})
 vi.mock('node:child_process', async importOriginal => {
   const actual = await importOriginal<typeof import('node:child_process')>()
   return { ...actual, spawn: vi.fn(() => { throw new Error('skill-detail must not spawn the CLI') }) }
@@ -28,14 +34,21 @@ beforeAll(async () => {
       { name: 'clean', description: 'Fixture description', author: 'example', path: 'skills/active/clean', lifecycle: 'in-progress' }
     ]
   }))
-  process.env.PITBOX_ROOT = root
+  const home = path.join(root, 'home')
+  await mkdir(home)
+  for (const [key, value] of Object.entries({ PITBOX_ROOT: root, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), CLAUDE_CONFIG_DIR: path.join(home, '.claude') })) vi.stubEnv(key, value)
   vi.stubGlobal('createError', ({ statusCode, statusMessage }: { statusCode: number; statusMessage: string }) => Object.assign(new Error(statusMessage), { statusCode }))
   vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
   vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => (key === 'host' ? '127.0.0.1:3690' : undefined))
   vi.resetModules()
   detail = (await import('../server/api/skill-detail.get')).default
 })
-afterAll(async () => { delete process.env.PITBOX_ROOT; vi.unstubAllGlobals(); if (root) await rm(root, { recursive: true, force: true }) })
+beforeEach(() => { vi.mocked(spawn).mockClear() })
+afterEach(async () => {
+  expect(spawn).not.toHaveBeenCalled()
+  expect(await scanState()).toBe('{"schema_version":1,"skills":{"sentinel":"untouched"}}')
+})
+afterAll(async () => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); if (root) await rm(root, { recursive: true, force: true }) })
 
 const ask = (name: string) => { vi.stubGlobal('getQuery', () => ({ name })); return detail(event) }
 const scanState = () => readFile(path.join(root, 'registry/scan-state.json'), 'utf8')

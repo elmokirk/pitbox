@@ -6,7 +6,7 @@ import {
   root,isUnusableInstall,isLegacyInstallId,records,nowIso,parseSkillLoose,requireValidWorkspace,previewOrConfirm,
   actionLock,opsAppend,report,fail,planReference,checkPlanReference
 } from '../lib/cli/core.mjs';
-import {atomicWriteFile} from '../lib/concurrency.mjs';
+import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
 import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
 import {loadWorkspace,validateWorkspace,registryText,repoMapText} from '../lib/workspace.mjs';
@@ -61,10 +61,15 @@ export function librariesMdText(rs){
 }
 
 export function registryReport(opts){
+  return withWorkspaceRead(root,()=>reportWorkspace(opts));
+}
+function reportWorkspace(opts){
   if(opts.json){
     const snapshot=buildInstallStatus(root);
     atomicWriteFile(path.join(root,'registry','install-status.json'),JSON.stringify(snapshot,null,2));
-    emit(envelope({command:'registry report',data:{wrote:'registry/install-status.json',skills:snapshot.skills.length,tag_vocabulary:snapshot.tag_vocabulary}}));
+    const load_failures=snapshot.load_failures;
+    const warnings=load_failures.total?[{type:'skill-load-failures',message:`${load_failures.total} Skill(s) could not be loaded. Run pitbox validate for details.`}]:[];
+    emit(envelope({command:'registry report',warnings,data:{wrote:'registry/install-status.json',skills:snapshot.skills.length,tag_vocabulary:snapshot.tag_vocabulary,load_failures}}));
     return;
   }
   const rs=loadWorkspace(root,{withBundleHashes:false});

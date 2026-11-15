@@ -1,5 +1,6 @@
 // Exercise the actual Nitro response path without npm install or network access.
-import { afterAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,21 +11,46 @@ const repo=fileURLToPath(new URL('..',import.meta.url));
 const built=fs.existsSync(path.join(repo,'ui/.output/server/index.mjs'));
 if(!built&&process.env.PITBOX_REQUIRE_BUILT_UI==='1')throw new Error('Built UI required: build the UI before these HTTP checks.');
 if(!built)console.warn('Built UI HTTP checks skipped: run the prepack build first.');
-let workspace,running;
+let workspace,running,nested,nestedManifest;
 afterAll(async()=>{await running?.stop();if(workspace)fs.rmSync(workspace,{recursive:true,force:true});vi.unstubAllEnvs();});
 
+function rawRequest(target){
+  // Only the listener port comes from a URL: pass the request target unchanged.
+  return new Promise((resolve,reject)=>{
+    const request=http.get({hostname:'127.0.0.1',port:new URL(running.url).port,path:target},response=>{
+      let body='';
+      response.setEncoding('utf8');
+      response.on('data',chunk=>{body+=chunk;});
+      response.once('error',reject);
+      response.once('end',()=>resolve({status:response.statusCode,headers:new Map(Object.entries(response.headers)),body}));
+    });
+    request.setTimeout(10000,()=>request.destroy(new Error('Raw UI request timed out')));
+    request.once('error',reject);
+  });
+}
+
+function expectSecurityHeaders(response){
+  expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+  expect(response.headers.get('x-frame-options')).toBe('DENY');
+  expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+  expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+}
+
 describe.skipIf(!built)('built local UI',()=>{
-  it('serves static security headers, forwards actual CLI errors and reactivates a deactivated Skill',async()=>{
+  beforeAll(async()=>{
     workspace=createWorkspaceFixture();
-    const nested=nestHelperInBundle(workspace);
+    nested=nestHelperInBundle(workspace);
     fs.writeFileSync(path.join(workspace,'registry/harnesses.yaml'),'harnesses:\n  codex: {enabled: true}\n');
     for(const dir of [path.join(workspace,'skills/active/meta/sample-skill'),nested]){
       const manifest=path.join(dir,'skill.yaml');
       fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('targets: [codex, opencode]','targets: [codex]'));
     }
-    const nestedManifest=fs.readFileSync(path.join(nested,'skill.yaml'),'utf8');
+    nestedManifest=fs.readFileSync(path.join(nested,'skill.yaml'),'utf8');
     vi.stubEnv('HOME',workspace);vi.stubEnv('USERPROFILE',workspace);
     running=await startUi({workspace,packageDir:repo,noOpen:true,print:()=>{}});
+  });
+
+  it('serves static security headers, forwards actual CLI errors and reactivates a deactivated Skill',async()=>{
     const page=await fetch(running.url),html=await page.text();
     expect(page.status).toBe(200);
     expect(html).toMatch(/2 skills(?:<|\s)/);
@@ -33,10 +59,7 @@ describe.skipIf(!built)('built local UI',()=>{
     const staticResponse=await fetch(new URL(asset,running.url));
     for(const response of [page,staticResponse]){
       expect(response.status).toBe(200);
-      expect(response.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
-      expect(response.headers.get('x-frame-options')).toBe('DENY');
-      expect(response.headers.get('x-content-type-options')).toBe('nosniff');
-      expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+      expectSecurityHeaders(response);
     }
     const action=async(intent,plan_ref)=>{
       const response=await fetch(new URL(`api/actions/${plan_ref?'execute':'preview'}`,running.url),{
@@ -67,4 +90,19 @@ describe.skipIf(!built)('built local UI',()=>{
     expect(manifest).toContain('lifecycle: active');
     expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
   },30000);
+
+  it('keeps the ordinary audit page reachable with global security headers',async()=>{
+    const response=await rawRequest('/audit');
+    expect(response.status).toBe(200);
+    expectSecurityHeaders(response);
+  });
+
+  it.each(['//x/','///x/','//x/audit','///x/audit'])('rejects raw malformed page target %s without rendering inventory',async target=>{
+    const response=await rawRequest(target);
+    // Global headers apply to error responses too; no route-scoped bypass is assumed.
+    expectSecurityHeaders(response);
+    expect.soft(response.status).toBe(404);
+    expect(response.body.includes('sample-skill')).toBe(false);
+    expect(/2 skills(?:<|\s)/.test(response.body)).toBe(false);
+  });
 });

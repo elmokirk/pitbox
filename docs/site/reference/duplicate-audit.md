@@ -3,12 +3,12 @@ title: Authors and Duplicate Audit
 description: Inspect canonical author provenance and review exact normalized Skill-content duplicates without deleting or publishing anything.
 navigation:
   group: Reference
-  order: 7
+  order: 80
 ---
 
 # Authors and duplicate audit
 
-In **Skills**, open a Skill to see its canonical `author`, optional `author_handle`, internal/external `layer` and production `origin`. A handle is display metadata, not a verified account or an access grant. The local JSON registry report now includes `author` separately from these optional fields.
+In **Skills**, open a Skill to see its canonical `author`, optional `author_handle`, internal/external `layer` and recorded `origin`. A handle is display metadata, not a verified account or an access grant. The local JSON registry report includes `author` separately from these optional fields.
 
 ```bash
 pitbox registry report --json

@@ -3,7 +3,7 @@ title: Connect Your Agents
 description: Give Claude Code, Codex and OpenCode access to your Pitbox registry over the local stdio MCP server.
 navigation:
   group: How-To
-  order: 1
+  order: 120
 ---
 
 # Connect Your Agents
@@ -111,7 +111,7 @@ PITBOX_ROOT = "<workspace>"
 }
 ```
 
-Pi uses the same pattern as OpenCode in its MCP config.
+Pi's native Pitbox package provides local discovery tools without an MCP configuration. For MCP in Pi, choose and configure an MCP extension supported by your Pi installation; there is no built-in Pitbox MCP config writer for Pi. See [Install plugins](install-plugins.md#pi).
 
 ### Troubleshooting
 
@@ -121,6 +121,12 @@ Pi uses the same pattern as OpenCode in its MCP config.
 - **Claude CLI missing or inspection failed:** install Claude Code or resolve `claude mcp get pitbox` first, then preview again. A different Pitbox entry needs manual review before adding one.
 - **Invalid JSON or plain-object error:** repair the config root or the MCP container before retrying.
 - **Absolute home required:** set `USERPROFILE` or `HOME` to an absolute path.
+
+## External Skill links and other clients
+
+When you ask to install a Skill from GitHub, skills.sh or an `npx skills add` command, use `pitbox add <source>` to preview it. The CLI works without MCP: show the plan, ask which agents before adding `--install <targets>`, and confirm the exact plan before `--yes --expect PLAN_REF`. If the CLI is missing from PATH, ask before falling back. [Native plugin reminders](install-plugins.md#route-skill-installation-requests-through-pitbox) keep this guidance short and advisory; they never intercept commands.
+
+In the local UI, **Connect your agent → Other agents and remote hosts** is collapsed by default. It links [Hermes](connect-hermes.md) and [Docker/container or VPS agents](connect-remote-agents.md), and shows a locally generated generic stdio config using the installed server path and `PITBOX_ROOT`. Remote connections run over SSH; the MCP server remains stdio-only and opens no port. Adapt config keys to your MCP client.
 
 ## Step 2: See available skills
 
@@ -150,7 +156,7 @@ propose_skill {
   name: "my-agent-skill",
   description: "What this skill does",
   agent: "example-agent",
-  files: [{path: "SKILL.md", content: "---\nname: my-agent-skill\n---\nbody"}],
+  files: [{path: "SKILL.md", content: "---\nname: my-agent-skill\ndescription: Use when reviewing project examples.\n---\nbody"}],
   questions: [{q: "Should this live in the team folder?"}]
 }
 ```
@@ -169,7 +175,7 @@ Approval preserves the submitted files, questions and answers and applies propos
 sync_request {skill: "your-skill", targets: ["claude-code", "codex"]}
 ```
 
-Record approval, check the structured target IDs and lifecycle, then run `pitbox sync your-skill --target claude-code --yes` separately. The queue does not execute the request. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
+Record approval, check every requested target ID and the Skill's lifecycle, then preview `pitbox sync your-skill --target claude-code,codex --json`. Review that separate plan before applying it with its own `--yes --expect PLAN_REF`. The queue does not execute the request. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
 
 ## Step 5: Process the queue
 

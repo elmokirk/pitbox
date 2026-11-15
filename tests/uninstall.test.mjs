@@ -8,11 +8,46 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 import {harnessAuditDirs,legacyHarnessDirs} from '../scripts/lib/harness-paths.mjs';
+import {isolatedCli,writeSkill} from './fixtures/isolated-cli.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 const SKILLS=['sample-skill','sample-helper'];
 
 describe('uninstall claim (deactivation leaves no harness copy)',()=>{
+  it.each(['in-progress','deprecated'])('removes an adopted, never-activated %s Skill through the documented target recipe',lifecycle=>{
+    const f=isolatedCli(),name='adopted-tool';
+    try{
+      const source=path.join(f.home,'.agents/skills',name);
+      writeSkill(source,name);
+      const original=fs.readFileSync(path.join(source,'SKILL.md'),'utf8');
+      f.apply(['init',f.root,'--adopt','none']);
+      const adopted=f.apply(['adopt',name,'--require-plan']);
+      const record=f.run(['status']).data.skills.find(skill=>skill.name===name);
+      expect(record.lifecycle).toBe('in-progress');
+      const dir=path.join(f.root,adopted.actions.find(a=>a.type==='adopt').result),manifest=path.join(dir,'skill.yaml');
+      if(lifecycle==='deprecated')fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: in-progress','lifecycle: deprecated'));
+      const before=fs.readFileSync(manifest,'utf8');
+      const refusal=spawnSync(process.execPath,[cli,'deactivate',name,'--require-plan','--json'],{cwd:f.root,env:f.env,encoding:'utf8'});
+      expect(refusal.status,refusal.stdout+refusal.stderr).toBe(1);
+      expect(refusal.stdout+refusal.stderr).toContain('Use --harness');
+      expect(fs.readFileSync(path.join(source,'SKILL.md'),'utf8')).toBe(original);
+      const doc=fs.readFileSync(new URL('../docs/site/how-to/uninstall.md',import.meta.url),'utf8').replaceAll('\r','');
+      const block=doc.match(/<!-- e2e:staged-uninstall -->\s*```bash\n([\s\S]*?)```/);
+      expect(block,'Documented staged/retired removal pair is required').not.toBeNull();
+      let planRef;
+      for(const command of block[1].trim().split('\n')){
+        const args=command.split(' # ')[0].slice('pitbox '.length).replaceAll('<name>',name).split(' ').map(arg=>arg==='PLAN_REF'?planRef:arg);
+        const reply=f.run(args);
+        if(!args.includes('--yes')){planRef=reply.data.plan_ref;expect(fs.existsSync(source)).toBe(true);}
+        else expect(reply.data.lifecycleChanged).toBe(false);
+      }
+      expect(fs.existsSync(source)).toBe(false);
+      expect(fs.readFileSync(manifest,'utf8')).toBe(before);
+      const audit=f.run(['harness','audit']).data.skills.find(skill=>skill.name===name);
+      expect(audit.present).toEqual([]);
+      expect(audit.registry.lifecycle).toBe(lifecycle);
+    }finally{f.cleanup();}
+  });
   it('R2.11 removes Claude and shared copies through the documented plan-bound flow',()=>{
     const workspace=createWorkspaceFixture(),home=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-uninstall-home-'));
     try{

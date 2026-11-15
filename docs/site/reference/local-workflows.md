@@ -3,16 +3,24 @@ title: Local Workflows CLI
 description: Review agent drafts, activate governed candidates, curate private Packs, and run selected-skill batches.
 navigation:
   group: Reference
-  order: 6
+  order: 110
 ---
 
 # Local workflows
 
 Run these commands in your local checkout as the workspace owner. `--json` returns the standard `{schema_version, ok, command, plan, actions, warnings, errors, data}` envelope. Preview first; copy `data.plan_ref` into `--expect` on execution. A changed scope needs a fresh preview. Approval is a separate human action.
 
-## Bind older single-action commands for a local UI
+- [Confirm a previewed change](#confirm-a-previewed-change)
+- [Upload and archive limits](#upload-and-archive-limits)
+- [Read a request](#read-a-request)
+- [Activate a candidate](#activate-an-existing-candidate)
+- [Curate Packs](#curate-local-packs)
+- [Selected-skill actions](#selected-skill-actions)
+- [Troubleshooting](#troubleshooting)
 
-For Nitro's fixed intent allowlist, add `--require-plan` to both calls. A preview returns `data.plan_ref` (64 lowercase hex characters); the execution must repeat the same command, name, options and target with `--expect PLAN_REF --require-plan --yes --json`. Absence, malformed refs and changed scope fail before the governed write or installer begins. Do not rely on a hash computed in the browser.
+## Confirm a previewed change
+
+The local UI uses `--require-plan` on single sync, deactivation, ingest, adoption and request decisions. For those commands, add it to both preview and apply. A preview returns `data.plan_ref`, a 64-character lowercase hexadecimal string. Execution repeats the command, name, options and target with `--expect PLAN_REF --require-plan --yes --json`. Missing or malformed references and changed scope block the write. Do not compute a replacement reference in the browser. Activation, Packs and selected batches use their own mandatory plan references without `--require-plan`.
 
 ```bash
 pitbox sync your-skill --target opencode --require-plan --json
@@ -29,6 +37,17 @@ pitbox adopt your-skill --require-plan --expect PLAN_REF --yes --json # replace 
 `ingest/raw/` is the drop folder behind the UI's Inbox. A fresh workspace does not contain it: the first Inbox upload creates it, or you create it yourself before copying a file in. After staging, Pitbox moves the original to `ingest/processed/` and records the ingest in the private `ingest/ledger.yaml`.
 
 `sync` binds declared targets, source manifest and bundle bytes, requested link mode, destinations, shared targets and observed installed copies. `deactivate` binds the global/`--harness` scope, source bytes and installed copies; the UI-bound path refuses divergent or unverifiable same-name installations. Both recheck under the shared installer lock. `adopt <name>` binds the unique harness source, copyable bytes, member names, registry and destination; execution copies into an isolated snapshot before comparing the ref and staging. `ingest-from` binds normalized source, fetched Git commit and copyable bytes (including archive bytes for ZIP/`.skill`), plan, collision list, registry state, template and ingest preferences. On an approved local file it stages from a checked temporary copy; on a URL it fetches again and rejects a changed commit or tree. It never treats a remote URL as pinned merely because the UI holds a plan ref. A failed multi-unit stage can leave partial units and the error may not contain per-unit actions: inspect the workspace and private ledger before retrying. The locks coordinate cooperating local CLI calls; external edits to live source, queue or harness files, and changes during an upstream installer, are not a filesystem transaction.
+
+## Upload and archive limits
+
+In [Inbox](../how-to/use-the-local-ui.md#import-links-and-commands), drop or choose one `.zip` or `.skill` file and select **Upload and review**. Both extensions must contain ZIP data for import. Optional [Advanced import choices](../how-to/import-with-a-target-name.md) carry into the review; existing workspace names appear as concrete conflict links. A root rename does not rename members.
+
+- Browser file limit: 10 MiB (10,485,760 bytes); unsupported extensions and larger files are rejected before upload.
+- Server upload limit: the entire multipart request must be at most 10,485,760 bytes, including headers/boundaries inside its body. Its single file part is also capped at 10,485,760 bytes. Leave room for this overhead. Existing staged filenames are never overwritten.
+- Import extraction limit: at most 2,000 archive entries and 50 MiB (52,428,800 bytes) of extracted file content. Deflate output is bounded during inflation, including when size metadata understates it. The shared CLI extractor separately rejects compressed input over 52,428,800 bytes; UI uploads reach the stricter request limit first.
+- Unsafe relative names, parent traversal and absolute paths are refused through the shared bundle path checks. ZIP entries marked as Unix symlinks are refused. Extraction uses a fresh disposable folder before review; uploading alone stores the archive without extracting it.
+
+If a limit or unsafe entry blocks review, reduce or repair the archive and request a fresh preview. No confirmation is available for that failed review. See [Troubleshooting](../how-to/troubleshoot.md) and [Security scan](../guide/security-scan.md) for subsequent import checks; passing archive checks does not establish that Skill instructions are safe.
 
 ## Read a request
 
@@ -50,7 +69,7 @@ pitbox activate your-skill --json
 pitbox activate your-skill --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
 ```
 
-`plan[]` shows the governed `in-progress` source, the `active` destination, bundle members and a source fingerprint. Only a top-level governed unit can move; nested members travel with their bundle root. A successful `actions[]` reports the active members. Activation changes lifecycle without syncing or changing the skill version, metadata, or publication. Plan mismatch, collision and validation failure block the move. Plan a separate installation afterward.
+`plan[]` shows the governed `in-progress` source, the `active` destination, bundle members and a source fingerprint. Only a top-level governed unit can move; nested members travel with their bundle root. A deactivated root already in `skills/active/` can reactivate in place. A successful `actions[]` reports the active members. Activation changes lifecycle without syncing or changing the Skill version or publication. Plan mismatch, collision and validation failure block the move. Plan a separate installation afterward.
 
 ## Curate local Packs
 
@@ -91,3 +110,20 @@ These are explicit named selections, not Pack actions or a frontend loop of sing
 - Install conflict or partial batch: inspect `--status <run_id>`, resolve the conflicting copy, then preview/resume. Do not assume automatic rollback.
 
 Related: [commands](commands.md), [JSON contract](json-contract.md), [sync workflow](../how-to/sync-skills.md), and [troubleshooting](../how-to/troubleshoot.md).
+
+## Maintainers: concurrency regression coverage
+
+The bounded regression in `tests/workspace-concurrency.test.mjs` uses two synthetic
+Skills, one Pack and copies in two temporary harness folders. One proposal writer,
+confirmed with a real CLI preview reference, pauses at its actual first canonical
+file rename through the normal approval handler. Real CLI search and Pack-show
+calls, plus stdio MCP detail, status and search calls, must return controlled Busy
+responses during that incomplete write. Pack-list calls only read the unchanged
+Pack store and continue returning its original revision and membership.
+
+After the writer completes, fresh CLI and MCP calls must expose the complete
+updated Skill and unchanged Pack membership. Checks cover Pack bytes, canonical
+names and hashes, all temporary harness bytes, registry validation, one approval
+receipt and released locks. This is an isolated correctness regression, not a
+mixed-load or performance result. It does not cover external programs that bypass
+Pitbox locks, live harnesses or native execution on other operating systems.

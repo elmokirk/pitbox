@@ -1,7 +1,7 @@
 {
   "name": "pitbox",
   "version": "0.1.0",
-  "description": "One local, Git-versioned workspace of Agent Skills for people running two or more coding agents.",
+  "description": "Pitbox gives reviewed Skills a home you own and lets you carry them across coding agents.",
   "license": "MIT",
   "author": "Kirk Kleinau (https://github.com/elmokirk)",
   "keywords": ["agent-skills", "claude-code", "codex", "cursor", "mcp", "skills", "pi-package"],

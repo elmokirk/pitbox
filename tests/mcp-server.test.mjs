@@ -5,7 +5,7 @@ import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout,clearTimeout} from 'node:timers';
-import {createPackageFixture} from './fixtures/workspace.mjs';
+import {createPackageFixture,createWorkspaceFixture} from './fixtures/workspace.mjs';
 
 const server=fileURLToPath(new URL('../scripts/mcp-server.mjs',import.meta.url));
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
@@ -71,6 +71,18 @@ function strictSchema(schema){
 }
 
 describe('MCP stdio strict-client contract',()=>{
+  it('registry_status names broken Skills without disclosing parser input',async()=>{
+    const root=createWorkspaceFixture();roots.push(root);
+    fs.writeFileSync(path.join(root,'skills/active/meta/sample-helper/skill.yaml'),'name: [\nprivate: PRIVATE_BODY\n');
+    const s=session(root,{HOME:root,USERPROFILE:root});
+    try{
+      const status=result(await s.call('tools/call',{name:'registry_status',arguments:{name:'sample-skill'}}));
+      expect(status.skills.map(s=>s.name)).toEqual(['sample-skill']);
+      expect(status.load_failures).toEqual({total:1,items:[{name:'sample-helper',path:'skills/active/meta/sample-helper',code:'invalid-manifest',message:'Invalid YAML in skill.yaml.'}],truncated:false});
+      expect(JSON.stringify(status.load_failures)).not.toContain('PRIVATE_BODY');
+      expect(fs.existsSync(path.join(root,'registry/install-status.json'))).toBe(false);
+    }finally{s.close();}
+  });
   it.each(['CLI','MCP'])('preserves retryable search errors under a held action lock through %s without mutations',async transport=>{
     const root=fixture(),env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root};
     const lock=path.join(root,'private/local/ui-actions.lock');

@@ -3,7 +3,7 @@ title: Update All (Batch Update)
 description: Check external skills with GitHub origins for updates and review a plan before applying it.
 navigation:
   group: Reference
-  order: 5
+  order: 100
 ---
 
 # Update All (Batch Update)
@@ -47,7 +47,7 @@ pitbox update --all --check --json
 
 Review the new check before applying. A recorded folder that no longer exists produces `skill-not-in-source` and stays a warning rather than substituting a different source.
 
-The reference binds the checked workspace files, source files, scope and update options. Apply fetches each repository once again and checks the complete batch before writing its first update. A changed source, changed workspace or changed options requires a fresh check. Use the same `--no-sync`, `--force`, `--bump`, scan mode and findings reason on both commands when supplied. The offline scope preview does not provide an apply reference.
+The reference binds the checked workspace files, source files, scope and update options. Apply fetches each repository once again and checks the complete batch before writing its first update. A changed source, changed workspace or changed options requires a fresh check. Keep `--no-sync`, `--force`, scan mode and findings reason the same on both commands when supplied. Batch update does not accept `--bump`; use it on an individual Skill update. The offline scope preview does not provide an apply reference.
 
 An update prepares a complete replacement under ignored local state before touching the live Skill directory. If installation of that prepared tree fails, the old directory is restored. A failed restore preserves the old backup path for manual recovery instead of deleting it.
 Update snapshots under `private/updates/` are retained for deliberate recovery rather than pruned automatically. Review storage usage before removing any older snapshot yourself; ignore rules affect only newly untracked snapshots, not historical private Git objects.
@@ -65,6 +65,8 @@ pitbox update your-skill --from "<installed-copy-folder>" --no-sync --yes --expe
 Replace PLAN_REF with the preview's value. Review the changed file list, short SKILL.md diff and security findings. A workspace-newer warning means applying replaces newer workspace content; unknown direction is also explained. Every installed-copy apply requires a matching reference, even when its version is ahead. Source or workspace changes invalidate it.
 
 Material updates bump the version, preserve lifecycle and record a scan. Identical content keeps its version but still provides a verifiable plan and records the scan on apply. `--no-sync` leaves installed copies for a separate installation review. The local UI's **Keep this installed version** accepts only a fresh audited realpath for that Skill. Ordinary CLI folder sources remain supported.
+
+Recovering an audited installed copy of the same Skill preserves its upstream origin, URL, base revision and path mapping. The existing [change history](../guide/change-history.md) records the recovery as `upstream:harness-copy`, and the update ledger records the installed source path. GitHub Skills remain in `update --all` scope. The next source update may show a divergence from the recovered local edit; review its diff before applying. A deliberate replacement from another external source keeps the existing replacement behavior and previews **Source tracking changes from … to …** before confirmation.
 
 ### Troubleshooting installed recovery
 

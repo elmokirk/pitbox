@@ -3,7 +3,7 @@ title: Review agent requests
 description: Inspect proposed files and scan findings, then apply a reviewed Skill proposal.
 navigation:
   group: How-To
-  order: 18
+  order: 50
 ---
 
 # Review agent requests

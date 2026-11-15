@@ -1,36 +1,64 @@
 ---
 title: Uninstall Pitbox
-description: Deactivate every Skill, remove the client entries and the workspace, then remove the CLI.
+description: Choose whether to keep installed Skills, clean reviewed copies if needed, then remove Pitbox and its client entries.
 navigation:
   group: How-To
-  order: 14
+  order: 100
 ---
 
 # Uninstall Pitbox
 
-> Deactivation removes every Pitbox-managed install from your harnesses first; the rest is deleting folders.
+Choose whether to keep the ordinary Skill copies already installed in your agents or remove those copies too. Removing Pitbox itself does not require activating staged Skills.
 
-## Step 1: Deactivate every Skill
+## Choose what to remove
 
-List your governed Skills, then deactivate each one. Every deactivation previews first and removes only the reviewed entries:
+- **Remove Pitbox but keep Skill copies:** skip Step 1. In Step 2, audit and record the copies you deliberately retain, then remove plugins, client entries, workspace and CLI. Retained Skills remain usable as ordinary files; Pitbox will no longer manage them. Keep any workspace source or private backup you still need before deleting it.
+- **Also remove installed Skill copies:** follow Steps 1 and 2 before deleting Pitbox. Active, staged and retired Skills need different commands, as shown below. To remove only one Skill and keep Pitbox, follow [Remove a Skill](remove-a-skill.md).
+
+## Step 1: Remove installed copies by lifecycle
+
+List your governed Skills and inspect their installations:
+
+```bash
+pitbox status
+pitbox harness audit
+```
+
+### Active Skills
+
+For an Active Skill, `pitbox deactivate <name>` removes its verified copies across declared targets and marks it staged (in-progress) again, keeping workspace source. In a terminal, review the plan and confirm when prompted.
 
 ```bash
 pitbox status
 pitbox deactivate <name>
 ```
 
-In a terminal, review the plan and confirm when prompted. For scripts and agents, use the plan-bound pair instead:
+For scripts and agents, use the plan-bound pair:
 
 ```bash
 pitbox deactivate <name> --require-plan --json
 pitbox deactivate <name> --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
 ```
 
-For a larger set, `deactivate-selected --skills a,b,c` batches them with one reviewed plan reference.
+For a larger set of **Active** Skills, `deactivate-selected --skills a,b,c` batches global deactivation with one reviewed plan reference. Do not include staged or retired Skills in that global batch.
 
 The batch preview reads and validates the workspace inventory once for the selection. Applying still checks each Skill and its installations afresh before removal; preview data is not reused for execution. If a source or destination changes, preview again. A failure after earlier removals keeps those completed results in the batch receipt; inspect it with `pitbox deactivate-selected --status RUN_ID --json` before deciding how to continue.
 
-Deactivating a Skill marks it staged (in-progress) again; its source stays in the workspace and only its harness copies are removed. An automated test proves the claim: after deactivating every Skill in a clean workspace, no harness folder holds a Pitbox-managed Skill.
+### Staged or retired Skills
+
+Adoption can leave a Skill staged with an existing installed copy. A retired (`deprecated`) Skill can also retain copies. Global `deactivate <name>` refuses these states with **Use --harness to remove installed copies without changing lifecycle**. Do not activate a Skill just to remove it.
+
+Remove each audited target with `pitbox deactivate <name> --harness <target>`. For General agents, use this reviewed pair:
+
+<!-- e2e:staged-uninstall -->
+```bash
+pitbox deactivate <name> --harness agents --require-plan --json
+pitbox deactivate <name> --harness agents --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
+```
+
+Repeat with `--harness claude-code` or another audited separate target as needed. General agents is shared by Codex, Cursor, GitHub Copilot, OpenCode and Pi; remove it as a group with `agents`. Target-scoped removal leaves lifecycle unchanged. In the app, **Manage in agents** can untick verified installed copies of staged or retired Skills and review their removal. See [Install targets](install-targets.md).
+
+Automated tests cover both globally deactivating Active Skills and removing copies of adopted, never-activated Skills, including retired ones.
 
 ## Step 2: Verify the harnesses are clean
 
@@ -38,7 +66,7 @@ Deactivating a Skill marks it staged (in-progress) again; its source stays in th
 pitbox harness audit
 ```
 
-Every Pitbox-managed Skill must be gone before continuing. The plan-bound command above refuses divergent or unverifiable same-name installs. Resolve those conflicts and preview again. Unrelated Skills stay. Legacy folders are reported and block global deactivation until you review and remove or move them yourself.
+If you chose to remove copies too, every intended Pitbox-managed installation must be gone before continuing. If you chose to keep copies, review and record the deliberately retained installations instead. The plan-bound commands above refuse divergent or unverifiable same-name installs. Resolve those conflicts and preview again. Unrelated Skills stay. Legacy folders are reported and block global deactivation until you review and remove or move them yourself.
 
 ## Remove the native plugins
 

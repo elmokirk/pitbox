@@ -2,7 +2,7 @@
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
-import {assertUnlinkedSource} from '../lib/harness-paths.mjs';
+import {adoptionScanDirs,assertUnlinkedSource,directoryIdentity,harnessEntries} from '../lib/harness-paths.mjs';
 import os from 'node:os';
 import {SKILL_NAME_PATTERN,actionLock,checkPlanReference,emitFailure,extractSkillName,fail,planReference,previewOrConfirm,records,report,root} from '../lib/cli/core.mjs';
 import {extractZipSafe} from '../lib/zip.mjs';
@@ -13,6 +13,23 @@ import {sanitizeFolder} from '../lib/naming.mjs';
 import {candidateUnit,copyTree,guessCategory,inspectUnit,listSkillDirs,manifestTemplate,normalizedCandidate,registryNames,stageUnits,unitNames,validateUnitFrontmatter} from './ingest.mjs';
 import {hashFile,walkFiles} from '../lib/hashing.mjs';
 import {scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
+import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
+
+// Only paths created by this command reach here. Cleanup must never replace the
+// staging outcome or prevent release of the action lock.
+function cleanupAdoption(paths,lock){
+  const warnings=[];
+  try{
+    for(const dir of paths.filter(Boolean)){
+      try{fs.rmSync(dir,{recursive:true,force:true});}
+      catch{
+        const warning={type:'adoption-cleanup-failed',message:'Adoption cleanup could not remove an owned temporary copy. Check temporary-folder access; do not repeat a successful adoption.'};
+        warnings.push(warning);console.warn(`WARN ${warning.message}`);
+      }
+    }
+  }finally{lock?.release();}
+  return warnings;
+}
 
 export async function adoptPathCommand(opts){
   const strict=scanStrict(opts);
@@ -27,21 +44,33 @@ export async function adoptPathCommand(opts){
   if(realAbs===realRoot||realAbs.startsWith(realRoot+path.sep)||realRoot.startsWith(realAbs+path.sep)){
     fail('refusing: path is inside the workspace (use ingest-from for staging flows, or adopt an external dir).');
   }
+  const sourceReal=fs.realpathSync(abs);
   const extraction=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-'));
+  // Discovery, archive extraction and scans all use the same isolated source bytes.
+  // The parent may contain multiple units; each unit retains its normal scan limits.
+  const snapshotSource=target=>{
+    if(fs.lstatSync(abs).isSymbolicLink()||fs.realpathSync(abs)!==sourceReal)fail('Adoption source changed or is linked; preview again');
+    copyTree(abs,target,{rejectSymlinks:true,skillLimits:false});
+  };
   const archiveWarnings=[];
   let units=[];
   let candidateTemps=[],lock;
+  let receipt,receiptLines;
+  const cleanupWarnings=[];
   try{
-    units=listSkillDirs(abs);
+    const sourceSnapshot=path.join(extraction,'source',path.basename(abs));
+    snapshotSource(sourceSnapshot);
+    const sourceHash=copiedSourceHash(sourceSnapshot);
+    units=listSkillDirs(sourceSnapshot);
     const archives=[];
-    walkFiles(abs,(file,entry)=>{if(entry.isFile()&&/\.skill$/i.test(entry.name))archives.push(file);},{skip:entry=>['node_modules','.git'].includes(entry.name)});
+    walkFiles(sourceSnapshot,(file,entry)=>{if(entry.isFile()&&/\.skill$/i.test(entry.name))archives.push(file);},{skip:entry=>['node_modules','.git'].includes(entry.name)});
     for(const archive of archives){
       const dest=fs.mkdtempSync(path.join(extraction,'archive-'));
       try{extractZipSafe(archive,dest);units.push(...listSkillDirs(dest));}
       catch(e){archiveWarnings.push({type:'invalid-skill-archive',message:`${path.basename(archive)}: ${e.message}`});}
     }
     if(!units.length)throw new Error(`No valid SKILL.md or .skill archives found under ${abs}`);
-  const rs=records();
+  let rs=records();
   const tpl=manifestTemplate();
   const plan=[];const collisions=[...archiveWarnings];const inputErrors=[];
   for(const u of units){
@@ -66,7 +95,8 @@ export async function adoptPathCommand(opts){
   for(const p of plan)candidateTemps.push(normalizedCandidate(p,{category:opts.category,prov:adoptProv,tpl}));
   const scanned=candidateTemps.map((temp,i)=>inspectUnit(candidateUnit(plan[i],temp))),review=scanReview(scanned,opts);
   const adoptWarnings=[...collisions,...review.warnings];
-  const planRef=planReference('adopt-path',{source:abs,strict,category:opts.category||null,template:tpl,units:plan.map(unit=>({name:unit.name,hash:copiedSourceHash(unit.dir)})),collisions,registry:rs.map(record=>[record.manifest?.name,record.manifestSha256])});
+  const adoptRef=(hash,template,workspaceRecords)=>planReference('adopt-path',{source:abs,sourceHash:hash,strict,category:opts.category||null,template,units:plan.map(unit=>({name:unit.name,hash:copiedSourceHash(unit.dir)})),collisions,registry:workspaceRecords.map(record=>[record.manifest?.name,record.manifestSha256])});
+  const planRef=adoptRef(sourceHash,tpl,rs);
   checkPlanReference(opts,planRef);
   const adoptPlan=[...plan.map((p,i)=>({type:'adopt',target:p.name,detail:'skills/in-progress (copied; source untouched)',...scanFields(scanned[i])})),...projectionPlan];
   if(scanBlocked('adopt --path',opts,review,adoptPlan,{plan_ref:planRef}))return;
@@ -95,6 +125,12 @@ export async function adoptPathCommand(opts){
   }
    if(!opts.json)console.log(`Will adopt ${plan.length} unit(s) from ${abs} into skills/in-progress/ (copy; source untouched; in-progress, private).`);
    lock=actionLock();
+   rs=records();
+   const verifiedSnapshot=path.join(extraction,'verified',path.basename(abs));
+   snapshotSource(verifiedSnapshot);
+   // Bind interactive approval too: --expect is optional, the reviewed plan is not.
+   checkPlanReference({...opts,yes:true,expect:planRef},adoptRef(copiedSourceHash(verifiedSnapshot),manifestTemplate(),rs));
+   // Only the retained, reviewed snapshot reaches staging, never the live source.
    const stagedUnits=stageUnits(plan,{
      category:opts.category,
      tpl,
@@ -107,14 +143,13 @@ export async function adoptPathCommand(opts){
    });
    refreshProjections(adoptWarnings);
    const actions=stagedUnits.map(unit=>({type:'adopt',target:unit.name,result:`${unit.targetRel}${unit.members?` (${unit.members} members)`:''}`}));
-   if(opts.json){emit(envelope({command:'adopt --path',actions,warnings:adoptWarnings,data:{adopted:actions.length}}));return;}
-   for(const unit of stagedUnits)console.log(`PASS adopted ${unit.name} -> ${unit.targetRel}`);
-   console.log(`PASS adopted ${actions.length} unit(s).`);
+   receipt={command:'adopt --path',actions,warnings:adoptWarnings,data:{adopted:actions.length}};
+   receiptLines=[...stagedUnits.map(unit=>`PASS adopted ${unit.name} -> ${unit.targetRel}`),`PASS adopted ${actions.length} unit(s).`];
    }finally{
-     lock?.release();
-     for(const temp of candidateTemps)fs.rmSync(temp,{recursive:true,force:true});
-     fs.rmSync(extraction,{recursive:true,force:true});
+     cleanupWarnings.push(...cleanupAdoption([...candidateTemps,extraction],lock));
    }
+   receipt.warnings.push(...cleanupWarnings);
+   report(opts,receipt,receiptLines);
 }
 export function copiedSourceHash(dir){
   const rows=[];
@@ -128,116 +163,256 @@ export function copiedSourceHash(dir){
 // Byte-identical copies of one name collapse to one adoption; divergent copies are skipped.
 const ADOPT_ALL_LIMIT=500;
 const ADOPT_ALL_HINT='Choose one copy: pitbox adopt --path <folder>';
-export function planAdoptAll(rs,candidates,{limit=ADOPT_ALL_LIMIT}={}){
-  const governed=registryNames(rs);
-  const byName=new Map();
+// Reuse the harness scanner's directory enumeration and physical-source identity,
+// retaining errors that the legacy name-only scan cannot represent.
+function discoverAdoptionSources(){
+  const seen=new Map(),errors=[];
+  for(const [harness,dir] of adoptionScanDirs()){
+    try{
+      const stat=fs.statSync(dir,{throwIfNoEntry:false});
+      if(!stat)continue;
+      if(!stat.isDirectory())throw Object.assign(new Error('Not a directory'),{code:'ENOTDIR'});
+      for(const entry of harnessEntries([[harness,dir]])){
+        const location=entry.realpath||entry.location,key=directoryIdentity(location);
+        if(seen.has(key)){seen.get(key).harnesses.push(harness);continue;}
+        let name=entry.name,error;
+        try{
+          if(!entry.realpath)throw Object.assign(new Error('Source unavailable'),{code:'unavailable-source'});
+          if(!fs.statSync(path.join(location,'SKILL.md'),{throwIfNoEntry:false}))continue;
+          name=extractSkillName(location);
+        }catch(cause){error=cause.code||'source-unreadable';}
+        seen.set(key,{name,dir:location,harnesses:[harness],error});
+      }
+    }catch(error){errors.push({code:error.code||'discovery-failed',harness,message:'Installed source directory could not be fully inspected.'});}
+  }
+  return {candidates:[...seen.values()],errors};
+}
+function assertAdoptionSource(dir){
+  const absolute=path.resolve(dir),real=fs.realpathSync(absolute);
+  if(fs.lstatSync(absolute).isSymbolicLink()||real!==absolute)fail('Adoption source changed or is linked; preview again');
+  const source=directoryIdentity(real),workspace=directoryIdentity(root);
+  if(source===workspace||source.startsWith(workspace+path.sep)||workspace.startsWith(source+path.sep))fail('Adoption source is inside or contains the workspace; use the governed ingest flow.');
+  walkFiles(real,(file,entry)=>{
+    if(!entry.isFile()||fs.lstatSync(file).nlink>1)fail('Adoption source contains linked or unsupported entries; repair or exclude this unit.');
+  },{skip:entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc'),maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
+}
+function adoptionCatalog(rs,candidates,discoveryErrors=[]){
+  discoveryErrors=[...discoveryErrors,...rs.filter(record=>record.loadError||record.manifestError||!record.manifest?.name).map(record=>({code:'registry-incomplete',existing_path:record.relDir,message:'Workspace names could not be fully inspected; repair the registry before adoption.'}))];
+  const grouped=new Map();
   for(const candidate of candidates){
-    if(!byName.has(candidate.name))byName.set(candidate.name,[]);
-    byName.get(candidate.name).push(candidate);
-  }
-  const plan=[],skipped=[];
-  let remaining=0;
-  for(const [name,copies] of [...byName.entries()].sort(([a],[b])=>a.localeCompare(b))){
-    if(governed.has(name)){skipped.push({name,reason:'already-governed',paths:copies.map(copy=>copy.dir)});continue;}
-    const byHash=new Map();
-    for(const copy of copies){
-      const hash=copiedSourceHash(copy.dir);
-      if(!byHash.has(hash))byHash.set(hash,[]);
-      byHash.get(hash).push(copy);
+    const source={path:candidate.dir,harnesses:[...new Set(candidate.harnesses)].sort(),names:[],sha256:null,source_id:null,errors:[],conflicts:[],scan_status:'pending'};
+    try{
+      if(candidate.error)throw Object.assign(new Error('Source unreadable'),{code:candidate.error});
+      assertAdoptionSource(source.path);
+      source.names=unitNames(source.path).map((name,index)=>({name,role:index?'member':'root'}));
+      validateUnitFrontmatter(source.path);
+      const names=new Set();
+      for(const {name} of source.names){
+        if(name.length>128||!SKILL_NAME_PATTERN.test(name))throw Object.assign(new Error('Invalid name'),{code:'invalid-name'});
+        if(names.has(name))throw Object.assign(new Error('Duplicate name inside unit'),{code:'duplicate-unit-name'});
+        names.add(name);
+      }
+      source.sha256=copiedSourceHash(source.path);
+      source.source_id=planReference('adopt-source',{name:candidate.name,path:source.path,sha256:source.sha256,names:source.names});
+    }catch(error){
+      const detail=error.code==='invalid-frontmatter'&&error.message.endsWith('description must be a non-empty string')?'description must be a non-empty string':'source inspection failed';
+      source.errors.push({code:error.code||'invalid-source',message:`${candidate.name}: ${detail}; repair or exclude this unit.`});
     }
-    if(byHash.size>1){skipped.push({name,reason:'divergent-copies',paths:copies.map(copy=>copy.dir),hint:ADOPT_ALL_HINT});continue;}
-    if(plan.length>=limit){remaining++;continue;}
-    const sources=[...byHash.values()][0];
-    plan.push({name,dir:sources[0].dir,sources,hash:[...byHash.keys()][0]});
+    if(!grouped.has(candidate.name))grouped.set(candidate.name,{name:candidate.name,sources:[],divergent:false});
+    grouped.get(candidate.name).sources.push(source);
   }
-  return {plan,skipped,remaining,discovered:byName.size};
+  const units=[...grouped.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const owners=new Map();
+  for(const unit of units)for(const source of unit.sources)for(const {name} of source.names){
+    if(!owners.has(name))owners.set(name,new Set());owners.get(name).add(unit.name);
+  }
+  for(const unit of units){
+    unit.sources.sort((a,b)=>a.path.localeCompare(b.path));
+    unit.divergent=new Set(unit.sources.map(source=>source.sha256).filter(Boolean)).size>1;
+    for(const source of unit.sources)for(const {name,role} of source.names){
+      for(const record of rs.filter(record=>record.manifest?.name===name))source.conflicts.push({code:'registry-collision',name,role,existing_path:record.relDir});
+      const other=[...(owners.get(name)||[])].filter(owner=>owner!==unit.name).sort();
+      if(other.length)source.conflicts.push({code:'candidate-collision',name,role,units:other});
+    }
+  }
+  return {catalog_version:1,complete:!discoveryErrors.length,discovery_errors:discoveryErrors,units};
+}
+function defaultAdoptionPlan(catalog,{limit=ADOPT_ALL_LIMIT}={}){
+  const plan=[],skipped=[];let remaining=0;
+  for(const unit of catalog.units){
+    const paths=unit.sources.map(source=>source.path),sources=unit.sources;
+    const reason=sources.some(source=>source.conflicts.some(conflict=>conflict.code==='registry-collision'&&conflict.role==='root'))?'already-governed'
+      :sources.some(source=>source.errors.length)?'invalid-source':unit.divergent?'divergent-copies'
+      :sources.some(source=>source.conflicts.length)?'name-conflict':null;
+    if(reason){skipped.push({name:unit.name,reason,paths,...(reason==='divergent-copies'?{hint:ADOPT_ALL_HINT}:{})});continue;}
+    if(plan.length>=limit){remaining++;continue;}
+    plan.push({name:unit.name,dir:sources[0].path,hash:sources[0].sha256,source_id:sources[0].source_id,names:sources[0].names,sources:sources.map(source=>({dir:source.path,harnesses:source.harnesses}))});
+  }
+  return {plan,skipped,remaining,discovered:catalog.units.length};
+}
+export function planAdoptAll(rs,candidates,opts={}){
+  return defaultAdoptionPlan(adoptionCatalog(rs,candidates),opts);
+}
+function selectedAdoptionPlan(catalog,value){
+  const ids=String(value).split(',');
+  if(!ids.length||ids.length>ADOPT_ALL_LIMIT||ids.some(id=>! /^[a-f0-9]{64}$/.test(id))||new Set(ids).size!==ids.length)fail('--sources requires 1 to 500 distinct source IDs from a fresh adoption catalog.');
+  const plan=[],taken=new Set(),errors=[];
+  for(const id of ids){
+    const unit=catalog.units.find(unit=>unit.sources.some(source=>source.source_id===id));
+    if(!unit)fail('Selected source changed or is unavailable; request a fresh preview and catalog.');
+    const source=unit.sources.find(source=>source.source_id===id);
+    if(taken.has(unit.name))fail('Choose exactly one reviewed source per root name.');
+    taken.add(unit.name);
+    errors.push(...source.errors,...source.conflicts.filter(conflict=>conflict.code==='registry-collision').map(conflict=>({...conflict,message:`${unit.name}: ${conflict.name} collides with the workspace registry.`})));
+    plan.push({name:unit.name,dir:source.path,hash:source.sha256,source_id:id,names:source.names,sources:[{dir:source.path,harnesses:source.harnesses}]});
+  }
+  const names=new Set();
+  for(const unit of plan)for(const {name,role} of unit.names){
+    if(names.has(name))errors.push({code:'candidate-collision',name,role,message:`${unit.name}: ${name} collides with another selected unit.`});
+    names.add(name);
+  }
+  plan.sort((a,b)=>a.name.localeCompare(b.name));
+  return {plan,errors,skipped:catalog.units.filter(unit=>!taken.has(unit.name)).map(unit=>({name:unit.name,reason:'not-selected',paths:unit.sources.map(source=>source.path)})),remaining:0,discovered:catalog.units.length};
 }
 
 export async function adoptAllCommand(opts){
   const strict=scanStrict(opts);
   let rs=records();
-  const found=planAdoptAll(rs,scanHarnessSkills());
+  const discover=()=>{const {candidates,errors}=discoverAdoptionSources();return adoptionCatalog(rs,candidates,errors);};
+  const catalog=discover();
+  if(opts.catalog||!catalog.complete){
+    if(!catalog.complete){
+      if(opts.json)emitFailure('adopt --all',[{code:'discovery-incomplete',message:'Installed source discovery is incomplete; nothing can be applied.'}],{data:catalog});
+      else fail('Installed source discovery is incomplete; request the JSON catalog for errors.');
+    }else report(opts,{command:'adopt --all',data:catalog},catalog.units.map(unit=>`${unit.name}: ${unit.sources.length} source(s); review names, errors and conflicts with --json before selecting.`));
+    return;
+  }
+  const makePlan=current=>opts.sources!==undefined?selectedAdoptionPlan(current,opts.sources):defaultAdoptionPlan(current);
+  const found=makePlan(catalog);
+  if(found.errors?.length){
+    const errors=[{code:'selection-conflict',message:'Selected units have unresolved name conflicts; exclude conflicting units and preview again.'},...found.errors];
+    if(opts.json)emitFailure('adopt --all',errors,{data:{...catalog,selected:found.plan.length}});
+    else fail(errors.map(error=>error.message).join('\n'));
+    return;
+  }
   if(!found.plan.length&&!found.skipped.length){
     report(opts,{command:'adopt --all',data:{adoptable:0,skipped:[],remaining:0}},'No installed ungoverned Skills found in your agents.');
     return;
   }
   const tpl=manifestTemplate();
   const adoptProv={layer:'external',origin:'harness-adoption',origin_url:null,origin_ref:'',origin_note:'adopted from local harness dirs (adopt --all); paths withheld from manifest'};
-  const candidateTemps=[];
-  try{
-    const scanned=[];
-    for(const unit of found.plan){
-      const temp=normalizedCandidate({dir:unit.dir,name:unit.name},{prov:adoptProv,tpl});
-      candidateTemps.push(temp);
-      scanned.push(inspectUnit(candidateUnit({dir:unit.dir,name:unit.name},temp)));
-    }
-    const review=scanReview(scanned,opts);
-    const skipWarning=skip=>({type:skip.reason,name:skip.name,message:`${skip.name}: ${skip.reason==='already-governed'?'already in the workspace; skipped':'divergent installed copies; skipped'}`,...(skip.hint?{hint:skip.hint}:{})});
-    const warnings=[...found.skipped.map(skipWarning),...review.warnings];
-    const adoptRef=(discoveryResult,template,workspaceRecords)=>planReference('adopt-all',{
-      strict,template,
-      units:discoveryResult.plan.map(unit=>({name:unit.name,sha256:unit.hash,sources:unit.sources.map(source=>source.dir).sort()})),
-      skipped:discoveryResult.skipped.map(skip=>[skip.name,skip.reason,skip.paths]),
-      remaining:discoveryResult.remaining,
-      // Adoption only depends on occupied names; unrelated manifest stamps do not change its plan.
-      registry:workspaceRecords.map(record=>record.manifest?.name).filter(Boolean).sort()
-    });
-    const planRef=adoptRef(found,tpl,rs);
-    checkPlanReference(opts,planRef);
-    const adoptPlan=[...found.plan.map((unit,i)=>({type:'adopt',target:unit.name,detail:'skills/in-progress (copied; source untouched)',source_sha256:unit.hash,source_harnesses:[...new Set(unit.sources.flatMap(source=>source.harnesses))].sort(),source_path:unit.dir,...scanFields(scanned[i])})),...projectionPlan];
-    if(scanBlocked('adopt --all',opts,review,adoptPlan,{plan_ref:planRef,adoptable:found.plan.length,skipped:found.skipped,remaining:found.remaining}))return;
-    const lines=[
-      `Will stage ${found.plan.length} installed Skill(s) into skills/in-progress/ (copy; installed files stay untouched).`,
-      ...found.plan.map(unit=>`PLAN adopt: ${unit.name} from ${unit.dir}`),
-      ...projectionPlan.map(item=>`PLAN projection: ${item.target}`),
-      ...found.skipped.map(skip=>`SKIP ${skip.name}: ${skip.reason}${skip.paths?` (${skip.paths.join(' | ')})`:''}${skip.hint?` ${skip.hint}`:''}`),
-      ...(found.remaining?[`${found.remaining} more adoptable Skill(s) remain; run pitbox adopt --all again after this batch.`]:[]),
-      ...review.lines
-    ];
-    if(!found.plan.length){
-      if(opts.json)emit(envelope({command:'adopt --all',plan:[],warnings,data:{plan_ref:planRef,adoptable:0,skipped:found.skipped,remaining:found.remaining}}));
-      else{for(const line of lines)console.log(line);console.log('Nothing to adopt.');}
-      return;
-    }
-    const next=`Next: pitbox adopt --all${opts.strict?' --strict':opts.noStrict?' --no-strict':''} --yes --expect ${planRef}`;
-    if(await previewOrConfirm(opts,{command:'adopt --all',plan:adoptPlan,warnings,data:{plan_ref:planRef,adoptable:found.plan.length,skipped:found.skipped,remaining:found.remaining}},`Adopt ${found.plan.length} Skill(s)?${review.question}`,[...lines,next])!=='apply')return;
-    const lock=actionLock();
-    let stagedUnits=null;
-    const snapshots=[];
+  const scanned=[],valid=[];
+  const reviewCleanupWarnings=[];
+  for(const unit of found.plan){
+    let temp,snapshot;
     try{
-      let stagePlan=found;
-      if(lock){
-        rs=records();
-        stagePlan=planAdoptAll(rs,scanHarnessSkills());
-        checkPlanReference(opts,adoptRef(stagePlan,manifestTemplate(),rs));
-      }
-      // Apply only isolated bytes that still match the reviewed source hashes.
-      const units=stagePlan.plan.map(unit=>{
-        const snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-all-'));snapshots.push(snapshot);
-        copyTree(unit.dir,snapshot,{rejectSymlinks:true});
-        if(copiedSourceHash(snapshot)!==unit.hash)fail('Adoption source changed; preview again');
-        return {dir:snapshot,name:unit.name};
-      });
-      stagedUnits=stageUnits(units,{
-        tpl,
-        rs,
-        provenance:adoptProv,
-        ledgerOrigin:'harness-adoption',
-        idPrefix:'adopt',
-        idSource:'adopt-all',
-        scanOptions:opts
-      });
-      refreshProjections(warnings);
-    }finally{for(const snapshot of snapshots)fs.rmSync(snapshot,{recursive:true,force:true});lock?.release();}
-    const actions=stagedUnits.map(unit=>({type:'adopt',target:unit.name,result:unit.targetRel}));
-    report(opts,{command:'adopt --all',actions,warnings,data:{adopted:actions.length,skipped:found.skipped,remaining:found.remaining}},[
-      ...stagedUnits.map(unit=>`PASS adopted ${unit.name} -> ${unit.targetRel}`),
-      `PASS adopted ${actions.length} unit(s).`,
-      ...(found.remaining?[`NOTE ${found.remaining} adoptable Skill(s) remain; run pitbox adopt --all again for the next batch.`]:[])
-    ]);
-  }finally{
-    for(const temp of candidateTemps)fs.rmSync(temp,{recursive:true,force:true});
+      // Fingerprint both sides of normalization so review and approval bind the same bytes.
+      assertAdoptionSource(unit.dir);
+      if(copiedSourceHash(unit.dir)!==unit.hash)fail('Adoption source changed; preview again');
+      snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-review-'));
+      copyTree(unit.dir,snapshot,{rejectSymlinks:true});
+      if(copiedSourceHash(snapshot)!==unit.hash)fail('Adoption source changed; preview again');
+      temp=normalizedCandidate({dir:snapshot,name:unit.name},{prov:adoptProv,tpl});
+      const scan=inspectUnit(candidateUnit({dir:snapshot,name:unit.name},temp));
+      if(copiedSourceHash(unit.dir)!==unit.hash)fail('Adoption source changed; preview again');
+      scanned.push(scan);valid.push(unit);
+    }catch(error){
+      if(opts.sources!==undefined)throw error;
+      const source=catalog.units.find(candidate=>candidate.name===unit.name).sources.find(source=>source.source_id===unit.source_id);
+      source.errors.push({code:error.code||'candidate-review-failed',message:`${unit.name}: normalized review failed; repair or exclude this unit.`});
+      found.skipped.push({name:unit.name,reason:'candidate-review-failed',paths:[unit.dir]});
+    }finally{
+      reviewCleanupWarnings.push(...cleanupAdoption([temp,snapshot]));
+    }
   }
+  found.plan=valid;
+  const review=scanReview(scanned,opts);
+  // Reporting labels for unsupported roots are never usable Skill identities.
+  // Keep the original names in catalog/plan binding, not in repeated UI warnings.
+  const displaySkipped=found.skipped.map((skip,index)=>({...skip,name:skip.name.length>128?`[Unsupported root name ${index+1}: over 128 characters]`:skip.name}));
+  const skipWarning=skip=>({type:skip.reason,name:skip.name,message:`${skip.name}: ${skip.reason}; excluded from this batch`,...(skip.hint?{hint:skip.hint}:{})});
+  const warnings=[...displaySkipped.map(skipWarning),...review.warnings,...reviewCleanupWarnings];
+  const adoptRef=(discoveryResult,template,workspaceRecords)=>planReference('adopt-all',{
+    strict,template,
+    selection:opts.sources===undefined?null:String(opts.sources).split(',').sort(),
+    units:discoveryResult.plan.map(unit=>({name:unit.name,sha256:unit.hash,source_id:unit.source_id,names:unit.names,sources:unit.sources.map(source=>source.dir).sort()})),
+    skipped:discoveryResult.skipped.map(skip=>[skip.name,skip.reason,skip.paths]),
+    remaining:discoveryResult.remaining,
+    // init previews before creating stamped manifests; legacy --all binds occupied names.
+    registry:opts.sources===undefined?workspaceRecords.map(record=>record.manifest?.name).filter(Boolean).sort()
+      :workspaceRecords.map(record=>[record.manifest?.name,record.manifestSha256]).sort(([a],[b])=>String(a).localeCompare(String(b)))
+  });
+  const planRef=adoptRef(found,tpl,rs);
+  if(opts.sources!==undefined&&opts.yes&&!opts.expect)fail('Selected adoption requires --expect from the reviewed selection preview.');
+  checkPlanReference(opts,planRef);
+  const data={...catalog,plan_ref:planRef,selected:found.plan.length,adoptable:found.plan.length,deferred:found.skipped.length,skipped:displaySkipped,remaining:found.remaining};
+  const adoptPlan=[...found.plan.map((unit,i)=>({type:'adopt',target:unit.name,detail:'skills/in-progress (copied; source untouched)',source_sha256:unit.hash,source_harnesses:[...new Set(unit.sources.flatMap(source=>source.harnesses))].sort(),source_path:unit.dir,...scanFields(scanned[i])})),...projectionPlan];
+  if(scanBlocked('adopt --all',opts,review,adoptPlan,data))return;
+  const lines=[
+    `Will stage ${found.plan.length} installed Skill(s) into skills/in-progress/ (copy; installed files stay untouched).`,
+    ...found.plan.map(unit=>`PLAN adopt: ${unit.name} from ${unit.dir}`),
+    ...projectionPlan.map(item=>`PLAN projection: ${item.target}`),
+    ...displaySkipped.map(skip=>`SKIP ${skip.name}: ${skip.reason}${skip.paths?` (${skip.paths.join(' | ')})`:''}${skip.hint?` ${skip.hint}`:''}`),
+    ...(found.remaining?[`${found.remaining} more adoptable Skill(s) remain; run pitbox adopt --all again after this batch.`]:[]),
+    ...review.lines
+  ];
+  if(!found.plan.length){
+    const inputErrors=catalog.units.flatMap(unit=>unit.sources.flatMap(source=>source.errors));
+    if(inputErrors.length){
+      if(opts.json)emitFailure('adopt --all',inputErrors,{warnings,data});
+      else fail(inputErrors.map(error=>error.message).join('\n'));
+    }
+    else if(opts.yes&&found.skipped.length){
+      if(opts.json)emitFailure('adopt --all',[{code:'nothing-to-adopt',message:'No units selected for adoption; review the catalog and resolve or exclude conflicts.'}],{warnings,data});
+      else fail('Nothing to adopt; review the catalog and resolve or exclude conflicts.');
+    }
+    else if(opts.json)emit(envelope({command:'adopt --all',plan:[],warnings,data}));
+    else{for(const line of lines)console.log(line);console.log('Nothing to adopt.');}
+    return;
+  }
+  const next=`Next: pitbox adopt --all${opts.sources!==undefined?` --sources ${opts.sources}`:''}${opts.strict?' --strict':opts.noStrict?' --no-strict':''} --yes --expect ${planRef}`;
+  if(await previewOrConfirm(opts,{command:'adopt --all',plan:adoptPlan,warnings,data},`Adopt ${found.plan.length} Skill(s)?${review.question}`,[...lines,next])!=='apply')return;
+  const lock=actionLock();
+  let stagedUnits=null;
+  const snapshots=[];
+  try{
+    if(scanStrict(opts)!==strict)fail('Scan mode changed; request a fresh preview.');
+    rs=records();
+    const refreshed=discover();
+    if(!refreshed.complete)fail('Installed source discovery changed or is incomplete; preview again');
+    const stagePlan=makePlan(refreshed);
+    if(stagePlan.errors?.length)fail('Selected source or registry changed; preview again');
+    // Units that failed normalized review were explicitly deferred, never selected.
+    const deferred=found.skipped.filter(skip=>skip.reason==='candidate-review-failed');
+    stagePlan.plan=stagePlan.plan.filter(unit=>!deferred.some(skip=>skip.name===unit.name));
+    stagePlan.skipped.push(...deferred);
+    // Interactive confirmation is bound too, even when --expect was omitted.
+    checkPlanReference({...opts,yes:true,expect:planRef},adoptRef(stagePlan,manifestTemplate(),rs));
+    // Apply only isolated bytes that still match the reviewed source hashes.
+    const units=stagePlan.plan.map(unit=>{
+      assertAdoptionSource(unit.dir);
+      const snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-all-'));snapshots.push(snapshot);
+      copyTree(unit.dir,snapshot,{rejectSymlinks:true});
+      if(copiedSourceHash(snapshot)!==unit.hash)fail('Adoption source changed; preview again');
+      return {dir:snapshot,name:unit.name};
+    });
+    stagedUnits=stageUnits(units,{
+      tpl,
+      rs,
+      provenance:adoptProv,
+      ledgerOrigin:'harness-adoption',
+      idPrefix:'adopt',
+      idSource:'adopt-all',
+      scanOptions:opts
+    });
+    refreshProjections(warnings);
+  }finally{warnings.push(...cleanupAdoption(snapshots,lock));}
+  const actions=stagedUnits.map(unit=>({type:'adopt',target:unit.name,result:unit.targetRel}));
+  report(opts,{command:'adopt --all',actions,warnings,data:{selected:found.plan.length,adopted:actions.length,deferred:found.skipped.length,skipped:displaySkipped,remaining:found.remaining}},[
+    ...stagedUnits.map(unit=>`PASS adopted ${unit.name} -> ${unit.targetRel}`),
+    `PASS adopted ${actions.length} unit(s).`,
+    ...(found.remaining?[`NOTE ${found.remaining} adoptable Skill(s) remain; run pitbox adopt --all again for the next batch.`]:[])
+  ]);
 }
 export async function adoptCommand(name,opts){
   const strict=scanStrict(opts);
@@ -250,18 +425,18 @@ export async function adoptCommand(name,opts){
   const match=cands.filter(c=>c.name===name);
   if(!match.length)fail(`No harness-installed skill named "${name}" found. Run pitbox adopt to list candidates.`);
   if(registryNames(rs).has(name))fail(`Skill "${name}" is already governed in the workspace registry; adopt only covers ungoverned skills.`);
+  for(const source of match){
+    validateUnitFrontmatter(source.dir);
+    for(const member of unitNames(source.dir))if(registryNames(rs).has(member))fail(`Member "${member}" of ${name} collides with the workspace registry. Exclude the bundle or choose a non-conflicting source.`);
+  }
   const grouped=planAdoptAll(rs,match);
+  if(!grouped.plan.length&&grouped.skipped[0]?.reason!=='divergent-copies')fail(`Cannot adopt "${name}": ${grouped.skipped[0]?.reason||'source inspection failed'}. Review pitbox adopt --all --catalog --json.`);
   if(!grouped.plan.length)fail(`Multiple independent installations named "${name}" differ: ${match.map(c=>c.dir).join(', ')}. Review each folder and use pitbox adopt --path <specific-folder>.`);
   const first={...grouped.plan[0],harnesses:[...new Set(match.flatMap(copy=>copy.harnesses))].sort()};
   const comparePath=value=>process.platform==='win32'?value.toLowerCase():value;
   if(comparePath(first.dir).startsWith(comparePath(fs.realpathSync(root)+path.sep)))fail('An adoption source inside the workspace must use the governed ingest flow.');
   const cat=CATEGORIES.includes(opts.category)?opts.category:guessCategory(name);
   const names=unitNames(first.dir);
-  for(const n of names){
-    if(n!==name&&registryNames(rs).has(n)){
-      fail(`Member "${n}" of ${name} collides with the workspace registry. Resolve with a family prefix rename before adopting.`);
-    }
-  }
   const target=`skills/in-progress/${cat}/${sanitizeFolder(name)}`;
   // no absolute local paths in publishable manifests; harness adoption has no origin_url.
   const provenance={
@@ -274,9 +449,11 @@ export async function adoptCommand(name,opts){
   // Scan the normalized candidate: the preview covers the bytes a stage would write.
   const candidateTemp=normalizedCandidate({dir:first.dir,name},{category:cat,prov:provenance,tpl:manifestTemplate()});
   let scanned;
+  const cleanupWarnings=[];
   try{scanned=inspectUnit(candidateUnit({dir:first.dir,name},candidateTemp));}
-  finally{fs.rmSync(candidateTemp,{recursive:true,force:true});}
+  finally{cleanupWarnings.push(...cleanupAdoption([candidateTemp]));}
   const review=scanReview([scanned],opts);
+  review.warnings.push(...cleanupWarnings);
   const plan=[{type:'adopt',target,source_harnesses:first.harnesses,source_path:first.dir,...scanFields(scanned)},...projectionPlan];
   const adoptRef=(sourceHash,workspaceRecords,harnesses,sources=match)=>planReference('adopt',{name,strict,category:cat,target,source:first.dir,sources:sources.map(copy=>[copy.dir,copiedSourceHash(copy.dir)]).sort(),source_sha256:sourceHash,harnesses,member_names:names,template:manifestTemplate(),registry:workspaceRecords.map(r=>[r.manifest?.name,r.manifestSha256]).sort((a,b)=>String(a[0]).localeCompare(String(b[0])))});
   const planRef=adoptRef(copiedSourceHash(first.dir),rs,first.harnesses);
@@ -286,6 +463,7 @@ export async function adoptCommand(name,opts){
   if(await previewOrConfirm(opts,{command:'adopt',plan,warnings:review.warnings,data:{plan_ref:planRef}},`Adopt ${name}?${review.question}`,[intro,...review.lines,`Next: pitbox adopt ${name}${opts.category?` --category ${opts.category}`:''}${opts.strict?' --strict':opts.noStrict?' --no-strict':''} --yes --expect ${planRef}`])!=='apply')return;
   const lock=actionLock();
   let snapshot=null;
+  let staged;
   try{
     if(lock){
       rs=records();
@@ -296,7 +474,7 @@ export async function adoptCommand(name,opts){
       copyTree(first.dir,snapshot);
       checkPlanReference(opts,adoptRef(copiedSourceHash(snapshot),rs,[...new Set(candidates.flatMap(copy=>copy.harnesses))].sort(),candidates));
     }
-    const [staged]=stageUnits([{dir:snapshot||first.dir,name}],{
+    [staged]=stageUnits([{dir:snapshot||first.dir,name}],{
       category:cat,
       tpl:manifestTemplate(),
       rs,
@@ -307,14 +485,13 @@ export async function adoptCommand(name,opts){
       scanOptions:opts
     });
     refreshProjections(review.warnings);
-    report(opts,
-      {command:'adopt',actions:[{type:'adopt',target:name,result:staged.targetRel}],warnings:review.warnings,data:{members:staged.members}},
-      `PASS adopted ${name} -> ${staged.targetRel}.`
-    );
   }finally{
-    if(snapshot)fs.rmSync(snapshot,{recursive:true,force:true});
-    lock?.release();
+    review.warnings.push(...cleanupAdoption([snapshot],lock));
   }
+  report(opts,
+    {command:'adopt',actions:[{type:'adopt',target:name,result:staged.targetRel}],warnings:review.warnings,data:{members:staged.members}},
+    `PASS adopted ${name} -> ${staged.targetRel}.`
+  );
 }
 function listAdoptCandidates(rs,opts={}){
   const governed=registryNames(rs);

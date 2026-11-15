@@ -7,7 +7,7 @@ import {HARNESS_PATHS,installationScopes,installTargets,installTargetInfo,isOwnT
 import {observeInstalledSkill} from '../lib/install-observation.mjs';
 import {detectDrift,installationState,installedSkillProbe,renamedAwayCandidate} from '../lib/drift.mjs';
 import {loadWorkspace,normalizedBundleHash,validateWorkspace} from '../lib/workspace.mjs';
-import {atomicWriteFile} from '../lib/concurrency.mjs';
+import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {listMemberDirs} from './ingest.mjs';
 import {assertSyncEligible,syncSkillToHarnesses} from './sync.mjs';
@@ -127,6 +127,9 @@ function probeCopyDrift({harnessId,entry,registryContentSha,registryVersion,allo
   };
 }
 export function harnessAuditCommand(opts){
+  return withWorkspaceRead(root,()=>auditWorkspace(opts));
+}
+function auditWorkspace(opts){
   const started=nowIso();
   if(opts.skill!==undefined&&!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(String(opts.skill)))fail('Invalid Skill name');
   const selected=opts.skill?[opts.skill]:undefined;

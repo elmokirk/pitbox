@@ -68,7 +68,7 @@ const HOLDER_HASH='13b174d2ba145dc42d75e91b936518b437cff34fd48140553c87a0556c559
 const COPYRIGHT_HASH='60111ec48141299a75d3f3b6b972cf9f91a226007a32a617a74d91b8bccb80f9';
 // Exact reviewed upstream licence bytes only. A changed notice gets no email exception;
 // paths, secrets and owner deny terms are still checked even for these exact bytes.
-const THIRD_PARTY_NOTICES_HASH='f4f76723aa3793d8c218e1abbe5401578727fa83dc87a104bda6d6a320d2e11e';
+const THIRD_PARTY_NOTICES_HASH='563950d0ce00ccfdb8f0c42bc53b1f22ee7abb509fb6b1c3b6e534830fec236a';
 const PRODUCT_ATTRIBUTION=new Map([
   ['package.json',[['author'],AUTHOR_HASH]],
   ['.claude-plugin/marketplace.json',[['owner','name'],HOLDER_HASH]],

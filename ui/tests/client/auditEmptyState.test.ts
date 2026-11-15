@@ -47,8 +47,12 @@ it('explains initial audit progress alongside the table skeleton', async () => {
 
 it('keeps the previous audit visible and dimmed during a refresh', async () => {
   const html = await render('invalid-install', [], true, false, { pi: { kind: 'invalid', state: 'invalid' } })
-  expect(html).toContain('Auditing installed Skills in all agent folders...')
+  expect(html).toMatch(/role="status"[^>]*>[\s\S]*?Refreshing<span> · Previous result<\/span>/)
+  expect(html).toContain('Previous result — verification pending. Refresh to verify current installations.')
+  expect(html).toContain('aria-busy="true"')
   expect(html).toContain('opacity-50')
   expect(html).toContain('1 result')
+  expect(html).toContain('Invalid Skill folder')
+  expect(html).toContain('to="/skills/example"')
   expect(html).not.toContain('data-shape="table"')
 })

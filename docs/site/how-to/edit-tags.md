@@ -3,7 +3,7 @@ title: Organize Skills with tags
 description: Reuse workspace tags or create new tags in one reviewed single or bulk change.
 navigation:
   group: How-To
-  order: 45
+  order: 40
 ---
 
 # Organize Skills with tags

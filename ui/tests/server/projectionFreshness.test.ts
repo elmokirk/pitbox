@@ -1,28 +1,55 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { mkdtemp, mkdir, writeFile, stat, utimes, rm } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, stat, utimes, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { spawn } from 'node:child_process'
+import { createProcessOwner } from './processOwner'
+import fs from 'node:fs'
 
+vi.mock('node:child_process', async original => {
+  const actual = await original<typeof import('node:child_process')>()
+  return { ...actual, spawn: (...args: Parameters<typeof actual.spawn>) => owner.spawn(() => actual.spawn(...args)) }
+})
+
+let owner: ReturnType<typeof createProcessOwner>
 let root: string
-const previousRoot = process.env.PITBOX_ROOT
 beforeEach(async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'projection-freshness-'))
+  owner = createProcessOwner()
+  root = await realpath(await mkdtemp(path.join(tmpdir(), 'projection-freshness-')))
   await mkdir(path.join(root, 'registry'))
   await writeFile(path.join(root, 'registry/skills.yaml'), `product: pitbox
 skills: []
 `)
-  process.env.PITBOX_ROOT = root
+  vi.stubEnv('PITBOX_ROOT', root)
+  const home = path.join(root, 'home')
+  await mkdir(home)
+  for (const [key, value] of Object.entries({ HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: path.join(home, '.claude'), XDG_CONFIG_HOME: path.join(home, '.config') })) vi.stubEnv(key, value)
   vi.resetModules()
   vi.stubGlobal('createError', ({ statusMessage }: { statusMessage: string }) => new Error(statusMessage))
   vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
   vi.stubGlobal('getRequestHeader', (_event: unknown, key: string) => key === 'host' ? 'localhost:4370' : undefined)
   vi.stubGlobal('getQuery', () => ({}))
 })
-afterEach(async () => {
-  if (previousRoot === undefined) delete process.env.PITBOX_ROOT
-  else process.env.PITBOX_ROOT = previousRoot
+async function cleanup() {
+  await owner.close()
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
   await rm(root, { recursive: true, force: true })
+}
+afterEach(cleanup)
+
+it('preserves registry load failures for the Skills banner on disk reads and refresh', async () => {
+  const failures = { total: 1, items: [{ name: 'broken', path: 'skills/active/meta/broken', code: 'invalid-manifest', message: 'Invalid YAML in skill.yaml.' }], truncated: false }
+  await mkdir(path.join(root, 'skills/active/meta/broken'), { recursive: true })
+  await writeFile(path.join(root, 'skills/active/meta/broken/skill.yaml'), 'name: [\n')
+  await writeFile(path.join(root, 'registry/install-status.json'), JSON.stringify({ generated: new Date().toISOString(), skills: [], load_failures: failures }))
+  const { registry } = await import('../../server/utils/pitbox')
+  expect(await owner.track(registry())).toMatchObject({ load_failures: failures })
+  await writeFile(path.join(root, 'registry/install-status.json'), JSON.stringify({ generated: new Date().toISOString(), skills: [], load_failures: failures }))
+  expect(await owner.track(registry())).toMatchObject({ load_failures: failures })
+  expect(await owner.track(registry(true))).toMatchObject({ load_failures: failures })
+  await rm(path.join(root, 'skills'), { recursive: true })
+  expect(await owner.track(registry(true))).toMatchObject({ load_failures: { total: 0, items: [], truncated: false } })
 })
 
 it.each(['mtime', 'size'] as const)('serves external projection changes through /api/registry without refresh (%s)', async change => {
@@ -32,9 +59,13 @@ it.each(['mtime', 'size'] as const)('serves external projection changes through 
   await writeFile(file, projection('alpha'))
   const timestamp = new Date(Date.now() - 1000)
   await utimes(file, timestamp, timestamp)
+  const { registry } = await import('../../server/utils/pitbox')
+  await owner.track(registry())
+  await writeFile(file, projection('alpha'))
+  await utimes(file, timestamp, timestamp)
   const read = (await import('../../server/api/registry.get')).default
   const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as any
-  expect(await read(event)).toMatchObject({ stale: true, skills: [{ name: 'alpha' }] })
+  expect(await owner.track(read(event))).toMatchObject({ stale: true, skills: [{ name: 'alpha' }] })
   const before = await stat(file)
   const name = change === 'mtime' ? 'bravo' : 'longer-name'
   await writeFile(file, projection(name))
@@ -42,16 +73,42 @@ it.each(['mtime', 'size'] as const)('serves external projection changes through 
   const after = await stat(file)
   if (change === 'mtime') expect(after.size).toBe(before.size)
   else expect(after.mtimeMs).toBe(before.mtimeMs)
-  expect(await read(event)).toMatchObject({ stale: true, skills: [{ name }] })
-  expect(await read(event)).toMatchObject({ skills: [{ name }] })
+  expect(await owner.track(read(event))).toMatchObject({ stale: true, skills: [{ name }] })
+  expect(await owner.track(read(event))).toMatchObject({ skills: [{ name }] })
 })
 
 it('reloads an externally changed audit projection without a CLI refresh', async () => {
   const file = path.join(root, 'registry/harness-audit.json')
-  const projection = (name: string) => JSON.stringify({ generated: new Date().toISOString(), skills: [{ name, targets: {}, realpaths: [] }] })
-  await writeFile(file, projection('alpha'))
+  const projection = (name: string) => { const generated = new Date().toISOString(); return JSON.stringify({ started: generated, generated, install_targets: [], skills: [{ name, targets: {}, realpaths: [] }] }) }
   const { audit } = await import('../../server/utils/pitbox')
-  expect((await audit()).skills[0].name).toBe('alpha')
+  await owner.track(audit())
+  await writeFile(file, projection('alpha'))
+  expect((await owner.track(audit())).skills[0].name).toBe('alpha')
   await writeFile(file, projection('external-skill'))
-  expect((await audit()).skills[0].name).toBe('external-skill')
+  expect((await owner.track(audit())).skills[0].name).toBe('external-skill')
+})
+
+it('cancels an owned child before removing its fixture', async () => {
+  const child = spawn(process.execPath, ['-e', 'process.send("ready"); setInterval(() => {}, 1000)'], { cwd: root, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true })
+  const closed = new Promise<void>(resolve => child.once('close', () => resolve()))
+  let settled = false
+  const task = owner.track(closed.then(async () => {
+    await new Promise<void>(resolve => setImmediate(resolve))
+    expect(process.env.PITBOX_ROOT).toBe(root)
+    expect(fs.existsSync(root)).toBe(true)
+    expect(() => spawn(process.execPath, ['-e', ''])).toThrow('CLI fixture is closing')
+    settled = true
+  }))
+  try {
+    await new Promise<void>((resolve, reject) => { child.once('message', () => resolve()); child.once('error', reject) })
+    if (process.platform === 'win32') expect(() => fs.rmdirSync(root)).toThrow(expect.objectContaining({ code: 'EBUSY' }))
+    await cleanup()
+    await task
+    expect(settled).toBe(true)
+    expect(child.exitCode !== null || child.signalCode !== null).toBe(true)
+    expect(fs.existsSync(root)).toBe(false)
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill()
+    await closed
+  }
 })

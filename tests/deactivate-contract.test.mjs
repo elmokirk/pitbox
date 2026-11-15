@@ -4,12 +4,18 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
+import {homeEnv} from './fixtures/stranger.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 let workspace;
-beforeEach(()=>{workspace=createWorkspaceFixture();});
-afterEach(()=>{if(workspace)fs.rmSync(workspace,{recursive:true,force:true});});
-function invoke(args,extraEnv={}){return spawnSync(process.execPath,[cli,'deactivate','sample-skill',...args],{encoding:'utf8',timeout:20000,env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,...extraEnv}});}
+beforeEach(()=>{
+  workspace=createWorkspaceFixture();
+  for(const [key,value] of Object.entries(homeEnv(workspace,{})))vi.stubEnv(key,value);
+  vi.stubEnv('PITBOX_ROOT',workspace);
+});
+afterEach(()=>{vi.unstubAllEnvs();if(workspace)fs.rmSync(workspace,{recursive:true,force:true});});
+function fixtureEnv(extraEnv={}){return {...homeEnv(workspace),PITBOX_ROOT:workspace,...extraEnv};}
+function invoke(args,extraEnv={}){return spawnSync(process.execPath,[cli,'deactivate','sample-skill',...args],{encoding:'utf8',timeout:20000,env:fixtureEnv(extraEnv)});}
 function manifest(){return fs.readFileSync(path.join(workspace,'skills','active','meta','sample-skill','skill.yaml'),'utf8');}
 function installed(target='opencode'){
   const base=target==='claude-code'?path.join(workspace,'.claude','skills'):path.join(workspace,'.agents','skills');
@@ -96,7 +102,7 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     }finally{process.exitCode=exitCode;vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();}
   });
   it('exposes the same installer invocation and requested mode in a JSON preview',()=>{
-    const result=spawnSync(process.execPath,[cli,'sync','sample-skill','--target','codex','--json'],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});
+    const result=spawnSync(process.execPath,[cli,'sync','sample-skill','--target','codex','--json'],{encoding:'utf8',env:fixtureEnv()});
     expect(result.status,result.stdout).toBe(0);
     const {data}=JSON.parse(result.stdout);
     expect(data.requested_mode).toBe('copy');
@@ -111,7 +117,7 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     const nestedContent=fs.readFileSync(path.join(nested,'SKILL.md'),'utf8');
     expect(invoke(['--yes','--json']).status).toBe(0);
     expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
-    const activate=args=>spawnSync(process.execPath,[cli,'activate','sample-skill',...args],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});
+    const activate=args=>spawnSync(process.execPath,[cli,'activate','sample-skill',...args],{encoding:'utf8',env:fixtureEnv()});
     const preview=activate(['--json']);
     expect(preview.status,preview.stdout+preview.stderr).toBe(0);
     const ref=JSON.parse(preview.stdout).data.plan_ref;
@@ -167,6 +173,16 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     expect(fs.readFileSync(path.join(copy,'local-reference.md'),'utf8')).toBe('belongs to another installation');
     expect(manifest()).toContain('lifecycle: active');
   },20000);
+  it('preserves an explicit test-owned harness configuration override',()=>{
+    installed('claude-code');
+    const custom=path.join(workspace,'custom-claude');
+    fs.renameSync(path.join(workspace,'.claude'),custom);
+    const result=invoke(['--yes','--json'],{CLAUDE_CONFIG_DIR:custom,XDG_CONFIG_HOME:path.join(workspace,'custom-xdg')});
+    expect(result.status).not.toBe(0);
+    expect(JSON.parse(result.stdout).errors[0].message).toContain('outside its declared targets');
+    expect(fs.existsSync(path.join(custom,'skills/sample-skill/SKILL.md'))).toBe(true);
+    expect(manifest()).toContain('lifecycle: active');
+  });
   it('removes the universal copy before changing lifecycle',()=>{
     const copy=installed(),runner=fakeInstaller();
     const result=invoke(['--yes','--json'],runner);

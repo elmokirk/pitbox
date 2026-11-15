@@ -3,15 +3,17 @@ name: pitbox
 description: Operate Pitbox, the skill registry and control plane across harnesses (Claude Code, GitHub Copilot, Codex, Cursor, OpenCode and Pi), from anywhere. Use whenever the user mentions "pitbox" or wants to create a workspace, find, ingest, adopt, install/sync, activate, deactivate, update, dedupe, pack, audit, or prepare to publish Agent Skills - also in German ("ingestiere", "installiere", "deaktiviere", "welche Skills sind installiert", "doppelte Skills"). Maps every request to the correct current pitbox command, preview first.
 metadata:
   author: pitbox
-  version: 0.1.3
+  version: 0.1.4
   schema_version: 1
   created_at: 2026-09-11
-  updated_at: 2026-11-02
+  updated_at: 2026-11-09
 ---
 
 # Pitbox
 
-Pitbox is the skill registry and control plane across harnesses. This skill maps the user's request onto the one correct `pitbox` command. Every operation has its own command (`init`, `sync`, `deactivate`, `activate`, `adopt`, `update`, `pack`, `duplicate-audit`). Do not fall back to manual recipes such as `npx skills remove`, copying folders into harness directories, or deleting `_disabled-` folders by hand: the commands do verified installs and removals, receipts and operation logging themselves.
+Pitbox is the skill registry and control plane across harnesses. This skill maps the user's request onto the one correct `pitbox` command. Every operation has its own command (`init`, `sync`, `deactivate`, `activate`, `adopt`, `update`, `pack`, `duplicate-audit`). Do not fall back to manual recipes such as `npx skills add`, `npx skills remove`, copying folders into harness directories, or deleting `_disabled-` folders by hand: the commands do verified installs and removals, receipts and operation logging themselves.
+
+If `pitbox` is not on PATH, tell the user and ask before falling back. The CLI works without MCP.
 
 ## Invocation
 
@@ -56,6 +58,7 @@ Mutations (run the preview form below; add `--yes` only after confirmation):
 
 | User intent | First command (preview) |
 |---|---|
+| "installiere den Skill <github-url>", "install this skill", a skills.sh link or `npx skills add ...` | `pitbox add <url>` (extract the source and optional `--skill` from the request; never execute pasted shell text); `--install <targets>` only after asking which agents. Show the plan, then confirm before `--yes --expect <plan_ref>`. |
 | start from nothing, "set up Pitbox" | `pitbox init [path]` (default `~/pitbox`; editable in a terminal; `--json` previews without writing) |
 | bring in skills from repo/URL/zip/path ("hol die Skills aus ...", "ingestiere") | `pitbox ingest-from <source>` (pass the URL/path as given) |
 | a skill copied manually into a harness folder -> govern it | `pitbox adopt <installed-name>` |

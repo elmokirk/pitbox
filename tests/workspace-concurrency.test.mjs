@@ -20,11 +20,13 @@ function fixture(){
 function raw(f,args){
   const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
   expect(result.error).toBeUndefined();
-  return JSON.parse(result.stdout);
+  const reply=JSON.parse(result.stdout);
+  expect(result.status).toBe(reply.ok?0:1);
+  return reply;
 }
-function proposal(f){
+function proposal(f,extraFiles=[]){
   const content=fs.readFileSync(path.join(f.root,'skills/active/meta/sample-skill/SKILL.md'),'utf8').replace('# sample-skill','# Approved winner');
-  const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',_meta:{clientInfo:{name:'claude-code'}},arguments:{name:'sample-skill',agent:'fixture-agent',description:'Reviewed change',files:[{path:'SKILL.md',content}]}}}]);
+  const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',_meta:{clientInfo:{name:'claude-code'}},arguments:{name:'sample-skill',agent:'fixture-agent',description:'Reviewed change',files:[{path:'SKILL.md',content},...extraFiles]}}}]);
   const request=JSON.parse(reply.result.content[0].text);expect(request.queued).toBe(true);
   return request.request_id;
 }
@@ -155,6 +157,101 @@ it('applies a proposal once, rejects overlapping and duplicate approvals and mak
   expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).not.toBe(beforeOther);
 });
 
+it('keeps synthetic Pack integrity during a confirmed writer and fresh CLI/MCP reads',async()=>{
+  const f=fixture(),names=['sample-skill','sample-helper'];
+  const canonical=path.join(f.root,'skills'),bundle=path.join(canonical,'active/meta/sample-skill');
+  const helper=path.join(canonical,'active/meta/sample-helper'),reference=path.join(bundle,'references/guide.txt');
+  fs.mkdirSync(path.dirname(reference));fs.writeFileSync(reference,'old reference');
+  // Two tiny canonical Skills, one Pack, and copies in two isolated harnesses.
+  for(const target of [path.join(f.home,'.agents/skills'),path.join(f.env.XDG_CONFIG_HOME,'opencode/skills')]){
+    for(const name of names)fs.cpSync(path.join(canonical,'active/meta',name),path.join(target,name),{recursive:true});
+  }
+  const packFile=path.join(f.root,'registry/packs.yaml');
+  fs.writeFileSync(packFile,'schema_version: 1\npacks:\n  - name: fixture-pack\n    description: Synthetic shortlist\n    members: [sample-skill, sample-helper]\n');
+  f.apply(['registry','build']);
+  const packBefore=fs.readFileSync(packFile),pack=f.run(['pack','list']).data;
+  expect(pack.packs).toEqual([{name:'fixture-pack',description:'Synthetic shortlist',members:names}]);
+  expect(f.run(['pack','show','fixture-pack']).data.pack).toMatchObject({members:names,missing_members:[]});
+  const readMcp=()=>f.mcp([
+    ['skill_detail',{name:'sample-skill'}],['registry_status',{}],
+    ['registry_search',{query:'sample'}],['pack_list',{}]
+  ].map(([name,args])=>({method:'tools/call',params:{name,arguments:args}}))).map(reply=>{
+    expect(reply.error).toBeUndefined();
+    return JSON.parse(reply.result.content[0].text);
+  });
+  const initial=readMcp();
+  expect(initial[0]).toMatchObject({version:'1.0.0',source:'live',stale:false});
+  expect(initial[3]).toMatchObject({ok:true,data:pack});
+  expect(f.run(['validate']).ok).toBe(true);expect(f.run(['registry','check']).ok).toBe(true);
+  const id=proposal(f,[{path:'references/guide.txt',content:'new reference'}]);
+  const args=['requests','approve',id],plan=f.run(args).data.plan_ref;
+  const before=hashTree(bundle),other=hashTree(helper),harnesses=hashTree(f.home);
+  const requestFile=path.join(f.root,'registry/_requests',id+'.json'),requestBefore=fs.readFileSync(requestFile);
+  const logFile=path.join(f.root,'registry/operations.jsonl'),logBefore=fs.readFileSync(logFile);
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {writeRequestDecision}=await import('../scripts/commands/requests.mjs');
+  const rename=fs.renameSync;
+  let overlap=false;
+  vi.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+    const result=rename(from,to);
+    if(to!==path.join(bundle,'SKILL.md')||overlap)return result;
+    overlap=true;
+    // Observe the real writer after its first canonical file rename, before
+    // reference/manifest completion. No synthetic lock or scheduling sleeps.
+    expect(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(true);
+    expect(fs.readFileSync(to,'utf8')).toContain('# Approved winner');
+    expect(fs.readFileSync(reference,'utf8')).toBe('old reference');
+    for(const command of [['search','sample'],['pack','show','fixture-pack']]){
+      const reply=raw(f,command);
+      expect(reply.ok).toBe(false);expect(reply.actions).toEqual([]);
+      expect(JSON.stringify(reply.errors)).toMatch(/busy|running/i);
+    }
+    const [detail,status,search,list]=readMcp();
+    for(const reply of [detail,status]){
+      expect(reply).toMatchObject({stale:true,source:'live',error:expect.stringMatching(/busy|running/i)});
+      expect(reply.skills).toBeUndefined();expect(reply.skill_md_excerpt).toBeUndefined();
+    }
+    expect(search).toMatchObject({ok:false,errors:[{code:'workspace-busy',message:expect.stringMatching(/running/i)}]});
+    // Pack-list reads only its unchanged store; member-resolving Pack-show
+    // above must refuse the incomplete canonical observation.
+    expect(list).toMatchObject({ok:true,data:pack});
+    expect(f.run(['pack','list']).data).toEqual(pack);
+    expect(fs.readFileSync(packFile)).toEqual(packBefore);
+    expect(hashTree(helper)).toBe(other);expect(hashTree(f.home)).toBe(harnesses);
+    expect(fs.readFileSync(requestFile)).toEqual(requestBefore);
+    expect(fs.readFileSync(logFile)).toEqual(logBefore);
+    return result;
+  });
+  let applied;
+  try{applied=writeRequestDecision(id,'approved',[],'',{json:true,yes:true,requirePlan:true,expect:plan});}
+  finally{vi.restoreAllMocks();}
+  expect(overlap,'the confirmed writer must reach the real canonical rename').toBe(true);
+  expect(applied.decision.status).toBe('approved');
+  expect(applied.applied).toMatchObject({version_from:'1.0.0',version_to:'1.0.1'});
+  expect(fs.readFileSync(reference,'utf8')).toBe('new reference');
+  expect(hashTree(bundle)).not.toBe(before);
+  const winner=hashTree(canonical);
+  const [detail,status,search,list]=readMcp();
+  expect(detail).toMatchObject({version:'1.0.1',source:'live',stale:false,skill_md_excerpt:expect.stringContaining('# Approved winner')});
+  expect(status).toMatchObject({source:'live',stale:false,total:2});
+  expect(status.skills.map(row=>row.name).sort()).toEqual([...names].sort());
+  expect(status.skills.find(row=>row.name==='sample-skill').version).toBe('1.0.1');
+  expect(search.ok).toBe(true);expect(f.run(['search','sample']).ok).toBe(true);
+  expect(list).toMatchObject({ok:true,data:pack});expect(f.run(['pack','list']).data).toEqual(pack);
+  expect(f.run(['pack','show','fixture-pack']).data).toEqual({pack:{...pack.packs[0],missing_members:[]},revision:pack.revision});
+  const audit=f.run(['harness','audit']).data.skills.find(row=>row.name==='sample-skill');
+  expect(audit).toMatchObject({registry:{version:'1.0.1'},installed:{codex:{sha_match:false},opencode:{sha_match:false}}});
+  expect(f.run(['validate']).ok).toBe(true);expect(f.run(['registry','check']).ok).toBe(true);
+  expect(loadWorkspace(f.root).map(row=>row.manifest.name).sort()).toEqual([...names].sort());
+  expect(hashTree(canonical)).toBe(winner);expect(hashTree(helper)).toBe(other);
+  expect(hashTree(f.home)).toBe(harnesses);expect(fs.readFileSync(packFile)).toEqual(packBefore);
+  expect(JSON.parse(fs.readFileSync(requestFile,'utf8')).status).toBe('approved');
+  expect(f.run(['ops','log','100']).data.entries.filter(entry=>entry.command==='requests approve')).toHaveLength(1);
+  for(const file of ['ui-actions.lock','request-decisions.lock'])expect(fs.existsSync(path.join(f.root,'private/local',file))).toBe(false);
+  expect(fs.existsSync(path.join(f.root,'registry/.packs.lock'))).toBe(false);
+});
+
 it('never hashes a missing tree as a current empty bundle',()=>{
   const f=isolatedCli();fixtures.push(f);
   expect(()=>hashTree(path.join(f.root,'missing'))).toThrow(/changed meanwhile|preview again/i);
@@ -199,4 +296,108 @@ it('keeps explicit sync apply locked across its initial read and checked plan',a
     expect(f.run(['validate']).ok).toBe(true);
     expect(f.run(['registry','check']).ok).toBe(true);
   }
+});
+
+it.each(['audit hash','scoped audit hash','audit publication','registry publication','registry text scan'])('protects the complete %s interval from a confirmed writer',async phase=>{
+  const f=fixture(),bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  const reference=path.join(bundle,'references/guide.txt');
+  fs.mkdirSync(path.dirname(reference));fs.writeFileSync(reference,'old reference');
+  const installed=path.join(f.home,'.agents/skills/sample-skill');
+  fs.cpSync(bundle,installed,{recursive:true});
+  const id=proposal(f,[{path:'references/guide.txt',content:'new reference'}]);
+  const args=['requests','approve',id],plan=f.run(args).data.plan_ref;
+  const before=hashTree(bundle),copyBefore=hashTree(installed),other=hashTree(path.join(f.root,'skills/active/meta/sample-helper'));
+  const logFile=path.join(f.root,'registry/operations.jsonl'),logBefore=fs.readFileSync(logFile,'utf8');
+  const requestFile=path.join(f.root,'registry/_requests',id+'.json'),requestBefore=fs.readFileSync(requestFile,'utf8');
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {harnessAuditCommand}=await import('../scripts/commands/harness.mjs');
+  const {registryReport}=await import('../scripts/commands/registry.mjs');
+  const auditFile=path.join(f.root,'registry/harness-audit.json');
+  const sentinel='existing global audit';fs.writeFileSync(auditFile,sentinel);
+  const read=fs.readFileSync,rename=fs.renameSync,readdir=fs.readdirSync,open=fs.openSync,stat=fs.statSync;
+  let writer,hashedReference,lockAcquisitions=0;
+  const compete=()=>{if(!writer)writer=raw(f,[...args,'--yes','--expect',plan]);};
+  vi.spyOn(fs,'openSync').mockImplementation((file,flags,...rest)=>{
+    if(String(file)===path.join(f.root,'private/local/ui-actions.lock')&&flags==='wx')lockAcquisitions++;
+    return open(file,flags,...rest);
+  });
+  vi.spyOn(fs,'readFileSync').mockImplementation((file,...rest)=>{
+    const hashing=String(file)===reference&&new Error().stack.includes('loadRegistryContentHashMap');
+    const bytes=read(file,...rest);
+    if(hashing)hashedReference=bytes.toString();
+    return bytes;
+  });
+  vi.spyOn(fs,'statSync').mockImplementation((file,...rest)=>{
+    if(phase.endsWith('hash')&&String(file)===bundle&&new Error().stack.includes('loadRegistryContentHashMap'))compete();
+    return stat(file,...rest);
+  });
+  vi.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+    if(phase==='audit publication'&&to===auditFile||phase==='registry publication'&&to===path.join(f.root,'registry/install-status.json'))compete();
+    return rename(from,to);
+  });
+  vi.spyOn(fs,'readdirSync').mockImplementation((dir,...rest)=>{
+    if(phase==='registry text scan'&&String(dir)===path.dirname(installed))compete();
+    return readdir(dir,...rest);
+  });
+  const output=[];vi.spyOn(console,'log').mockImplementation(line=>output.push(line));
+  if(phase.startsWith('registry'))registryReport({json:phase!=='registry text scan'});
+  else harnessAuditCommand({json:true,...(phase.startsWith('scoped')?{skill:'sample-skill'}:{})});
+  vi.restoreAllMocks();
+  expect(writer,'the real filesystem boundary must be reached').toBeDefined();
+  if(phase.endsWith('hash')){
+    const observation=JSON.parse(output[0]).data.skills.find(row=>row.name==='sample-skill');
+    // On the old implementation this proves old metadata + new reference bytes
+    // entered the same hash, rather than merely observing a successful child.
+    expect({metadataVersion:observation.registry.version,referenceHashed:hashedReference,writerApplied:writer.ok})
+      .toEqual({metadataVersion:'1.0.0',referenceHashed:'old reference',writerApplied:false});
+    expect(observation.installed.codex.sha_match).toBe(true);
+  }
+  expect(writer.ok).toBe(false);expect(JSON.stringify(writer.errors)).toMatch(/busy|running/i);
+  expect(writer.actions).toEqual([]);
+  expect(lockAcquisitions,'nested readers must reuse the owned lock').toBe(1);
+  expect(hashTree(bundle)).toBe(before);expect(hashTree(installed)).toBe(copyBefore);
+  expect(fs.readFileSync(requestFile,'utf8')).toBe(requestBefore);
+  expect(fs.readFileSync(logFile,'utf8')).toBe(logBefore);
+  expect(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
+  if(phase.startsWith('scoped'))expect(fs.readFileSync(auditFile,'utf8')).toBe(sentinel);
+  // A fresh explicit preview/confirmation after the audit is allowed to progress.
+  expect(f.apply(args).data.applied).toMatchObject({version_from:'1.0.0',version_to:'1.0.1'});
+  expect(fs.readFileSync(reference,'utf8')).toBe('new reference');
+  expect(fs.readFileSync(path.join(bundle,'SKILL.md'),'utf8')).toContain('# Approved winner');
+  expect(hashTree(bundle)).not.toBe(before);expect(hashTree(installed)).toBe(copyBefore);
+  expect(hashTree(path.join(f.root,'skills/active/meta/sample-helper'))).toBe(other);
+  const observed=f.run(['harness','audit']).data.skills.find(row=>row.name==='sample-skill');
+  expect(observed).toMatchObject({registry:{version:'1.0.1'},targets:{agents:{state:'older_copy',registry_version:'1.0.1',installed_version:'1.0.0'}},installed:{codex:{sha_match:false}}});
+  f.run(['registry','report']);
+  expect(JSON.parse(fs.readFileSync(path.join(f.root,'registry/install-status.json'),'utf8')).skills.find(row=>row.name==='sample-skill').version).toBe('1.0.1');
+  expect(f.run(['ops','log','100']).data.entries.filter(entry=>entry.command==='requests approve')).toHaveLength(1);
+  expect(f.run(['validate']).ok).toBe(true);expect(f.run(['registry','check']).ok).toBe(true);
+});
+
+it.each(['audit read','audit publication','registry publication'])('releases the projection lock after a failed %s',async phase=>{
+  const f=fixture(),bundle=path.join(f.root,'skills/active/meta/sample-skill');
+  fs.mkdirSync(path.join(bundle,'references'));fs.writeFileSync(path.join(bundle,'references/guide.txt'),'unchanged');
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {harnessAuditCommand}=await import('../scripts/commands/harness.mjs');
+  const {registryReport}=await import('../scripts/commands/registry.mjs');
+  const file=path.join(f.root,'registry',phase.startsWith('audit')?'harness-audit.json':'install-status.json');
+  fs.writeFileSync(file,'previous report');
+  const before=hashTree(bundle),read=fs.readFileSync,rename=fs.renameSync;
+  if(phase==='audit read')vi.spyOn(fs,'readFileSync').mockImplementation((name,...rest)=>{
+    if(String(name)===path.join(bundle,'references/guide.txt'))throw new Error('fixture read failure');
+    return read(name,...rest);
+  });
+  else vi.spyOn(fs,'renameSync').mockImplementation((from,to)=>{
+    if(to===file)throw new Error('fixture publication failure');
+    return rename(from,to);
+  });
+  expect(()=>phase.startsWith('audit')?harnessAuditCommand({json:true}):registryReport({json:true})).toThrow(/fixture .* failure/);
+  vi.restoreAllMocks();
+  expect(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
+  expect(fs.readFileSync(file,'utf8')).toBe('previous report');
+  expect(fs.readdirSync(path.dirname(file)).filter(name=>name.endsWith('.tmp'))).toEqual([]);
+  expect(hashTree(bundle)).toBe(before);
+  expect(f.run(['harness','audit']).ok).toBe(true);expect(f.run(['registry','report']).ok).toBe(true);
 });

@@ -1,15 +1,22 @@
 name: Release
 
-# Publish a pushed v* tag to npm through trusted publishing (OIDC).
-# The short-lived GitHub OIDC token authorizes the publish; the workflow carries no
-# long-lived npm credential. Prerequisites on npmjs.com: the pitbox package is linked
-# to this repository, release.yml and the npm-release environment as a trusted publisher.
+# Prepare checked bytes first; npm-release approval protects only the later upload.
+# v0.1.0 tag pushes prepare only. Its one-time token path requires explicit dispatch.
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      bootstrap:
+        description: 'First publication only: prepare v0.1.0 for protected token upload'
+        type: boolean
+        default: false
+
+# Never interpolate dispatch input directly into shell source.
+env:
+  PITBOX_BOOTSTRAP: ${{ inputs.bootstrap || false }}
 
 permissions:
   contents: read
@@ -21,31 +28,36 @@ concurrency:
 jobs:
   verify-release:
     runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.context.outputs.mode }}
+      version: ${{ steps.context.outputs.version }}
+      artifact_name: ${{ steps.context.outputs.artifact_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Verify release tag
+        id: context
         shell: bash
         run: |
-          node <<'NODE'
-          const {version}=JSON.parse(require('node:fs').readFileSync('package.json','utf8'));
-          if(process.env.GITHUB_REF!==`refs/tags/v${version}`){
-            console.error('Release requires a v tag matching package.json version.');
-            process.exit(1);
-          }
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {releaseContext} from './scripts/lib/release-artifact.mjs';
+          const {version}=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const context=releaseContext(process.env,version);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,`mode=${context.mode}\nversion=${version}\nartifact_name=${context.artifact_name}\n`);
           NODE
   ci:
     needs: verify-release
     uses: ./.github/workflows/ci.yml
-  release:
+  prepare:
     needs: [verify-release, ci]
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-latest
-    environment: npm-release
-    permissions:
-      contents: read
-      id-token: write # Trusted publishing exchanges this for a short-lived npm token.
+    environment: release-preparation
+    outputs:
+      artifact_id: ${{ steps.artifact.outputs.artifact-id }}
+      metadata_sha256: ${{ steps.identity.outputs.metadata_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,7 +72,7 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-      - name: Upgrade npm for trusted publishing
+      - name: Pin npm
         run: npm install -g npm@11.12.1
       # Packing for a publish requires the owner's deny terms (private/local is gitignored).
       # GitHub masks the secret; register each line too so path findings cannot expose a term.
@@ -87,7 +99,7 @@ jobs:
       - run: npm run lint
       - run: npm test
       # The UI source gate runs on the Node 22 build runtime, like the CI lane that owns it.
-      - name: UI checks and build
+      - name: UI checks
         if: hashFiles('ui/package-lock.json') != ''
         working-directory: ui
         shell: bash
@@ -96,13 +108,12 @@ jobs:
           npm run lint
           npm run typecheck
           npm test
-          npm run build
       - name: Pack release artifact
         shell: bash
         env:
           PITBOX_RELEASE: '1'
         run: |
-          mkdir -p "$RUNNER_TEMP/pitbox-release"
+          mkdir "$RUNNER_TEMP/pitbox-release"
           npm pack --json --pack-destination "$RUNNER_TEMP/pitbox-release" > "$RUNNER_TEMP/pitbox-release/manifest.json"
           node --input-type=module <<'NODE'
           import fs from 'node:fs';
@@ -112,16 +123,100 @@ jobs:
           const packed=parsePackManifest(fs.readFileSync(manifest,'utf8'));
           fs.appendFileSync(process.env.GITHUB_ENV,`PITBOX_RELEASE_TARBALL=${path.join(path.dirname(manifest),packed.filename)}\nPITBOX_RELEASE_MANIFEST=${manifest}\n`);
           NODE
-          (cd "$RUNNER_TEMP/pitbox-release" && sha256sum *.tgz > SHA256SUMS)
-          cat "$RUNNER_TEMP/pitbox-release/SHA256SUMS"
       - name: Test release artifact
         run: npm run test:gate
       - name: Built UI HTTP checks
         env:
           PITBOX_REQUIRE_BUILT_UI: '1'
         run: node node_modules/vitest/vitest.mjs run tests/ui-built.test.mjs
-      - name: Publish to npm
+      - name: Record checked artifact identity
+        id: identity
         shell: bash
         run: |
-          (cd "$RUNNER_TEMP/pitbox-release" && sha256sum --check SHA256SUMS)
-          npm publish "$PITBOX_RELEASE_TARBALL" --ignore-scripts
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {releaseContext,writeReleaseMetadata} from './scripts/lib/release-artifact.mjs';
+          const {version}=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const context=releaseContext(process.env,version);
+          const digest=writeReleaseMetadata(path.join(process.env.RUNNER_TEMP,'pitbox-release'),context);
+          fs.appendFileSync(process.env.GITHUB_OUTPUT,`metadata_sha256=${digest}\n`);
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,`Prepared ${context.artifact_name} at product commit ${context.origin_ref}. Review origin.json, manifest.json and SHA256SUMS before approving npm-release. Metadata SHA-256: ${digest}\n`);
+          NODE
+      - name: Persist checked artifact
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2, Node 24
+        with:
+          name: ${{ needs.verify-release.outputs.artifact_name }}
+          path: ${{ runner.temp }}/pitbox-release/
+          if-no-files-found: error
+          archive: true
+          retention-days: 7
+
+  upload:
+    needs: [verify-release, prepare]
+    if: needs.verify-release.outputs.mode != 'prepare'
+    runs-on: ubuntu-latest
+    environment: npm-release
+    permissions:
+      contents: read
+      actions: read
+      id-token: write # npm OIDC and signed provenance, including bootstrap provenance.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Pin npm
+        run: npm install -g npm@11.12.1
+      - name: Download this run's checked artifact
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2, Node 24
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact_id }}
+          path: ${{ runner.temp }}/pitbox-release
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Verify prepared artifact
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PITBOX_ARTIFACT_ID: ${{ needs.prepare.outputs.artifact_id }}
+          PITBOX_METADATA_SHA256: ${{ needs.prepare.outputs.metadata_sha256 }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$PITBOX_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$PITBOX_ARTIFACT_ID" > "$RUNNER_TEMP/artifact-api.json"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {releaseContext,verifyReleaseArtifact} from './scripts/lib/release-artifact.mjs';
+          const {version}=JSON.parse(fs.readFileSync('package.json','utf8'));
+          const context=releaseContext(process.env,version);
+          const artifact=JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP,'artifact-api.json'),'utf8'));
+          const tarball=verifyReleaseArtifact(path.join(process.env.RUNNER_TEMP,'pitbox-release'),context,{id:process.env.PITBOX_ARTIFACT_ID,metadataSha256:process.env.PITBOX_METADATA_SHA256},artifact);
+          fs.appendFileSync(process.env.GITHUB_ENV,`PITBOX_RELEASE_TARBALL=${tarball}\n`);
+          NODE
+      - name: Publish first version
+        if: needs.verify-release.outputs.mode == 'bootstrap'
+        shell: bash
+        env:
+          NPM_CONFIG_FETCH_RETRIES: '0'
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_BOOTSTRAP_TOKEN }}
+        run: |
+          test -n "$NODE_AUTH_TOKEN"
+          npm publish "$PITBOX_RELEASE_TARBALL" --ignore-scripts --access public --provenance
+      - name: Publish with OIDC
+        if: needs.verify-release.outputs.mode == 'oidc'
+        shell: bash
+        env:
+          NPM_CONFIG_FETCH_RETRIES: '0'
+        run: |
+          unset NODE_AUTH_TOKEN NPM_TOKEN NPM_BOOTSTRAP_TOKEN
+          # Empty auth substitution leaves no usable fallback if npm's OIDC exchange fails.
+          export NODE_AUTH_TOKEN=''
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_URL"
+          test -n "$ACTIONS_ID_TOKEN_REQUEST_TOKEN"
+          npm publish "$PITBOX_RELEASE_TARBALL" --ignore-scripts --access public --provenance

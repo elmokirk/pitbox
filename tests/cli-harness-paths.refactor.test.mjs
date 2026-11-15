@@ -1,11 +1,20 @@
-import {afterEach,describe,it,expect} from 'vitest';
+import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {harnessAuditDirs,scanHarnessInstallations} from '../scripts/lib/harness-paths.mjs';
+import {homeEnv} from './fixtures/stranger.mjs';
 
 const homes=[];
+let home;
+beforeEach(()=>{
+  home=fs.mkdtempSync(path.join(os.tmpdir(),'harness-paths-'));
+  homes.push(home);
+  for(const [key,value] of Object.entries(homeEnv(home,{})))vi.stubEnv(key,value);
+  vi.stubEnv('PITBOX_ROOT',home);
+});
 afterEach(()=>{
+  vi.unstubAllEnvs();
   for(const home of homes.splice(0))fs.rmSync(home,{recursive:true,force:true});
 });
 
@@ -20,8 +29,6 @@ describe('harness-paths', ()=>{
   });
 
   it('skips dot folders while retaining incomplete, copied, broken and legacy entries', ()=>{
-    const home=fs.mkdtempSync(path.join(os.tmpdir(),'harness-paths-'));
-    homes.push(home);
     const claude=path.join(home,'.claude','skills');
     skillDir(claude,'alpha');
     fs.mkdirSync(path.join(claude,'empty'),{recursive:true});

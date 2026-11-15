@@ -1,0 +1,45 @@
+{
+  "source": {
+    "file": "pitbox-launch-v6-16x9.mp4",
+    "sha256": "004d6ee1839758d661b1619ca97b362dc0dbda434fda8472b814d68abeb16d88",
+    "bytes": 15100954,
+    "width": 1920,
+    "height": 1080,
+    "frames": 2721,
+    "frameRate": "30/1",
+    "durationSeconds": 90.7,
+    "audio": false
+  },
+  "delivery": {
+    "file": "pitbox-hero.mp4",
+    "sha256": "7f1f9d906f92423693a4406db329e114877b638f6578e26201f90b72fe403e6a",
+    "bytes": 3446686,
+    "width": 1280,
+    "height": 720,
+    "frames": 2721,
+    "frameRate": "30/1",
+    "durationSeconds": 90.7,
+    "audio": false,
+    "videoCodec": "h264",
+    "pixelFormat": "yuv420p"
+  },
+  "poster": {
+    "file": "pitbox-hero-poster.png",
+    "sha256": "2e1ed6273884b4467aae4e3154f572a4599afda4edf87bb05ad05b4493143d1c",
+    "bytes": 303325,
+    "width": 1280,
+    "height": 720,
+    "frameIndex": 120,
+    "timeSeconds": 4
+  },
+  "encoding": {
+    "tool": "FFmpeg 8.1.2",
+    "encoder": "libx264",
+    "preset": "slow",
+    "crf": 22,
+    "scale": "1280:720:flags=lanczos",
+    "frameTiming": "passthrough",
+    "movflags": "+faststart",
+    "metadata": "removed"
+  }
+}

@@ -6,8 +6,8 @@ import {assertExternalWorkspace} from './workspace-boundary.mjs';
 import {resolveWorkspace} from './workspace-root.mjs';
 
 const packageDir=fileURLToPath(new URL('../..',import.meta.url));
-export const REGISTRY_REMINDER='Pitbox registry is available. Before non-trivial tasks, search it for a matching Skill (registry_search, then skill_detail). Skills found there may not be installed; ask the owner or file lifecycle_request instead of installing them yourself. Check filed requests with request_status.';
-export const LOCAL_REGISTRY_REMINDER=REGISTRY_REMINDER.replace('registry_search, then skill_detail','pitbox_search, then pitbox_skill_detail').replace('ask the owner or file lifecycle_request','ask the owner to install them').replace(' Check filed requests with request_status.','');
+export const REGISTRY_REMINDER='Before non-trivial tasks, search the Pitbox registry for a matching Skill (registry_search, then skill_detail); finding one does not authorize installation, use lifecycle_request for registry installs and request_status for follow-up. The pitbox CLI works without MCP: for a GitHub URL, skills.sh link or `npx skills add` request, preview `pitbox add <source>` instead of `npx skills add` or copying folders, show the plan and confirm before `--yes --expect <plan_ref>`. If pitbox is not on PATH, tell the user and ask before falling back.';
+export const LOCAL_REGISTRY_REMINDER=REGISTRY_REMINDER.replace('registry_search, then skill_detail','pitbox_search, then pitbox_skill_detail').replace(', use lifecycle_request for registry installs and request_status for follow-up','');
 export const SEARCH_ARGS={query:{type:'string',description:'Words to search in the Pitbox registry'},k:{type:'integer',minimum:1,maximum:50,default:5,description:'Maximum matches (1–50)'}};
 export const DETAIL_ARGS={name:{type:'string',description:'Exact Skill name from pitbox_search'}};
 

@@ -15,8 +15,9 @@ it('D4 gives the public Pitbox marketplace in the agent connection guide',()=>{
 });
 
 const PAGES=[
-  ['guide/why-pitbox.md',['npx skills','second harness']],
-  ['how-to/install-with-an-agent.md',['--yes','without showing me its plan']],
+  ['how-to/release-to-npm.md',['First publication','bootstrap=true']],
+  ['guide/why-pitbox.md',['npx skills']],
+  ['how-to/install-with-an-agent.md',['--yes','../getting-started/agent-setup.md']],
   ['how-to/connect-remote-agents.md',['me@my-pc','host.docker.internal','PITBOX_ROOT']],
   ['how-to/new-machine.md',['npm i -g pitbox','git clone','sync-all']],
   ['how-to/uninstall.md',['pitbox deactivate','npm rm -g pitbox']]
@@ -24,11 +25,14 @@ const PAGES=[
 
 it('ships the launch pages with frontmatter, an index link and three related links',()=>{
   const index=read('docs/site/index.md');
+  // Audience guidance is qualified; it does not prescribe a minimum agent count.
+  expect(read('docs/site/guide/why-pitbox.md')).toMatch(/one agent[^\n]*may be (?:enough|sufficient)/i);
   for(const [page,phrases] of PAGES){
     const text=read(`docs/site/${page}`);
     expect(text,page).toMatch(/^---\r?\n[\s\S]*?title: .+[\s\S]*?description: .+[\s\S]*?navigation:\r?\n\s*group: .+\r?\n\s*order: \d+/);
-    expect(index,`${page} must be linked from the docs index`).toContain(`(${page})`);
-    expect(read('README.md'),`${page} must be linked from the README`).toContain(`(docs/site/${page})`);
+    if(page!=='how-to/install-with-an-agent.md')expect(index,`${page} must be linked from the docs index`).toContain(`(${page})`);
+    const entry = page === 'how-to/install-with-an-agent.md' ? 'getting-started/agent-setup.md' : page;
+    expect(read('README.md'),`${entry} must be linked from the README`).toContain(`(docs/site/${entry})`);
     expect([...text.matchAll(/\]\((?:\.\.?\/)?[^)#]+\.md\)/g)].length,`${page} needs three or more page links`).toBeGreaterThanOrEqual(3);
     for(const phrase of phrases)expect(text,`${page}: missing "${phrase}"`).toContain(phrase);
   }
@@ -37,8 +41,10 @@ it('ships the launch pages with frontmatter, an index link and three related lin
 it('keeps the remote agent setup generic and the agent install prompt guarded',()=>{
   const remote=read('docs/site/how-to/connect-remote-agents.md');
   expect(remote).not.toMatch(/[A-Za-z]:[\\/]+Users[\\/]+|\/(?:Users|home)\/[^<]/);
-  const agent=read('docs/site/how-to/install-with-an-agent.md');
-  expect(agent).toContain('Show me the plan of every write command before applying it, and ask me before you add --yes');
+  const agent=read('docs/site/getting-started/agent-setup.md');
+  expect(agent).toContain('--yes');
+  expect(agent).toContain('approval');
+  expect(read('docs/site/how-to/install-with-an-agent.md')).toContain('(../getting-started/agent-setup.md)');
 });
 
 it('points llms.txt only at files that exist',()=>{
@@ -52,14 +58,14 @@ it('points llms.txt only at files that exist',()=>{
 
 it('regenerates the public roadmap without owner-internal notes or promised dates',()=>{
   const roadmap=read('docs/site/roadmap.md');
-  expect(roadmap).toContain('| Lane | Feature | Problem it solves |');
-  for(const row of ['Lockfile and versions','Inventory','Agents across harnesses','MCP server sync','More harnesses'])
-    expect(roadmap,`roadmap row: ${row}`).toContain(row);
+  for(const phrase of ['Available in v0.1','Planned for v0.2','After that','Exploring','reproducible Pack installs','project scope','broader inventory','shared agent definitions','MCP configuration','Skill Lab as a separate add-on','No delivery dates are promised'])
+    expect(roadmap).toContain(phrase);
+  expect(roadmap.split('\n').length).toBeLessThanOrEqual(30);
+  expect(roadmap).not.toContain('| Lane |');
   for(const internal of ['owner decision','bet and exit','maintenance budget','pipeline','ticket'])
     expect(roadmap).not.toMatch(new RegExp(internal,'i'));
   expect(roadmap).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);
   expect(read('docs/site/index.md')).toContain('(roadmap.md)');
-  expect(roadmap).toContain('Scan diff view');
   expect(roadmap).not.toContain('Only the new lines');
 });
 
@@ -158,4 +164,31 @@ it('rechecks trusted publishing immediately before the tag and explains 403',()=
 it('records the UI audit disposition and requires a fresh release check',()=>{
   const text=read('docs/site/how-to/release-to-npm.md');
   for(const phrase of ['npm audit --omit=dev','deepmerge','GHSA-gcqx-w48m-w2h4','@rollup/plugin-node-resolve','module-identity guard','ui/.output','before each release'])expect(text).toContain(phrase);
+});
+
+it('gives the first publication one ordered runbook with separate owner milestones',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md');
+  const runbook=text.split('## First publication\n')[1]?.split('\n## ')[0]||'';
+  const steps=[...runbook.matchAll(/^\d+\. (.+)$/gm)].map(([,step])=>step);
+  expect(steps).toHaveLength(8);
+  for(const [index,phrases] of [
+    ['owner approval','public product repository','fresh Git history'],
+    ['both environments','NPM_BOOTSTRAP_TOKEN','npm identity'],
+    ['Pre-release checklist','owner approval','v0.1.0','only prepares'],
+    ['owner authorization','bootstrap dispatch','new candidate'],
+    ['this dispatch','manifest','hashes','product commit','tests','approve','npm-release'],
+    ['registry','tarball','provenance','fresh installation','stop'],
+    ['Revoke','remove','secret'],
+    ['trusted publisher','later version','Never republish v0.1.0']
+  ].entries())for(const phrase of phrases)expect(steps[index],`step ${index+1}`).toContain(phrase);
+  expect(runbook).toContain('gh workflow run release.yml --repo elmokirk/pitbox --ref v0.1.0 -f bootstrap=true');
+});
+
+it('checks registry state before replacing an expired or partial-rerun candidate',()=>{
+  const text=read('docs/site/how-to/release-to-npm.md').split('## Troubleshooting\n')[1];
+  const recovery=text?.split('\n').find(line=>line.startsWith('- Artifact expired or partial rerun rejected:'))||'';
+  for(const phrase of ['7-day retention','Re-run failed jobs','attempt','inspect registry state first','Only if the version is confirmed unpublished','Re-run all jobs','new dispatch','fresh candidate','fresh owner approval'])expect(recovery).toContain(phrase);
+  expect(recovery.indexOf('inspect registry state first')).toBeLessThan(recovery.indexOf('Only if'));
+  expect(recovery.indexOf('Only if')).toBeLessThan(recovery.indexOf('Re-run all jobs'));
+  expect(recovery).toContain('Never blindly retry publication');
 });

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue'
+import AdoptionSelectionDialog from '../../components/skills/AdoptionSelectionDialog.vue'
 import { useFeedback } from '../../composables/useFeedback'
 const feedback = useFeedback()
 import DoctorHealth from '../../components/installations/DoctorHealth.vue'
@@ -11,10 +12,14 @@ import ActionPlanDialog from '../../components/actions/ActionPlanDialog.vue'
 import { statusOptions, worstState, installationProblemSummary } from '../../utils/installationHealth'
 import { filterInstallations } from '../../utils/installationFilters'
 import { auditTargetIds, groupAuditSkill } from '../../utils/harnessStorage'
-const { data, pending, error, refresh: refreshView } = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit' })
+import AuditStatus from '../../components/installations/AuditStatus.vue'
+import { useAuditObservation } from '../../composables/useAuditObservation'
+const auditRequest = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit' })
+const { pending, error, refresh: refreshView } = auditRequest
 const { data: health, pending: healthPending, error: healthError, refresh: recheckHealth } = useLazyFetch<DoctorResponse>('/api/doctor', { key: 'doctor' })
 const refreshing = shallowRef(false)
 const refreshError = shallowRef('')
+const { audit: data, auditState } = useAuditObservation(auditRequest, refreshing, refreshError)
 const updated = shallowRef(false)
 async function refresh() {
   refreshing.value = true
@@ -23,12 +28,15 @@ async function refresh() {
   try {
     await $fetch('/api/harness-audit', { query: { refresh: '1' } })
     await refreshView()
-    updated.value = !error.value
+    if (error.value) throw error.value
+    if (data.value?.stale) throw new Error('Current installation verification is unavailable')
+    updated.value = true
   } catch (cause) {
     refreshError.value = feedback.failure('Refresh audit', cause)
   } finally { refreshing.value = false }
 }
 const mode = shallowRef('attention')
+const adoptionOpen = ref(false)
 const query = shallowRef(typeof useRoute().query.q === 'string' ? useRoute().query.q as string : '')
 const tool = ref('all')
 const harnesses = computed(() => auditTargetIds(data.value))
@@ -59,11 +67,10 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
   <section class="audit">
     <div class="heading"><p>See where Skills are installed and what needs attention.</p><UTooltip :text="`Snapshot: ${data?.generated || 'loading'}`"><UButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" label="Refresh audit" :disabled="pending" :loading="refreshing" @click="refresh()" /></UTooltip></div>
     <DoctorHealth :data="health" :installations="installationProblems" :pending="healthPending" :error="healthError" @recheck="recheckHealth()" />
-    <p v-if="data?.stale" role="status" class="sb-notice mb-4">Older snapshot. Refresh to check changes made outside Pitbox.</p>
-    <p v-if="pending || refreshing" role="status" class="text-sm text-muted mb-3">Auditing installed Skills in all agent folders...</p>
+    <div v-if="auditState !== 'ready'" class="mb-3"><AuditStatus :state="auditState" :previous="!!data" /></div>
     <LoadingSkeleton v-if="(pending || refreshing) && !data" label="Auditing installed Skills in all agent folders..." shape="table" :rows="8" :columns="7" />
     <p v-if="refreshError" role="alert">{{ refreshError }}</p>
-    <p v-if="updated && !refreshing" role="status" class="text-sm text-muted mb-4">Updated just now</p>
+    <UBadge v-if="updated && auditState === 'ready'" color="success" variant="subtle" role="status" class="mb-4">Updated just now</UBadge>
     <p v-if="error" role="alert">Audit unavailable: {{ error.message }}. Refresh after checking the CLI.</p>
     <div v-if="data" id="installation-findings" :aria-busy="pending || refreshing" :class="{ 'opacity-50': pending || refreshing }">
       <div class="sb-toolbar mb-4" role="search" aria-label="Find and filter installations">
@@ -74,11 +81,13 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
           <template #default><UBadge :color="selectedStatus?.color || 'neutral'" variant="subtle">{{ selectedStatus?.label }}</UBadge></template>
         </USelect>
         <UButton v-if="foreignStatus?.count" color="info" variant="soft" size="sm" :aria-pressed="mode === 'foreign'" :label="`Not in workspace (${foreignStatus!.count})`" @click="mode = 'foreign'" />
+        <UTooltip v-if="mode === 'foreign' && rows.length" text="List filters do not carry over. The dialog starts with nothing selected."><UButton color="primary" label="Bring installed Skills…" :disabled="auditState !== 'ready' || pending || refreshing" @click="adoptionOpen = true" /></UTooltip>
         <span class="sb-count">{{ rows.length }} {{ rows.length === 1 ? 'result' : 'results' }}</span>
       </div>
       <AuditMatrix v-if="rows.length" :rows="rows" :groups="data.storage_groups" :harnesses="visibleTargets" />
       <div v-if="!rows.length" class="empty">
-        <template v-if="!data.skills.some(skill => skill.targets ? Object.values(skill.targets).some(target => !['missing', 'linked'].includes(target.kind)) : skill.present?.length)">
+        <template v-if="auditState !== 'ready'"><p>Installation results are not current verification. Refresh to check again.</p></template>
+        <template v-else-if="!data.skills.some(skill => skill.targets ? Object.values(skill.targets).some(target => !['missing', 'linked'].includes(target.kind)) : skill.present?.length)">
           <p>Nothing is installed in your tools yet. Open Skills and choose "Manage in agents" in the row menu to review your first installation.</p>
           <UButton to="/" label="Open Skills to install" variant="link" />
         </template>
@@ -86,6 +95,7 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
       </div>
     </div>
     <ActionPlanDialog :action="action" />
+    <AdoptionSelectionDialog v-if="adoptionOpen" v-model:open="adoptionOpen" @adopted="refresh()" />
   </section>
 </template>
 

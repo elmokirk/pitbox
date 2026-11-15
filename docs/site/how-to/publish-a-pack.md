@@ -3,7 +3,7 @@ title: Publish a Pack
 description: Export reviewed Skills with ready-to-run install commands and no generated-file edits.
 navigation:
   group: How-To
-  order: 12
+  order: 60
 ---
 
 # Publish a Pack
@@ -30,12 +30,16 @@ Every copied or referenced member must pass the publication audit. Review person
 
 ```bash
 pitbox provenance set --group team- --publication eligible --json
-pitbox provenance set --group team- --publication eligible --yes --expect <publication_plan_ref> --json
+pitbox provenance set --group team- --publication eligible --yes --expect PUBLICATION_PLAN_REF --json # replace PUBLICATION_PLAN_REF with the value printed above
 pitbox pack create team-tools --members team-release-checks,team-review-notes,team-api-helper --description "Release and review tools" --json
-pitbox pack create team-tools --members team-release-checks,team-review-notes,team-api-helper --description "Release and review tools" --yes --expect <pack_plan_ref> --json
+pitbox pack create team-tools --members team-release-checks,team-review-notes,team-api-helper --description "Release and review tools" --yes --expect PACK_PLAN_REF --json # replace PACK_PLAN_REF with the value printed above
 ```
 
 Use each preview's `data.plan_ref` in its matching apply command. Eligibility does not clear privacy flags. Internal provenance also needs a public author handle: set it through `pitbox provenance set <name> --handle <public-handle> --json` and apply the reviewed preview. GitHub ingest records the source URL and pinned commit automatically; missing reference metadata can be supplied with `provenance set <name> --url <url> --ref <commit>`.
+
+## Keep a private backup of the selection
+
+Pack creation saves member selections in `registry/packs.yaml`, which is git-ignored by default. Before moving machines, deliberately copy only that file into a private backup or an owner-controlled private repository. Restore it into the cloned workspace after reviewing any existing definitions, then check `pitbox pack list --json` and each Pack's members. An exported Pack repository does not restore the workspace selection. Never force-add all ignored files; settings, receipts and installation observations stay machine-local. See [New machine setup](new-machine.md#back-up-and-restore-private-pack-definitions) for the full procedure.
 
 ## Preview and export
 
@@ -43,7 +47,7 @@ Substitute your intended destination for `example/team-tools`. The output parent
 
 ```bash
 pitbox pack export team-tools --repo example/team-tools --owner "Example Team" --license ./LICENSE --out ../team-tools --json
-pitbox pack export team-tools --repo example/team-tools --owner "Example Team" --license ./LICENSE --out ../team-tools --yes --expect <export_plan_ref> --json
+pitbox pack export team-tools --repo example/team-tools --owner "Example Team" --license ./LICENSE --out ../team-tools --yes --expect EXPORT_PLAN_REF --json # replace EXPORT_PLAN_REF with the value printed above
 ```
 
 `--repo` is required when applying and rejects a `.git` suffix; a preview without it warns and prints no placeholder install commands. `--owner` sets the maintainer display name, defaulting to the owner in `--repo`, then `git user.name` when no repository is supplied, never an email. `--license <file>` copies your chosen license to root `LICENSE`; without it, the plan warns that recipients get no reuse rights for your own content. Retain the same options when regenerating or checking.
@@ -86,7 +90,7 @@ Both consumers install copied Skills only. References have separate install inst
 
 ```bash
 pitbox add example/team-tools --json
-pitbox add example/team-tools --yes --expect <ingest_plan_ref> --json
+pitbox add example/team-tools --yes --expect INGEST_PLAN_REF --json # replace INGEST_PLAN_REF with the value printed above
 ```
 
 Pack ingest stages copied and referenced Skills privately, in progress, preserving reference provenance. It checks copied-bundle hashes before staging and rejects duplicate members or invalid sources. Ingest changes no harness.

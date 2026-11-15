@@ -3,7 +3,7 @@ title: Connect Remote Agents
 description: Reach the local Pitbox MCP server from an agent on another machine over SSH, with no port and no new code.
 navigation:
   group: How-To
-  order: 6
+  order: 140
 ---
 
 # Connect Remote Agents

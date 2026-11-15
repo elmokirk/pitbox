@@ -3,7 +3,7 @@ title: Upgrade Pitbox
 description: Upgrade the CLI and native plugins while keeping your workspace and installed Skills.
 navigation:
   group: How-To
-  order: 25
+  order: 80
 ---
 
 # Upgrade Pitbox

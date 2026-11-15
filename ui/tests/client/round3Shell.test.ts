@@ -70,7 +70,7 @@ it('themes select and dropdown affordances centrally', async () => {
 
 it('uploads before opening the import preview and keeps failures retryable', async () => {
   for (const [key, value] of Object.entries({ ref, shallowRef, computed, watch })) vi.stubGlobal(key, value)
-  let upload!: () => Promise<void>, input: any
+  let upload!: () => Promise<void>, selectFile!: (file: File) => void
   const events: string[] = [], ingest = vi.fn(() => events.push('preview'))
   const toast = { add: vi.fn() }
   vi.stubGlobal('useToast', () => toast)
@@ -83,12 +83,13 @@ it('uploads before opening the import preview and keeps failures retryable', asy
     return { staged: empty ? [] : ['demo.skill'] }
   }))
   const app = createSSRApp(SourceIntake, { raw: [], candidates: [], busy: false, onIngest: ingest })
-  app.component('UTabs', { setup: (_: unknown, { slots }: any) => () => slots.source() })
-  app.component('UFormField', { setup: (_: unknown, { slots }: any) => () => {
-    const nodes = slots.default()
-    input = nodes.find((node: any) => node.type === 'input') || input
-    return nodes
+  app.component('UTabs', { setup: (_: unknown, { slots }: any) => () => h('div', slots.source()) })
+  app.component('UFormField', { setup: (_: unknown, { slots }: any) => () => h('div', slots.default()) })
+  app.component('UFileUpload', { props: ['modelValue'], emits: ['update:modelValue'], setup: (_: unknown, { emit }: any) => {
+    selectFile = file => emit('update:modelValue', file)
+    return () => h('div')
   } })
+  for (const name of ['UInput', 'UTooltip', 'NuxtLink']) app.component(name, { setup: (_: unknown, { slots }: any) => () => h('div', slots.default?.()) })
   app.component('UButton', { props: ['label', 'color'], setup(p: any, { attrs }: any) {
     if (p.label === 'Upload and review') { upload = attrs.onClick; expect(p.color).toBe('primary') }
     return () => h('button', p.label)
@@ -97,12 +98,12 @@ it('uploads before opening the import preview and keeps failures retryable', asy
   await renderToString(app)
   try {
     expect(upload).toBeTypeOf('function')
-    input.props.onChange({ target: { files: [new File(['zip'], 'demo.skill')] } })
+    selectFile(new File(['zip'], 'demo.skill'))
     await upload()
     expect(events).toEqual(['upload', 'preview'])
     expect(ingest).toHaveBeenCalledWith({ source: 'ingest/raw/demo.skill' })
     rejection = { statusCode: 409, data: { statusMessage: 'Staged file already exists' } }
-    input.props.onChange({ target: { files: [new File(['zip'], 'other.zip')] } })
+    selectFile(new File(['zip'], 'other.zip'))
     await upload()
     expect(ingest).toHaveBeenCalledTimes(1)
     expect(toast.add).toHaveBeenLastCalledWith({ title: 'Upload file', color: 'error', description: 'Staged file already exists. Open Staged files to review it, or rename your upload.' })

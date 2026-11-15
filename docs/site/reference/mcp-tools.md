@@ -3,7 +3,7 @@ title: MCP Tools
 description: Nine local stdio tools for registry reads, Pack listing, owner-reviewed requests and decision follow-up.
 navigation:
   group: Reference
-  order: 2
+  order: 30
 ---
 
 # MCP Tools
@@ -18,7 +18,7 @@ Every tool checks the workspace boundary before reading or writing. An installed
 |---|---|---|---|
 | `registry_status` | Read | Registry matrix (skills, lifecycle, provenance, installed_in) | no |
 | `pack_list` | Read | Workspace Pack names, descriptions, members and revision | no |
-| `registry_search` | Read | Search descriptions (query, k) | no |
+| `registry_search` | Read | CLI-backed BM25 search over names, descriptions, labels and Libraries (query, k; default 5) | no |
 | `skill_detail` | Read | Registry entry + first 4000 characters of SKILL.md; files over 1 MiB are refused | no |
 | `request_status` | Read | Request decision, reason and next step by request ID | no |
 | `propose_skill` | Agent | Queue a draft for review (5/day per label, 20/day globally; at most 50 pending proposals) | writes request + ops log |
@@ -31,6 +31,12 @@ Every tool checks the workspace boundary before reading or writing. An installed
 All read tools leave workspace files unchanged. `registry_status` and `skill_detail` always build current data in memory from workspace files and installed copies (`source: "live"`, `stale: false`). They do not use or write the install-status cache; no `registry report` refresh is needed. `skill_detail` always reads current SKILL.md content within its 1 MiB limit.
 
 `drift_report` still reads the cached harness audit and returns `stale: true` with a `pitbox harness audit --json` refresh hint; a missing audit returns an error.
+
+### Skills that cannot load
+
+`registry_status` includes `load_failures: {total, items, truncated}` alongside `skills`. Each item has `name` (the folder name when manifest identity cannot load), workspace-relative `path`, `code` and a short `message`. Codes are `invalid-manifest`, `invalid-frontmatter`, `scan-limit` or `validation-failed`. This workspace-wide summary remains present when the optional name filter narrows `skills`; an empty filtered list does not mean the workspace is healthy.
+
+At most 50 items are returned, with names limited to 128 characters, paths to 512 and messages to 200. `total` counts all affected Skill folders and `truncated` signals omitted entries. Parser excerpts, file contents and absolute paths are excluded. Healthy workspaces return `{total: 0, items: [], truncated: false}`. Tell the owner to fix the named file, run `pitbox validate` and refresh the app; see [Troubleshooting](../how-to/troubleshoot.md#skill-missing-from-the-app) and [JSON contract](json-contract.md).
 
 Legacy `initialize` accepts `2025-03-26` as well as `2024-11-05`, `2025-06-18` and `2025-11-25`. Unknown legacy versions receive `2025-11-25`, so the client can decide whether to continue. Modern `2026-07-28` requests retain per-request `_meta` negotiation.
 

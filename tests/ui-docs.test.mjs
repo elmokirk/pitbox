@@ -1,6 +1,19 @@
 import { expect, it } from 'vitest';
 import fs from 'node:fs';
 
+it('documents the final local UI feedback and advisory external Skill routing',()=>{
+  const read=file=>fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
+  for(const file of ['README.md','docs/site/index.md','docs/site/how-to/use-the-local-ui.md','docs/site/reference/adoption-selection.md']){
+    expect(read(file),file).toContain('Bring installed Skills…');
+    expect(read(file),file).not.toContain('Bring all into workspace');
+  }
+  expect(read('docs/site/how-to/use-the-local-ui.md')).toContain('human-readable size');
+  for(const file of ['docs/site/how-to/install-plugins.md','docs/site/how-to/connect-agents.md','docs/site/getting-started/agent-setup.md']){
+    const text=read(file);
+    for(const fragment of ['pitbox add <source>','--install <targets>','--yes --expect','without MCP','before falling back'])expect(text,file).toContain(fragment);
+  }
+});
+
 it('links the published local-UI guide and removes obsolete product claims and landing files',()=>{
   for(const file of ['docs/site/index.md','docs/site/capabilities.md']){
     const text=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');

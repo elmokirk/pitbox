@@ -6,10 +6,16 @@ import { actionArgs, localOnly, readIntentBody, runSkillctl, registry, skillScan
 import { requesterLabel } from '#shared/requestFeedback'
 import { runAction } from '../../utils/editAction'
 import { scanForView } from '../../utils/pitbox'
+import { importConflicts } from '#shared/importConflicts'
+import { adoptionPreview } from '../../utils/adoption'
 export default defineEventHandler(async event => {
   localOnly(event, true, 2 * 1024 * 1024)
   const body = await readIntentBody(event, false)
   const { intent, args, legacy } = await actionArgs(body.intent)
+  if (intent.kind === 'adoptSelected') {
+    const result = await runSkillctl([...args, '--require-plan', '--json'], 120000, true)
+    return { ...adoptionPreview(result), intent }
+  }
   if (intent.kind === 'updateAll') {
     const result = await runSkillctl([...args, '--check', '--json'], 300000, true)
     const empty = result.ok && !result.plan.length && result.data?.note === 'no external GitHub skills found'
@@ -37,5 +43,5 @@ export default defineEventHandler(async event => {
   }
   if (intent.kind === 'edit' || intent.kind === 'editDescription') return { plan: result.plan, warnings: result.warnings, plan_ref: planRef, intent, blocked: !result.ok }
   // This local view must show the actual destination and shared paths before approval.
-  return { ...(intent.kind === 'adoptAll' ? { adoption: { adoptable: result.data?.adoptable || 0, skipped: result.data?.skipped || [], remaining: result.data?.remaining || 0 } } : {}), ...(previous ? { previous_targets: previous } : {}), ...(scan ? { scan } : {}), plan: result.plan, warnings: result.warnings, plan_ref: planRef, intent, requested_mode: result.data?.requested_mode, invocation: result.data?.invocation }
+  return { ...(intent.kind === 'ingest' ? { conflicts: importConflicts(result.data?.conflicts) } : {}), ...(intent.kind === 'adoptAll' ? { adoption: { adoptable: result.data?.adoptable || 0, skipped: result.data?.skipped || [], remaining: result.data?.remaining || 0 } } : {}), ...(previous ? { previous_targets: previous } : {}), ...(scan ? { scan } : {}), plan: result.plan, warnings: result.warnings, plan_ref: planRef, intent, requested_mode: result.data?.requested_mode, invocation: result.data?.invocation }
 })

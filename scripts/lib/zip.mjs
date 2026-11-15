@@ -56,6 +56,8 @@ export function extractZipSafe(zipFile,destDir,{maxEntries=ZIP_MAX_ENTRIES,maxTo
     const commentLen=buf.readUInt16LE(ptr+32);
     const lfhOffset=buf.readUInt32LE(ptr+42);
     const name=buf.slice(ptr+46,ptr+46+nameLen).toString('utf8');
+    const unixMode=buf.readUInt32LE(ptr+38)>>>16;
+    if((unixMode&0o170000)===0o120000)throw new ZipExtractError(`ZIP symlink entry is not allowed: ${name}`);
     ptr+=46+nameLen+extraLen+commentLen;
     const normalized=name.replaceAll('\\','/').replace(/^\.\//,'');
     const isDir=normalized.endsWith('/');

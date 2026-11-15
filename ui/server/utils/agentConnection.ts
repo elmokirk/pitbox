@@ -26,6 +26,13 @@ const EXAMPLE_CONFIGS: Record<AgentClient, string> = {
   }, null, 2)
 }
 
+// Local setup API only; displayed inside an explicit configuration disclosure.
+export function genericStdioConfig(workspaceRoot: string, packageRoot: string) {
+  return JSON.stringify({ mcpServers: { pitbox: {
+    type: 'stdio', command: 'node', args: [path.join(packageRoot, 'scripts', 'mcp-server.mjs')], env: { PITBOX_ROOT: workspaceRoot }
+  } } }, null, 2)
+}
+
 export function connectInstructions(client: AgentClient) {
   const oneLiner = `pitbox connect ${client} --json`
   return {

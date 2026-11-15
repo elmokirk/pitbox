@@ -70,7 +70,15 @@ function prepareUpdatePreview(rec,unitDir,source,opts,comparison){
   if(diff.removed.length)cls=maxBumpClass(cls,'removal');
   const mirrorOnly=cls==='mirror-only';
   const oldProv=rec.manifest.provenance_meta||{};
-  const nextManifest=version=>({...rec.manifest,version,provenance_meta:{...oldProv,origin:source.origin,origin_url:source.originUrl,origin_ref:source.originRef||oldProv.origin_ref,ingested_at:oldProv.ingested_at||nowIso(),updated_at:nowIso(),updated_by:resolveActor({upstream:source.origin}),...(oldProv.origin&&oldProv.origin!==source.origin?{previous_origin:oldProv.origin}:{})}});
+  // An audited copy of this Skill supplies recovered content, not a new upstream.
+  const sourceProvenance=source.harness?{}:{
+    origin:source.origin,origin_url:source.originUrl,origin_ref:source.originRef||oldProv.origin_ref,
+    ...(oldProv.origin&&oldProv.origin!==source.origin?{previous_origin:oldProv.origin}:{})
+  };
+  const nextManifest=version=>({...rec.manifest,version,provenance_meta:{
+    ...oldProv,...sourceProvenance,ingested_at:oldProv.ingested_at||nowIso(),
+    updated_at:nowIso(),updated_by:resolveActor({upstream:source.origin})
+  }});
   let scanned,newVersion=null,proposedClass=null;
   if(changed){
    const sourceVersionRaw=(()=>{
@@ -572,6 +580,9 @@ export async function updateCommand(name,opts){
        if(opts.warningSink)opts.warningSink.push(warning);
        if(!opts.json)console.error(`WARN ${message}`);
      };
+     if(!source.harness&&(oldProv.origin!==source.origin||String(oldProv.origin_url||'')!==String(source.originUrl||''))){
+       warn('source-tracking-change',`Source tracking changes from ${oldProv.origin_url||oldProv.origin||'unknown'} to ${source.originUrl||source.origin}.`);
+     }
      const updatePlan={...scanPlan,from_version:oldVersion,to_version:newVersion,source:source.src||source.originUrl,files:{added:diff.added,changed:effectiveChanged,removed:diff.removed},added_files:diff.added.length,changed_files:effectiveChanged.length,removed_files:diff.removed.length,skill_md_diff:skillTextDiff(rec.dir,unitDir),resync_targets:opts.noSync?[]:syncedTargets,resync_backups:resyncBackupPlans(rec,installations,opts.noSync),legacy_targets:legacyTargets};
      const planRef=planReference('update',{plan:updatePlan,workspace:updateTreeHash(rec.dir),source:updateTreeHash(unitDir),force:!!opts.force,strict:scanStrict(opts)});
      checkPlanReference({...opts,yes:opts.yes||yes||opts.expect!==undefined},planRef);

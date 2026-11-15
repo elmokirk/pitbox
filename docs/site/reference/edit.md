@@ -3,7 +3,7 @@ title: Edit a Skill
 description: Review and save bounded text changes with a diff, security scan and patch version bump.
 navigation:
   group: Reference
-  order: 24
+  order: 70
 ---
 
 # Edit a Skill

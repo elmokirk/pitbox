@@ -19,6 +19,7 @@ import { useActionPlan } from '../../composables/useActionPlan'
 import { canActivate } from '../../utils/view/skillPath'
 import { confirmDiscard } from '../../utils/skillEdit'
 import { severityColor } from '../../utils/severity'
+import { skillSource } from '../../utils/skillSource'
 
 const props = defineProps<{ name: string; standalone?: boolean; manage?: boolean }>()
 const emit = defineEmits<{ dirty: [value: boolean]; busy: [value: boolean] }>()
@@ -57,8 +58,7 @@ watch(action.phase, phase => emit('busy', phase === 'executing'))
 async function saved() { await Promise.all([refresh(), refreshNuxtData(['registry', 'harness-audit'])]) }
 const counts = computed(() => data.value?.scan && 'summary' in data.value.scan ? data.value.scan.summary : null)
 const levels = ['high', 'medium', 'low'] as const
-const source = computed(() => data.value?.source_url || data.value?.origin || 'Not recorded')
-const sourceLink = computed(() => /^https?:\/\//i.test(source.value) ? source.value : undefined)
+const source = computed(() => skillSource({ name: props.name, origin: data.value?.origin, origin_url: data.value?.source_url || data.value?.origin_url }))
 </script>
 <template>
   <article class="reader" :class="{ 'reader--dialog': !standalone }">
@@ -90,7 +90,7 @@ const sourceLink = computed(() => /^https?:\/\//i.test(source.value) ? source.va
         <dt>Area</dt><dd>{{ data.category || 'Not set' }}</dd>
         <dt>Tags</dt><dd class="flex flex-wrap items-center gap-2"><UBadge v-for="tag in data.labels || []" :key="tag" color="neutral" variant="outline">{{ tag }}</UBadge><span v-if="!data.labels?.length">None</span><UButton aria-label="Edit tags" icon="i-lucide-pencil" color="neutral" variant="ghost" size="sm" @click="tagsOpen = true" /></dd>
         <dt>In Packs</dt><dd><NuxtLink v-for="pack in memberships" :key="pack.name" :to="{ path: '/packs', query: { pack: pack.name } }" class="mr-3 underline">{{ pack.name }}</NuxtLink><span v-if="!memberships.length">None</span></dd>
-        <dt>Source</dt><dd><a v-if="sourceLink" :href="sourceLink" target="_blank" rel="noopener noreferrer">{{ source }}</a><span v-else>{{ source }}</span></dd>
+        <dt>Source</dt><dd><a v-if="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">{{ source.label }}</a><span v-else>{{ source.label }}</span><NuxtLink v-if="source.repository" :to="{ path: '/', query: { source: source.repository } }" class="block mt-2 underline">Find Skills from this source</NuxtLink></dd>
       </dl>
       <section v-if="installation && findings.length" aria-label="Installation findings" class="reader-disclosure">
         <h3>Installation findings</h3>

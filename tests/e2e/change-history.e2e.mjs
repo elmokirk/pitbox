@@ -73,6 +73,20 @@ it('upstream update and snapshot restore record new changes without editing the 
   fs.appendFileSync(path.join(source,'SKILL.md'),'\nUpdated upstream instructions.\n');
   f.apply(['update','upstream-history','--from',source,'--no-sync','--force']);
   expect(manifest(f,'upstream-history').provenance_meta.updated_by).toMatch(/^upstream:/);
+  f.apply(['provenance','set','upstream-history','--origin','github','--url','https://github.com/example/skills/tree/main/skills/upstream-history','--ref','reviewed-base']);
+  const upstream=manifest(f,'upstream-history').provenance_meta;
+  const installed=path.join(f.home,'.claude/skills/upstream-history');
+  fs.cpSync(loadWorkspace(f.root).find(skill=>skill.manifest?.name==='upstream-history').dir,installed,{recursive:true});
+  fs.appendFileSync(path.join(installed,'SKILL.md'),'\nReviewed installed edit.\n');
+  // Exercise the same environment and audited-copy command as Keep this installed version, without a server.
+  f.env.PITBOX_ACTOR='pitbox-ui';f.env.PITBOX_UI_BRIDGE='1';
+  f.apply(['update','upstream-history','--from',installed,'--no-sync']);
+  delete f.env.PITBOX_ACTOR;delete f.env.PITBOX_UI_BRIDGE;
+  const recovered=manifest(f,'upstream-history').provenance_meta;
+  for(const key of ['origin','origin_url','origin_ref','upstream_name','upstream_path','origin_branch'])expect(recovered[key]).toEqual(upstream[key]);
+  expect(recovered.updated_by).toBe('upstream:harness-copy');
+  expect(f.run(['ops','log','20']).data.entries).toContainEqual(expect.objectContaining({command:'update',skill:'upstream-history',actor:'upstream:harness-copy'}));
+  expect(f.run(['update','--all']).plan).toContainEqual(expect.objectContaining({target:'upstream-history'}));
   const snapshots=path.join(f.root,'private/updates/upstream-history');
   const before=fs.readdirSync(snapshots).map(name=>({name,text:fs.readFileSync(path.join(snapshots,name,'skill.yaml'),'utf8')}));
   f.apply(['update','upstream-history','--restore-snapshot','--force']);

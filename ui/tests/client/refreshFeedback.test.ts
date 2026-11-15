@@ -72,5 +72,32 @@ it('announces inventory refresh only after every read succeeds', async () => {
   add.mockClear()
   error.value = new Error('read failed')
   await catalog.refresh()
-  expect(add).not.toHaveBeenCalled()
+  expect(add).not.toHaveBeenCalledWith({ title: 'Updated just now' })
+  expect(catalog.refreshError.value).toContain('read failed')
+})
+
+it('exposes reactive audit loading, errors and stale results while preserving the last observation', async () => {
+  for (const [name, value] of Object.entries({ computed, ref, shallowRef, toRef, watch })) vi.stubGlobal(name, value)
+  vi.stubGlobal('useRoute', () => ({ query: {} }))
+  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
+  const audit = { data: ref<any>(null), pending: ref(true), error: ref<any>(null), refresh: async () => {} }
+  vi.stubGlobal('useLazyFetch', (url: string) => url === '/api/harness-audit' ? audit : { data: ref({ skills: [{ name: 'alpha' }] }), pending: ref(false), error: ref(null), refresh: async () => {} })
+  const catalog = useSkillCatalog()
+  expect(catalog.auditState.value).toBe('loading')
+  audit.data.value = { skills: [{ name: 'alpha', kind: {} }], install_targets: [], stale: false }
+  audit.pending.value = false
+  await Promise.resolve()
+  expect(catalog.auditState.value).toBe('ready')
+  audit.pending.value = true
+  expect(catalog.auditState.value).toBe('refreshing')
+  audit.pending.value = false
+  audit.error.value = { statusCode: 503, data: { data: { errors: [{ code: 'workspace-busy' }] } } }
+  audit.data.value = null
+  expect(catalog.auditState.value).toBe('busy')
+  expect(catalog.auditRows.value?.map(row => row.name)).toEqual(['alpha'])
+  audit.error.value = new Error('Read failed')
+  expect(catalog.auditState.value).toBe('error')
+  audit.error.value = null
+  audit.data.value = { skills: [], stale: true }
+  expect(catalog.auditState.value).toBe('stale')
 })

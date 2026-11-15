@@ -3,7 +3,7 @@ title: Supported harnesses
 description: Verified global install destinations, shared directories and installer limits for the six supported coding agents.
 navigation:
   group: Reference
-  order: 8
+  order: 20
 ---
 
 # Supported harnesses

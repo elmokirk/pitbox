@@ -13,7 +13,7 @@ const open = defineModel<boolean>('open', { required: true })
 const client = ref<AgentClient>('codex')
 const clients = brandIconItems<AgentClient>(['codex', 'opencode', 'claude-code'])
 type Instructions = { client: AgentClient; label: string; oneLiner: string; applyCommand: string; agentPrompt: string; exampleFormat: 'TOML' | 'JSON'; exampleJson: string }
-type Setup = { clients: Record<AgentClient, Instructions> }
+type Setup = { clients: Record<AgentClient, Instructions>; genericStdioJson: string }
 const setup = ref<Setup>()
 const busy = ref(false)
 const loading = ref(false)
@@ -50,7 +50,6 @@ async function probe() {
           <div class="flex flex-wrap items-center gap-3 mt-2">
             <AgentTargetLabel v-for="target in ['claude-code', 'codex', 'pi', 'opencode', 'hermes']" :key="target" :target="target" />
           </div>
-          <p class="mt-2"><a :href="documentationLink('connect-hermes')" target="_blank" rel="noopener noreferrer" class="underline">Connect Hermes Agent</a>.</p>
         </div>
         <AgentTargetSelect v-model="client" :items="clients" aria-label="Agent client" class="w-full" />
         <LoadingSkeleton v-if="loading" label="Loading connect instructions" :rows="4" />
@@ -78,6 +77,15 @@ async function probe() {
             <pre class="sb-code mt-2 overflow-auto rounded-lg bg-muted p-3" tabindex="0" aria-label="Generated MCP configuration example">{{ selected.exampleJson }}</pre>
           </details>
         </template>
+        <details class="text-sm">
+          <summary>Other agents and remote hosts</summary>
+          <div class="grid gap-3 mt-3">
+            <p><a :href="documentationLink('connect-hermes')" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline"><AgentTargetLabel target="hermes" /> connection guide</a>.</p>
+            <p>Agents in Docker / containers or on a VPS: use <a :href="documentationLink('connect-remote-agents')" target="_blank" rel="noopener noreferrer" class="underline">the remote connection guide</a>. MCP stays stdio-only, reached over SSH with no open MCP port.</p>
+            <p>Any MCP client that supports stdio can use this local configuration. It uses the installed server path and PITBOX_ROOT for this workspace; adapt the surrounding config keys to your client. For a remote host, use SSH as described in the guide above.</p>
+            <pre v-if="setup" class="sb-code overflow-auto rounded-lg bg-muted p-3" tabindex="0" aria-label="Generic stdio MCP configuration">{{ setup.genericStdioJson }}</pre>
+          </div>
+        </details>
         <div role="status" aria-live="polite" class="text-sm">
           <p>{{ result?.server === 'ready' ? `Server ready · ${result.toolCount} tools advertised` : result?.server === 'blocked' ? 'Server check blocked' : 'Server not checked' }}</p>
           <p v-if="result?.reason">{{ result.reason }}</p>

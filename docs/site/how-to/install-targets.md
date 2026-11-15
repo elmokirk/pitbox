@@ -3,12 +3,12 @@ title: Choose install folders
 description: Install or remove selected Skills in individual agent folders and resolve changed copies safely.
 navigation:
   group: How-To
-  order: 24
+  order: 20
 ---
 
 # Choose install folders
 
-Use one workspace copy and choose exactly which folders receive it. A Skill must be active and declare a compatible harness. Preview each operation, review its paths, then repeat it with `--yes --expect PLAN_REF`, replacing `PLAN_REF` with `data.plan_ref` from the JSON preview. # replace PLAN_REF with the value printed above
+Use one workspace copy and choose exactly which folders receive it. Installation requires an active Skill and a compatible target. Target-specific removal also accepts staged and retired Skills with verified copies. Preview each operation, review its paths, then repeat it with `--yes --expect PLAN_REF`, replacing `PLAN_REF` with `data.plan_ref` from the JSON preview.
 
 | Target | Folder | Available when |
 |---|---|---|

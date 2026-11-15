@@ -3,7 +3,7 @@ title: Skill Lifecycle
 description: "Review, stage, activate, sync, update, and deactivate a skill."
 navigation:
   group: Guide
-  order: 2
+  order: 20
 ---
 
 # Skill Lifecycle
@@ -12,20 +12,16 @@ navigation:
 
 ## The full journey
 
-```
- SOURCE                    REGISTRY                    HARNESS
-───────                  ─────────                   ────────
- GitHub/npx/ZIP/path  →   ingest-from      →   in-progress
-                          adopt --path         (staged)
-                                                  │ owner review and activation
-                                                  ▼
-                                               active → sync → harness install
-                                                 │
-                                            deactivate
-                                                 │
-                                                 ▼
-                                            in-progress again
-                                            (registry keeps it)
+```mermaid
+flowchart LR
+  S[GitHub, local folder or archive] --> I[Review import and scan]
+  I --> C[Staged workspace source]
+  C --> R[Review activation]
+  R --> A[Active source]
+  A --> P[Review sync]
+  P --> H[Agent copies]
+  A --> O[Review global deactivation]
+  O --> C
 ```
 
 ## What the statuses mean
@@ -33,12 +29,34 @@ navigation:
 | Status in the UI | CLI value | Meaning | What you can do |
 |---|---|---|---|
 | **Active** (green) | `active` | Reviewed and ready. | Install it in agents, turn it off, add it to a Pack. |
-| **Staged for review** (blue) | `in-progress` | In your workspace, not installed anywhere. New imports land here, and turned-off Skills return here. | Read it and its scan findings, then **Review activation**. |
+| **Staged for review** (blue) | `in-progress` | In your workspace, waiting for your review. Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. New imports land here, and turned-off Skills return here. | Read it and its scan findings, then **Review activation**, or activate and install together through **Manage in agents**. |
 | **Retired** (red) | `deprecated` | Manually marked deprecated. Pitbox keeps the files and blocks new installs; existing copies may remain. | Inspect and remove any remaining copies under Installations. |
 
 **Turn off** returns an Active Skill to **Staged for review** (`in-progress`). It never sets `deprecated`. The Retired badge appears only for manually deprecated Skills.
 
-Staged Skills cannot be installed or turned off, because there is nothing installed yet. If a selection mixes active and staged Skills, **Install in agents** and **Turn off in all agents** stay disabled and name the staged ones. Activate them first, or leave them out of the selection.
+## Retire a Skill
+
+There is no retirement action in the app or CLI. To keep a Skill's source while preventing new installations:
+
+1. Open `skill.yaml` in the Skill's existing workspace folder and set `lifecycle: deprecated`. Keep the folder where it is; changing this metadata alone needs no behavior version bump.
+2. Validate the workspace and rebuild its generated inventory:
+
+<!-- e2e:retire -->
+```bash
+pitbox validate
+pitbox registry build --yes
+```
+
+3. Review `git diff`, then commit the changed manifest and projections. Substitute the Skill's actual existing folder:
+
+```bash
+git add -- skills/active/meta/your-skill/skill.yaml registry/skills.yaml REPO_MAP.md
+git commit -m "Retire your-skill"
+```
+
+Retirement does not remove existing agent copies. Inspect them with `pitbox harness audit` and remove each verified target through `pitbox deactivate your-skill --harness <target>` or **Manage in agents**; global deactivation accepts only Active Skills. See [Uninstall](../how-to/uninstall.md#staged-or-retired-skills) for the plan-bound pair, or [Remove a Skill](../how-to/remove-a-skill.md) to delete canonical source too.
+
+In **Manage in agents**, eligible empty cells for staged Skills can be checked. The combined review activates those Skills before installing them. Existing verified copies can be unticked and removed without changing lifecycle, including copies of staged or retired Skills. Linked folders must be managed through their canonical target; undeclared targets and changed, broken or invalid copies are disabled. Global **Turn off** still requires an Active Skill. See [Choose install folders](../how-to/install-targets.md) for target-specific removal.
 
 ## Stage 1: Ingest
 
@@ -51,14 +69,14 @@ pitbox ingest-from "npx skills add <owner>/<repo>"
 - Partial staging skips collisions with a warning; use `--strict` to abort instead.
 - Provenance is set automatically: `layer: external`, `origin: github|zip|directory`, `origin_url`, `origin_ref` (commit SHA)
 
-## Stage 2: Govern
+## Update metadata
 
 ```bash
 pitbox metadata-sync --all --yes
 pitbox registry build --with-libraries
 ```
 
-Updates the registry matrix and generates `LIBRARIES.md`. Staged skills have:
+Mirrors manifest metadata into SKILL.md. `registry build --with-libraries` also generates the registry, workspace map and `LIBRARIES.md`. Staged skills have:
 - `skill.yaml` with full governance metadata
 - Provenance: `layer`, `origin`, `origin_url`, `version`
 - Lifecycle: `in-progress`
@@ -88,12 +106,12 @@ pitbox update <skill> --from <github-url> --bump patch
 
 The update flow:
 1. Fetches the new source
-2. Computes a BLOB-SET diff (file-level, content-hashed)
+2. Shows a file-by-file comparison using content hashes
 3. Shows a conflict matrix (Q1-Q7: what to do with added/changed/removed files)
 4. Creates a snapshot before applying (rollback via `--restore-snapshot`)
 5. Bumps the version (SemVer: patch/minor/major)
 
-For a library member rename, edit each member's `name` in `skill.yaml` and `SKILL.md`, bump its version and run `pitbox validate`. The approved operation stages a candidate, bumps member/root versions, validates it and retains a snapshot. Router prose and references are not rewritten automatically; inspect them before re-syncing the bundle.
+When an upstream Library renames members, review the entire bundle update and its version changes. Router prose and references are not rewritten automatically; inspect them before re-syncing the bundle. A manual manifest rename alone is not an approved update or a repair for conflicting installed copies.
 
 ## Stage 5: Deactivate
 

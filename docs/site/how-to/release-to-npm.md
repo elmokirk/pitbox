@@ -1,35 +1,60 @@
 ---
-title: Release to npm
-description: Maintainer prerequisites for publishing a reviewed Pitbox version through GitHub trusted publishing.
+title: "Maintainers: release to npm"
+description: Prepare, review and publish the exact Pitbox archive with a bounded first-publication path.
 navigation:
-  group: How-To
-  order: 15
+  group: Maintainers
+  order: 1
 ---
 
-# Release to npm
+# Maintainers: release to npm
 
 This checklist is for package maintainers. Complete the configuration and checks before approving a release. Local tests do not prove that npm or GitHub settings are configured.
 
 ## Configure the publication boundary
 
 1. Start from the reviewed, clean product tree with fresh Git history. Never push or merge a source branch containing personal data or history into the public repository. Review the file list and obtain owner approval before creating or pushing a public repository.
-2. Create the GitHub environment `npm-release`. Add a required reviewer if you want a human approval before the publishing job starts, and restrict deployment tags as appropriate.
-3. On npmjs.com, create or re-check the trusted-publisher configuration right before pushing the release tag; new configurations that have not published may expire after a short window. Configure the package's trusted publisher for GitHub Actions: repository `elmokirk/pitbox`, workflow filename `release.yml`, environment `npm-release`. All three must match the workflow. Allow direct `npm publish` in the trusted publisher configuration; new configurations default to staged publishing, which does not authorize this workflow's direct publication. No long-lived npm token is needed.
-4. Add the environment secret `PITBOX_DENY_TERMS`, with one private deny term per line. Do not use a repository variable. The workflow registers each term for log masking; the package scanner reports only rule codes and counts, including when filenames contain case variants of a private term. Missing terms block a release package.
+2. Create `npm-release` with the owner as a **required reviewer**, restrict deployment tags and disable administrator bypass. Verify that the GitHub plan supports these controls. A sole owner must be able to approve their own run; configure self-review accordingly. The YAML environment name alone does not enforce approval.
+3. For later releases, on npmjs.com create or re-check the trusted-publisher configuration right before pushing the release tag; unused configurations may expire. Configure repository `elmokirk/pitbox`, workflow `release.yml`, environment `npm-release`. Allow direct `npm publish`; staged publishing alone does not authorize this workflow. The first publication must instead use the bounded bootstrap below. Later versions use only OpenID Connect (OIDC), a short-lived GitHub identity exchanged for npm permission, without token fallback.
+4. Create the separate environment `release-preparation`, restricted to reviewed release tags, with the protected environment secret `PITBOX_DENY_TERMS` (one private term per line). It supplies build-time deny terms, never npm credentials. Do not use a repository variable. Each term is masked; scans report only rule codes and counts. Missing terms block preparation.
+5. Before the first upload, the owner verifies npm identity, two-factor authentication, package-name availability and permission to create `pitbox`. A missing package document proves neither name availability nor write access. Create a short-lived granular credential with verified first-publication/direct-publish rights and the applicable two-factor policy. Enter it through GitHub's protected secret input as `NPM_BOOTSTRAP_TOKEN` in `npm-release`; never put it in chat, files or logs. Only the bootstrap upload step receives it as `NODE_AUTH_TOKEN`.
+6. After the first successful publication, revoke that token, remove its GitHub secret and configure the trusted publisher before releasing a new version. Never publish v0.1.0 again to test OIDC.
+
+The bootstrap follows npm's [public-package instructions](https://docs.npmjs.com/creating-and-publishing-unscoped-public-packages/) and [GitHub provenance example](https://docs.npmjs.com/generating-provenance-statements/). Provenance requires a supported hosted runner and a public repository matching the package repository. Verify current token policies and actual account rights on publication day. Later releases follow [trusted publishing](https://docs.npmjs.com/trusted-publishers/). Local tests establish none of these service settings; this guide changes no settings.
 
 ## Pre-release checklist
 
 - Install root and UI dependencies before testing. Run the exported product suite from the source checkout: `PITBOX_EXPORT_SUITE=1 npx vitest run tests/export-product.test.mjs`. It generates Nuxt types from the exported UI configuration before running the suite. In the exported repository, run `npm ci`, `npm ci --prefix ui` (including its Nuxt preparation), then `npm test` directly. Both suites must be green.
 - Confirm CI is green for the release commit on Linux, macOS and Windows, with Node 22 and 24.
 - Enable GitHub Discussions and private vulnerability reporting in the repository settings. Check that both contact links in the issue template work.
-- Optional: record the terminal demo GIF from the committed tape; the README hero (`docs/assets/pitbox-hero.gif`, linked to the MP4) is already in place.
+- The README links a poster to `docs/assets/pitbox-hero.mp4`, a delivery derivative of the selected v6 launch film. Check its hashes and full-length timing against the [media provenance](../../assets/README.md) before upload. Recording a separate terminal demo GIF from the committed tape is optional.
 - Set the repository social preview to `docs/assets/social-preview.png` (1280 x 640) and verify it on GitHub.
-- Run `npm audit --omit=dev` in `ui/` before each release. The 2026-11-05 audit reports seven low package entries from one `deepmerge` advisory, `GHSA-gcqx-w48m-w2h4`, via Nuxt → Nitro → `@rollup/plugin-node-resolve`. The inspected resolver uses it only to copy fixed build-time defaults, not HTTP or Skill input. No patched version is listed; the suggested Nuxt downgrade is not a patch. The server/client module-identity guard rejects `deepmerge` in shipped chunks before minification. A fresh guarded build, package inspection and package gate must pass for the actual `ui/.output` being released; an old build or clean root audit is not enough. This is a build-only disposition, not a claim that the UI dependency audit is clean.
+- Record both root `npm audit --json` and UI `npm audit --omit=dev --json` before each release. Count distinct advisory IDs separately from affected package entries. The 2026-11-13 prepatch Nuxt 4.6.3 audit had seven distinct roots: two Nuxt advisories, four Forge advisories and one `deepmerge` advisory. The corrected lock uses Nuxt 4.6.4; confirm both Nuxt findings remain absent in a fresh audit. Forge and `deepmerge` still require the separate dispositions below.
+- Require Nuxt 4.6.4 or later to address the [malformed page-path advisory](https://github.com/nuxt/nuxt/security/advisories/GHSA-r99w-jh2x-3mg9) and [development workspace-discovery advisory](https://github.com/nuxt/nuxt/security/advisories/GHSA-mjrq-cffv-q4qc). The lock includes the required Nitro 2.13.6, Archiver 8 and Rollup 4.67.4 closure while preserving unrelated versions and platform entries. Release remains conditional on fresh candidate checks. Prepatch raw malformed-path tests reproduced fixture inventory rendering while global security headers remained present; they did not demonstrate an application authorization bypass. The isolated configuration-loader tests cover workspace resolution, not HTTP file disclosure. Neither Nuxt finding is covered by a build-tool exclusion.
+- Assess Forge separately: its four recorded advisories are patched in 1.4.3. The inspected `listhen` caller uses certificate/key operations, not the affected verification, TLS-client or HTTP-parser functions. This is bounded caller inspection, not exhaustive non-reachability. Record the actual locked version; an incidental patched resolution is not permission for an independent override or upgrade.
+- Keep the unpatched `deepmerge` advisory, `GHSA-gcqx-w48m-w2h4`, visible via Nuxt → Nitro → `@rollup/plugin-node-resolve`. The inspected resolver uses it only to copy fixed build-time defaults, not HTTP or Skill input. No patched version is listed; a Nuxt downgrade is not a patch. The server/client module-identity guard rejects Forge/`listhen` and `deepmerge` in shipped chunks before minification. Renew that bounded build-only evidence with a fresh guarded build, package inspection and package gate for the actual release output; an old build or clean root audit is not enough. Do not describe the UI audit as clean while findings remain.
 - Confirm the release tag equals `v` plus the `package.json` version.
+
+## First publication
+
+Use this sequence for v0.1.0, after completing the configuration above. Each owner approval applies only to its named action; local checks do not authorize publication.
+
+1. Obtain owner approval for the reviewed public product repository with fresh Git history. Verify that it is public and matches the package repository before requesting provenance.
+2. Configure and verify both environments as described above, including protected deny terms and `NPM_BOOTSTRAP_TOKEN`. The owner checks npm identity, package-name rights and two-factor policy privately; never record credential values.
+3. Complete the Pre-release checklist, including both audits and any bounded dependency dispositions. After separate owner approval to create and push `v0.1.0`, push that matching version tag. This run only prepares; confirm its checks pass and upload is skipped.
+4. After owner authorization, start the bootstrap dispatch at the same tag. It prepares a new candidate in its own run:
+
+   ```bash
+   gh workflow run release.yml --repo elmokirk/pitbox --ref v0.1.0 -f bootstrap=true
+   ```
+
+5. Download the artifact from this dispatch. Review its manifest, hashes, product commit and tests, then approve this concrete upload in `npm-release`. The upload verifies those bytes without rebuilding.
+6. Verify registry metadata, the downloaded tarball, provenance and a fresh installation against this run's artifact. If an upload fails or its outcome is unclear, stop and inspect registry state before any retry; follow Troubleshooting below.
+7. Revoke the bootstrap token after confirmed publication and remove its protected GitHub secret.
+8. Configure and re-check the trusted publisher before a later version, which uses OIDC only. Never republish v0.1.0 to test authentication.
 
 ## Review and publish
 
-The owner reviews the release candidate, test results and package file list before approving a tag push. `.github/workflows/release.yml` accepts only a `v` tag equal to `v` plus the `package.json` version. A branch dispatch or mismatched tag fails the verification job and cannot reach publishing. For a manual retry, select the matching tag in the workflow dispatcher.
+The owner approves transmission, service settings, public visibility, tag creation and concrete npm upload at their respective milestones. `.github/workflows/release.yml` accepts only the public product repository and a tag equal to `v` plus the `package.json` version. Branch dispatches, mismatched tags and unsupported events fail before preparation. Provenance identifies the product commit; private source/export mappings stay private.
 
 After tag verification, release calls `ci.yml` from the same commit and waits for
 its full Linux, Windows and macOS matrix on Node 22 and 24, including tarball
@@ -39,13 +64,29 @@ keeps the release's CI call separate from standalone CI runs. Recommend tag
 protection for `v*`, restricting creation and changes to authorized maintainers.
 Keep owner approval before pushing any release tag.
 
-The publishing job runs in `npm-release`, installs exactly npm `11.12.1` on Node 24 without a dependency cache, and repeats the CLI, package and UI gates before `npm publish`. UI builds use the recorded Node 22 runtime. npm trusted publishing exchanges the job's short-lived OpenID Connect identity (OIDC) for publication permission and emits provenance.
+For **v0.1.0**, a tag push **only prepares** a package; it cannot upload. Once first-publication prerequisites are ready and the owner authorizes the run, explicitly dispatch at the same matching tag with `bootstrap=true`:
 
-The job packs once with the owner's deny terms and records the tarball's SHA-256.
-The package gate installs that exact tarball, checks its npm integrity before and
-after the consumer journey, and exercises its CLI and UI in an isolated home.
-Immediately before upload the workflow checks the recorded SHA-256 again and
-publishes the tarball with lifecycle scripts disabled, avoiding a second build.
+```bash
+gh workflow run release.yml --repo elmokirk/pitbox --ref v0.1.0 -f bootstrap=true
+```
+
+A v0.1.0 dispatch without bootstrap also prepares only. Bootstrap is refused for later versions and tag-push events. The bootstrap dispatch builds a new candidate in its own run; review that artifact before approving upload. It never reuses an earlier tag run's archive. Later versions select OIDC automatically at matching version tags.
+
+The `prepare` job uses `release-preparation` for protected deny terms. It runs root and UI source checks, then packs once. Prepack owns the single UI build using the recorded Node 22 runtime and enforces notices, size and leak checks. Packing and upload use Node 24 with npm `11.12.1`, without dependency caches. The package gate installs that exact tarball in an isolated home, exercises CLI/UI behavior and checks npm integrity before and after the journey. Built-UI HTTP checks follow.
+
+Preparation persists only four files as `pitbox-<version>-<run-id>-<attempt>` for seven days:
+
+- `pitbox-<version>.tgz`: the tested archive.
+- `manifest.json`: unchanged pack output with the package file list and integrity.
+- `origin.json`: public product URL/commit/tag, run/attempt, artifact name, package identity, SHA-256, SHA-512 integrity and manifest SHA-256.
+- `SHA256SUMS`: SHA-256 checksums for the archive, pack manifest and origin record.
+
+The run summary records the metadata digest; preparation passes it and the uploaded artifact ID directly to `upload`. Keep the sanitized origin record and checksum/file manifests with the release evidence. Public distribution of these records remains a separately approved release action. No HOME, configuration, deny-term or private instance files enter this artifact.
+
+**After the artifact exists**, the owner downloads it from that run, checks its manifest, hashes, product commit and tests, then approves the concrete upload in `npm-release`. Upload downloads only that artifact ID from the current run. It verifies GitHub's artifact metadata against the expected run, commit and name, then rejects unexpected/missing files, invalid metadata, unsafe filenames, changed hashes, wrong version or origin. The trusted metadata digest also rejects replacement of an archive together with its checksum file. Both artifact actions are pinned to Node 24 releases; the downloader explicitly fails on digest mismatch. Independent metadata checks also enforce source and run identity ([artifact handoff](https://docs.github.com/en/actions/tutorials/store-and-share-data)).
+
+Upload never rebuilds, packs or runs package scripts. It publishes verified bytes with `--ignore-scripts --access public --provenance`. Registry fetch retries are disabled for both upload modes. OIDC requires the GitHub identity variables and clears token credentials, including the registry auth placeholder; a failed exchange has no usable token fallback. No automatic retry or alternative authentication is attempted. If an upload fails or its outcome is unclear, stop and read registry state before deciding another action. Never reuse a published version or move its tag. After publication, compare registry metadata, downloaded tarball SHA-256/SHA-512, provenance and a fresh installation with this exact run's artifact. Local rehearsals and other OS builds can have different hashes.
+
 For a local rehearsal of an existing artifact, set `PITBOX_RELEASE_TARBALL` to its
 absolute path and `PITBOX_RELEASE_MANIFEST` to the JSON output of the same
 `npm pack --json` invocation, then run `npm run test:gate`.
@@ -55,7 +96,35 @@ Packaging and artifact checks accept npm 11's single-item JSON array and npm
 with valid file paths and sizes. The same package-content, privacy, integrity
 and 6 MB size checks still apply; the publishing job remains pinned to npm 11.12.1.
 
+## Adoption preview test failures
+
+The adoption text-preview check in `tests/harness-coverage.test.mjs` requires no
+spawn error, no termination signal, exit status exactly 0 and the existing `Next:`
+command with its plan reference. Its assertion message includes `status`,
+`error.code` and `error.message` when available, `signal`, complete `stderr` and
+`stdout`, and `elapsedMs`. Inspect these together before investigating an empty
+preview; keep the diagnostic with the failed run.
+
+Run the focused check and its diagnostic regressions from a development checkout:
+
+```bash
+node node_modules/vitest/vitest.mjs run tests/harness-coverage.test.mjs -t "diagnoses adoption text preview preparation failure|rejects an unsuccessful adoption process|prints compact group counts and clear"
+```
+
+The regressions inject `ENOSPC` and `EACCES` into temporary candidate preparation
+in real CLI children, using only disposable homes and temporary folders. Both
+must exit 1 with empty stdout and the injected error on stderr, leaving source
+and workspace bytes unchanged and no adoption preparation directories behind.
+The controls require a successful preview; the existing plan, stale-reference
+and apply checks remain in place. These injected errors exercise error handling
+without filling a disk or changing real permissions. They do not establish the
+cause of an earlier empty preview. If that run lacks process diagnostics, its
+cause remains unresolved; a later passing run does not prove a historical fix.
+The child-process deadline remains 20 seconds.
+
 ## Troubleshooting
+
+- Nuxt security update produces unrelated lockfile churn: retain the complete resolver delta and stop for integration assessment. Do not use a broad update, audit fix, deduplication or extra overrides to force completion. Preserve unrelated direct versions. The Nuxt 4.6.4 family requires Nitro 2.13.6 and its Archiver 8 closure; justify those separately from unrelated packages refreshed within unchanged ranges. Use a supported UI build runtime (Nuxt requires Node `^22.22.3 || ^24.15.0 || >=26.0.0`), without changing the root CLI engine policy. After resolving the scoped lock, build afresh, set `PITBOX_REQUIRE_BUILT_UI=1`, and run `node node_modules/vitest/vitest.mjs run tests/ui-built.test.mjs tests/nuxt-workspace.test.mjs`. Malformed page targets must return 404 without fixture inventory, ordinary page/assets must still work, and global headers must remain present. Required skipped or failed checks keep the release incomplete.
 
 - Package gate installer trace fails after installation succeeds: the gate must observe the instrumented installer child, not just the `npx skills@1.7.4` parent. Its trace matcher accepts `skills add`, npm's POSIX shell form `sh -c 'skills' add`, and the Windows command-shell wrapper. Run `node node_modules/vitest/vitest.mjs run tests/publish-gate-trace.test.mjs` for positive and negative controls without packing or installing dependencies. The real package gate still checks the consumer journey, no Python launch and no listening port before starting the UI. A `spawn git init` line in the diagnostic is process context; inspect the failed assertion before assigning a cause.
 
@@ -69,12 +138,13 @@ and 6 MB size checks still apply; the publishing job remains pinned to npm 11.12
 
   The root `npm test` run uses Vitest's [sequential project groups](https://vitest.dev/config/sequence.html#grouporder): `tests/third-party-notices.test.mjs` finishes before the other root test files start. The remaining files keep their four-worker pool. This prevents overlap within that run; other processes can still compete for resources. Every root test file remains selected once, and positional file filters continue to select only matching files. `npm run test:gate` still selects only `tests/*.gate.mjs`. The 30-second default test limit, 180-second hook limit and separate E2E, stress and UI configurations remain unchanged. To check file selection without executing tests, run `npx vitest list --filesOnly --json`; put any positional file filters before `--json`.
 
-- Tag rejected: check `package.json` at the selected tag; a branch or another version is refused.
-- Artifact integrity mismatch: stop publication. Investigate the changed archive and rebuild and test a new candidate; never replace the expected hash to bypass the check.
+- Tag/bootstrap rejected: select the exact version tag. Only an explicit v0.1.0 dispatch may request bootstrap; first-version tag pushes never upload.
+- Artifact identity/integrity rejected: stop and keep the failed run. Inspect the artifact ID, run/attempt, product SHA, file set and hashes. Do not replace expected digests or select another run's archive. New preparation requires new review before upload.
+- Artifact expired or partial rerun rejected: artifacts have a 7-day retention window; approval after expiry cannot use them. **Re-run failed jobs** may reuse preparation from an earlier attempt, which fails the current attempt binding. Keep the failed run. After any failed or unclear upload, inspect registry state first. Only if the version is confirmed unpublished, use **Re-run all jobs** or a new dispatch to prepare a fresh candidate, then obtain fresh owner approval before upload. Never blindly retry publication, reuse a published version or move its tag.
 - Invalid npm pack manifest: retain the JSON output from the exact pack invocation and check that it contains one `pitbox` entry, a tarball filename, numeric sizes and a non-empty file list. Empty, multiple or foreign package entries and malformed files are refused before artifact selection. Do not select the first entry or edit the manifest to bypass the refusal.
-- Waiting for approval: the environment's required reviewer must review the GitHub run.
+- Waiting for approval: the required reviewer checks the completed preparation artifact within its 7-day retention window before approving `npm-release`. Missing or expired artifacts, failed gates or unsupported environment protection block release; follow the recovery steps above.
 - Deny terms missing or leak scan failed: the owner corrects the environment secret or removes the finding from the source, then reviews a new candidate. Keep private terms out of issue reports.
-- Publish returns 403: re-check the trusted-publisher configuration on npmjs.com, including whether an unused configuration expired.
+- First upload returns 403 or has no token: stop; the owner privately verifies the bootstrap secret, first-package rights and two-factor policy. For later-version 403 responses, re-check the trusted-publisher configuration, direct-publish permission and expiry. Never add a token fallback or drop provenance.
 - npm rejects the identity: check the trusted publisher repository, workflow filename and environment on npmjs.com; confirm direct `npm publish` is allowed; a local test cannot verify that service configuration.
 
 Related: [Installation](../getting-started/installation.md), [JSON contract](../reference/json-contract.md), and [Security scan](../guide/security-scan.md).

@@ -3,7 +3,7 @@ title: Check workspace health
 description: Diagnose local workspace, installation targets and package health without repairing or downloading anything.
 navigation:
   group: How-To
-  order: 18
+  order: 160
 ---
 
 # Check workspace health

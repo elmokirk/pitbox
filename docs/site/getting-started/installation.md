@@ -1,16 +1,26 @@
 ---
 title: Installation
-description: Install a reviewed local archive or a published npm release and create your workspace on Node 22.20 or newer.
+description: Install Pitbox from npm and create your workspace.
 navigation:
   group: Getting Started
-  order: 1
+  order: 10
 ---
 
 # Installation
 
-The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx once; local workspace operations work offline, but npm may contact its registry on later syncs, and remote imports, source updates and explicit update checks still need network.
+Install Pitbox from npm, then create your workspace. You need Node.js 22.20+ and npm. Git enables workspace history.
 
-You need Node.js 22.20+ and its bundled npm. Git is recommended for workspace history.
+## Install from npm
+
+```bash
+npm install --global pitbox
+pitbox --version
+```
+
+For a coding agent setting up Pitbox for its user, follow [Agent setup: start here](./agent-setup.md).
+
+The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx. Local workspace operations work offline. Later syncs may contact npm; remote imports, source updates and explicit update checks need network.
+
 Python is not required for the shipped CLI, MCP server or bundled UI. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported harnesses](../reference/harnesses.md) for the six global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
 
 Configure Git once before your first commit, using your own identity:
@@ -24,38 +34,7 @@ Check them with `node --version`, `npm --version` and `git --version`.
 
 The CLI has exactly two direct runtime dependencies: `@clack/prompts` and `yaml`. The optional UI is bundled with [third-party code](../../../THIRD-PARTY-NOTICES.md); the pinned `skills@1.7.4` installer is a separate tool invoked during sync.
 
-## Install a reviewed local archive before npm publication
-
-For an unpublished candidate, use the exact local `.tgz` archive supplied by the maintainer, together with its source commit, package version and SHA-256 checksum. Installing the registry name before publication does not select that candidate.
-
-Open a fresh terminal in the folder containing your reviewed artifacts. Replace the example archive path below with the supplied local path. First print its SHA-256 checksum and compare it with the maintainer's recorded value; stop if they differ:
-
-```bash
-node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-0.1.0.tgz"
-```
-
-After the checksum matches, install that same archive:
-
-```bash
-npm install --global --ignore-scripts "./artifacts/pitbox-0.1.0.tgz"
-pitbox --version
-```
-
-Check that the version matches the handoff. Use `Get-Command pitbox -All` in PowerShell or `command -v pitbox` in bash/zsh to confirm that your terminal uses the new installation rather than an older checkout link. The archive includes the built UI; this install does not rebuild it. npm may still fetch the CLI's dependencies.
-
-A source clone alone is not the reviewed archive. Maintainers follow [Release to npm](../how-to/release-to-npm.md) to prepare and test it: locked root and UI dependencies, the prepack UI build, reviewed third-party notices, protected deny-term input, leak scan and the package gate are prerequisites. Running `npm pack` alone from an arbitrary checkout is not this acceptance path. Continue with **Create your workspace** below after installing the archive.
-
-## Install a published npm release
-
-After the npm publication milestone, the normal installation is:
-
-```bash
-npm i -g pitbox
-```
-
 ## Create your workspace
-
-After either installation path:
 
 ```bash
 pitbox init
@@ -82,3 +61,30 @@ follow [Contributing](../../../CONTRIBUTING.md).
 - [Quickstart](./quickstart.md) for your first staged Skill.
 - [Core concepts](../guide/core-concepts.md) for the registry model.
 - [Troubleshooting](../how-to/troubleshoot.md) for setup errors.
+
+## Maintainers: pre-release installation
+
+This section is for maintainers testing an unpublished release. Users install from npm above.
+
+### Install a reviewed local archive before npm publication
+
+For an unpublished candidate, use the exact local `.tgz` archive supplied by the maintainer, together with its source commit, package version and SHA-256 checksum. Installing the registry name before publication does not select that candidate.
+
+Open a fresh terminal in the folder containing your reviewed artifacts. Replace the example archive path below with the supplied local path. First print its SHA-256 checksum and compare it with the maintainer's recorded value; stop if they differ:
+
+```bash
+node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-0.1.0.tgz"
+```
+
+After the checksum matches, install that same archive. Use `--ignore-scripts` to
+skip npm lifecycle scripts during installation; the reviewed archive already
+contains the built UI, so it does not need an install-time rebuild:
+
+```bash
+npm install --global --ignore-scripts "./artifacts/pitbox-0.1.0.tgz"
+pitbox --version
+```
+
+Check that the version matches the handoff. Use `Get-Command pitbox -All` in PowerShell or `command -v pitbox` in bash/zsh to confirm that your terminal uses the new installation rather than an older checkout link. The archive includes the built UI; this install does not rebuild it. npm may still fetch the CLI's dependencies.
+
+A source clone alone is not the reviewed archive. Maintainers follow [Release to npm](../how-to/release-to-npm.md) to prepare and test it: locked root and UI dependencies, the prepack UI build, reviewed third-party notices, protected deny-term input, leak scan and the package gate are prerequisites. Running `npm pack` alone from an arbitrary checkout is not this acceptance path. Continue with [Create your workspace](#create-your-workspace) above after installing the archive.

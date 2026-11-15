@@ -4,6 +4,7 @@ import path from 'node:path'
 import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { createWorkspaceFixture } from '../../../tests/fixtures/workspace.mjs'
+import { hashTree } from '../../../scripts/lib/hashing.mjs'
 
 let root: string
 const event: any = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } }
@@ -17,6 +18,8 @@ beforeEach(() => {
   vi.stubEnv('PITBOX_ROOT', root)
   vi.stubEnv('HOME', home)
   vi.stubEnv('USERPROFILE', home)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(home, '.claude'))
+  vi.stubEnv('XDG_CONFIG_HOME', path.join(home, '.config'))
   vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
   vi.stubGlobal('createError', (error: any) => Object.assign(new Error(error.statusMessage), error))
   const headers: Record<string, string> = { host: '127.0.0.1:4341', origin: 'http://127.0.0.1:4341', 'content-type': 'application/json', 'content-length': '200' }
@@ -63,66 +66,75 @@ it('keeps the fresh Manage snapshot after a read-only action and rejected execut
   expect(stored()).toBe(before)
 }, 30000)
 
-it.each(['manageInstall', 'manageRemove'] as const)('rejects an audit overlapping %s and reuses only the post-write snapshot', async kind => {
+it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit publication, then explicitly applies and checks the new snapshot', async kind => {
   const api = await import('../../server/utils/pitbox')
   const manage = (await import('../../server/api/manage-state.get')).default
   const preview = (await import('../../server/api/actions/preview.post')).default
   const execute = (await import('../../server/api/actions/execute.post')).default
-  async function apply(action: 'manageInstall' | 'manageRemove') {
+  async function prepare(action: 'manageInstall' | 'manageRemove') {
     const intent = { kind: action, names: ['sample-skill'], targets: ['pi'] }
     vi.stubGlobal('readBody', async () => ({ intent }))
     const plan = await preview(event)
-    vi.stubGlobal('readBody', async () => ({ intent, plan_ref: plan.plan_ref }))
+    return { intent, plan_ref: plan.plan_ref }
+  }
+  async function apply(action: 'manageInstall' | 'manageRemove') {
+    const body = await prepare(action)
+    vi.stubGlobal('readBody', async () => body)
     expect((await execute(event)).errors).toEqual([])
   }
   if (kind === 'manageRemove') await apply('manageInstall')
+  const body = await prepare(kind)
+  const canonical = path.join(root, 'skills/active/meta/sample-skill')
+  const installation = path.join(root, 'test-home/.pi/agent/skills/sample-skill')
+  const canonicalHash = hashTree(canonical), installedHash = kind === 'manageRemove' ? hashTree(installation) : null
+  const logFile = path.join(root, 'registry/operations.jsonl')
+  const logBefore = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : ''
   const hook = path.join(root, 'pause.mjs')
-  const ready = path.join(root, 'ready'), resume = path.join(root, 'resume')
-  // Pause publication after every read, without holding the UI mutation lock.
+  // A synchronous pipe barrier pauses the real CLI immediately before rename.
+  // The parent releases it only after checking the confirmed writer's refusal.
   fs.writeFileSync(hook, `
     import fs from 'node:fs';
     import { syncBuiltinESMExports } from 'node:module';
-    let readSkill = false;
-    const read = fs.readFileSync, RealDate = Date;
-    fs.readFileSync = function(file, ...args) {
-      if (String(file).replaceAll('\\\\', '/').endsWith('/sample-skill/SKILL.md')) readSkill = true;
-      return read(file, ...args);
+    const rename = fs.renameSync;
+    fs.renameSync = function(from, to) {
+      if (String(to).replaceAll('\\\\', '/').endsWith('/registry/harness-audit.json')) {
+        fs.writeSync(2, 'AUDIT_PAUSED\\n');
+        if (fs.readSync(0, Buffer.alloc(1), 0, 1, null) !== 1) throw new Error('Audit barrier closed');
+      }
+      return rename(from, to);
     };
     syncBuiltinESMExports();
-    globalThis.Date = class extends RealDate {
-      constructor(...args) {
-        if (readSkill && new Error().stack.includes('harnessAuditCommand')) {
-          fs.writeFileSync(process.env.AUDIT_READY, 'ready');
-          const start = Date.now();
-          while (!fs.existsSync(process.env.AUDIT_RESUME)) {
-            if (Date.now() - start > 20000) throw new Error('Audit barrier timed out');
-            Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
-          }
-        }
-        super(...args);
-      }
-    };
   `)
   const child = spawn(process.execPath, [path.join(api.PACKAGE_ROOT, 'scripts/skillctl.mjs'), 'harness', 'audit', '--json'], {
-    cwd: root, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...process.env, NODE_OPTIONS: '--import=' + pathToFileURL(hook).href, AUDIT_READY: ready, AUDIT_RESUME: resume }
+    cwd: root, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], timeout: 20000,
+    env: { ...process.env, NODE_OPTIONS: (process.env.NODE_OPTIONS || '') + ' --import=' + pathToFileURL(hook).href }
   })
   let stdout = '', stderr = ''
   child.stdout.on('data', chunk => { stdout += chunk })
   child.stderr.on('data', chunk => { stderr += chunk })
   const done = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve) })
+  const ready = new Promise<void>((resolve, reject) => {
+    child.stderr.on('data', () => { if (stderr.includes('AUDIT_PAUSED')) resolve() })
+    void done.then(code => reject(new Error('Audit exited before barrier: ' + code + ' ' + stderr)), reject)
+  })
   try {
-    const start = Date.now()
-    while (!fs.existsSync(ready)) {
-      if (Date.now() - start > 15000) throw new Error('Audit not ready: ' + stderr)
-      await new Promise(resolve => setTimeout(resolve, 10))
-    }
-    await apply(kind)
-    fs.writeFileSync(resume, 'resume')
+    await ready
+    vi.stubGlobal('readBody', async () => body)
+    await expect(execute(event)).rejects.toMatchObject({ statusCode: 503, data: { errors: [expect.objectContaining({ code: 'workspace-busy' })] } })
+    expect(hashTree(canonical)).toBe(canonicalHash)
+    expect(kind === 'manageRemove' ? hashTree(installation) : null).toBe(installedHash)
+    expect(fs.existsSync(installation)).toBe(kind === 'manageRemove')
+    expect(fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '').toBe(logBefore)
+    child.stdin.end('x')
     expect(await done, stderr).toBe(0)
     const old = JSON.parse(stdout).data
     expect(old.skills.find((row: any) => row.name === 'sample-skill').targets.pi.kind).toBe(kind === 'manageInstall' ? 'missing' : 'copy')
+    expect(fs.existsSync(path.join(root, 'private/local/ui-actions.lock'))).toBe(false)
+    // Only an explicit new preview and confirmation can change installations.
+    await apply(kind)
     expect(fs.existsSync(path.join(root, 'test-home/.pi/agent/skills/sample-skill/SKILL.md'))).toBe(kind === 'manageInstall')
+    expect(hashTree(canonical)).toBe(canonicalHash)
+    if (kind === 'manageInstall') expect(hashTree(installation)).toBe(canonicalHash)
     expect((await manage(event)).skills[0].targets.pi.kind).toBe(kind === 'manageInstall' ? 'copy' : 'missing')
     expect(api.auditSnapshotInvalidated(old.started)).toBe(true)
     const rebuilt = stored()
@@ -130,7 +142,7 @@ it.each(['manageInstall', 'manageRemove'] as const)('rejects an audit overlappin
     await manage(event)
     expect(stored()).toBe(rebuilt)
   } finally {
-    fs.writeFileSync(resume, 'resume')
+    if (!child.stdin.writableEnded) child.stdin.end('x')
     await done
     child.kill()
   }

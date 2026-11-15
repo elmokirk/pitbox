@@ -5,18 +5,31 @@ import { parseSourceInput } from '../../utils/sourceInput'
 import { CANDIDATE_PAGE_SIZE, pageCount } from '../../utils/view/paging'
 import { canActivate } from '../../utils/view/skillPath'
 import PagerNav from '../PagerNav.vue'
+import ImportOptions from './ImportOptions.vue'
+import { importSelection } from '../../utils/importSelection'
+import { MAX_UPLOAD } from '#shared/constants'
 const props = defineProps<{ raw: RawItem[]; candidates: RegistrySkill[]; busy: boolean }>()
-const emit = defineEmits<{ ingest: [source: { source: string; skill?: string }]; activate: [name: string]; staged: [] }>()
+const emit = defineEmits<{ ingest: [source: { source: string; skill?: string; rename?: string }]; activate: [name: string]; staged: [] }>()
 const feedback = useFeedback()
 const url = ref('')
+const selectedSkill = ref('')
+const targetName = ref('')
 const parsed = computed(() => { try { return parseSourceInput(url.value) } catch { return null } })
 const parsedLabel = computed(() => parsed.value ? `Will import ${parsed.value.skill || 'Skills'} from ${new URL(parsed.value.source).host}${new URL(parsed.value.source).pathname}` : '')
 function importSource() {
-  try { emit('ingest', parseSourceInput(url.value)) }
+  try { emit('ingest', importSelection(parseSourceInput(url.value).source, selectedSkill.value, targetName.value)) }
   catch (cause) { message.value = feedback.failure('Review import', cause) }
 }
+watch(parsed, value => { selectedSkill.value = value?.skill || '' })
 const file = shallowRef<File | null>(null)
-const picker = ref<HTMLInputElement>()
+const fileError = ref('')
+function selectFile(value: File | null | undefined) {
+  file.value = null
+  fileError.value = value && !/\.(zip|skill)$/i.test(value.name) ? 'Choose one ZIP or .skill file.'
+    : value && value.size > MAX_UPLOAD ? 'File exceeds the 10 MiB upload limit.' : ''
+  if (!fileError.value) file.value = value || null
+}
+function rejectFile() { file.value = null; fileError.value = 'Choose one ZIP or .skill file.' }
 const uploading = ref(false)
 const message = ref('')
 const query = ref('')
@@ -28,17 +41,19 @@ const pages = computed(() => pageCount(filtered.value.length, CANDIDATE_PAGE_SIZ
 const tabs = [{ label: 'Add a source', slot: 'source', value: 'source' }, { label: 'Staged files', slot: 'files', value: 'files' }, { label: 'Review candidates', slot: 'candidates', value: 'candidates' }]
 async function upload() {
   if (!file.value || uploading.value || props.busy) return
-  uploading.value = true; message.value = ''
   try {
+    const selection = importSelection('', selectedSkill.value, targetName.value)
+    selectFile(file.value)
+    if (!file.value) return
+    uploading.value = true; message.value = ''
     const form = new FormData()
     form.append('file', file.value, file.value.name)
     const result = await $fetch<{ staged: string[] }>('/api/ingest/upload', { method: 'POST', body: form })
     if (result.staged.length !== 1 || !result.staged[0]) throw new Error('Upload returned no file. Try again.')
     message.value = `Uploaded ${result.staged.join(', ')}. Preparing import review.`
     file.value = null
-    if (picker.value) picker.value.value = ''
     emit('staged')
-    emit('ingest', { source: `ingest/raw/${result.staged[0]}` })
+    emit('ingest', { ...selection, source: `ingest/raw/${result.staged[0]}` })
   }
   catch (cause) { message.value = feedback.failure('Upload file', cause) }
   finally { uploading.value = false }
@@ -50,9 +65,9 @@ watch(query, () => { page.value = 1 })
     <UTabs v-model="tab" :items="tabs" variant="link" :ui="{ content: 'pt-6', list: 'flex-wrap h-auto', trigger: 'flex-none whitespace-normal grow justify-center' }">
       <template #source>
         <div class="intake-form"><h2>Add a Skill source</h2><p class="text-sm text-muted">Import a GitHub or skills.sh link, or upload a ZIP / .skill file. You review the candidate before activation.</p>
-          <form class="source-url-form flex flex-wrap gap-2 items-end" @submit.prevent="importSource"><UFormField label="Source link or skills.sh command" class="w-full sm:w-auto grow"><UInput v-model="url" type="text" class="w-full" placeholder="https://github.com/org/repo" required /></UFormField><UButton type="submit" label="Review import" :disabled="busy || !url.trim()" /></form>
+          <form class="source-url-form grid gap-4" @submit.prevent="importSource"><UFormField label="Source link or skills.sh command"><UInput v-model="url" type="text" class="w-full" placeholder="https://github.com/org/repo" required /></UFormField><ImportOptions v-model:skill="selectedSkill" v-model:rename="targetName" :disabled="busy" /><div class="sb-action-row"><UButton type="submit" label="Review import" :disabled="busy || !url.trim()" /></div></form>
           <p v-if="parsedLabel" role="status" class="text-sm text-muted">{{ parsedLabel }}</p>
-          <div class="upload"><UFormField label="Or upload a file" description="ZIP or .skill, up to 10 MiB. Upload stores a file; it does not install it."><input ref="picker" class="file-picker" type="file" accept=".zip,.skill" @change="file = ($event.target as HTMLInputElement).files?.[0] || null" /></UFormField><p v-if="file" role="status" class="text-sm break-all">Selected: {{ file.name }}</p><UButton color="primary" icon="i-lucide-upload" label="Upload and review" :loading="uploading" :disabled="!file || busy || uploading" @click="upload" /></div>
+          <div class="upload"><UFormField label="Or upload a file" description="Upload stores a file; it does not install it."><UFileUpload :model-value="file" accept=".zip,.skill" :multiple="false" :dropzone="true" :disabled="busy || uploading" :file-image="false" layout="list" position="inside" label="Drop a ZIP or .skill file here, or choose a file" description="One ZIP or .skill file, up to 10 MiB." class="w-full min-h-36" @update:model-value="selectFile" @reject="rejectFile"><template #file-name="{ file: selectedFile }"><UTooltip :text="selectedFile.name"><span tabindex="0" class="block truncate">{{ selectedFile.name }}</span></UTooltip></template></UFileUpload></UFormField><p v-if="fileError" role="alert" class="text-sm text-error">{{ fileError }}</p><UButton color="primary" icon="i-lucide-upload" label="Upload and review" :loading="uploading" :disabled="!file || busy || uploading" @click="upload" /></div>
           <p v-if="message" role="status" class="sb-notice">{{ message }}</p>
         </div>
       </template>
@@ -70,7 +85,5 @@ watch(query, () => { page.value = 1 })
 .intake-form { max-width: 680px; display: grid; gap: 20px; }
 .upload { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid var(--sb-line); }
 .upload > :last-child { justify-self: start; }
-.file-picker { display: block; font-size: 13px; padding: 8px 0; width: 100%; }
-.file-picker::file-selector-button { background: var(--sb-hover); border: 1px solid var(--sb-line); border-radius: var(--sb-radius); padding: 6px 10px; margin-right: 10px; cursor: pointer; }
 .source-list li { display: flex; align-items: center; gap: 12px; padding: 12px 4px; border-bottom: 1px solid var(--sb-line); font-size: 14px; }
 </style>

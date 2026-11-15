@@ -3,14 +3,14 @@ title: Quickstart
 description: Add and install a Skill in one run, or review staging, activation and sync separately.
 navigation:
   group: Getting Started
-  order: 2
+  order: 40
 ---
 
 # Quickstart
 
-The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx once; local workspace operations work offline, but npm may contact its registry on later syncs, and remote imports, source updates and explicit update checks still need network.
+The external import and first sync below need network access. See [Installation](installation.md) for the pinned installer and offline limits.
 
-Start with [Installation](./installation.md) and a workspace from `pitbox init`. For the fastest first success, sync the bundled active `pitbox` Skill as shown in the [README](../../../README.md). This walkthrough follows the README's external-repository example.
+Start with [Installation](./installation.md) and a workspace from `pitbox init`. For the fastest first success, sync the bundled active `pitbox` Skill as shown in the [README](../../../README.md). This guide covers the next step, adding your own Skills.
 
 If you already have Skills installed in your agents, start with [adoption](./create-a-workspace.md#bring-installed-skills-into-the-workspace): review one to three of your own Skills, then bring in the rest with `adopt --all`. Existing installations stay untouched; activation and sync are separate choices.
 
@@ -42,7 +42,7 @@ pitbox add "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impecc
 cat add-plan.json
 ```
 
-After reviewing the plan, apply the same source and options with its plan reference:
+A plan reference identifies the exact preview you reviewed. After reviewing the plan, apply the same source and options with its plan reference:
 
 ```bash
 plan_ref=$(node -p "JSON.parse(require('node:fs').readFileSync('add-plan.json','utf8')).data.plan_ref")
@@ -53,7 +53,7 @@ A changed source, registry or destination plan is refused; request a fresh previ
 
 ## Optional: review each stage separately
 
-This is an alternative to the add examples above, using the same Skill name. If you completed an add-and-install example here or in the README, skip this section: the Skill is already imported, active and installed. Use the steps below for a fresh Skill when you want to review the staged content before activation. If you staged it but declined installation, continue at step 2.
+This section is an alternative way to import `pbakaus-impeccable`. Skip it only if you already imported and installed that Skill using an example above. The README walkthrough installs the bundled `pitbox` Skill and does not replace these steps. Use the steps below for a fresh Skill when you want to review the staged content before activation. If you staged it but declined installation, continue at step 2.
 
 ### 1. Stage one Skill
 
@@ -61,10 +61,10 @@ Use a source you trust. This selects one folder so the upstream repository's cop
 
 ```bash
 cd ~/pitbox
-pitbox ingest-from "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable --yes
+pitbox ingest-from "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable
 ```
 
-Pitbox scans and stages the Skill under `skills/in-progress/`, recording its source URL and commit. Review the plan and findings before confirming in a terminal; `--yes` confirms without a prompt. Other accepted inputs include `owner/repo`, a pasted `npx skills add owner/repo` command, a skills.sh URL, a folder, a ZIP or a `.skill` file. Use `pitbox adopt` for existing harness installations.
+Pitbox scans and stages the Skill under `skills/in-progress/`, recording its source URL and commit. Review the plan and findings before confirming in a terminal. Other accepted inputs include `owner/repo`, a pasted `npx skills add owner/repo` command, a skills.sh URL, a folder, a ZIP or a `.skill` file. Use `pitbox adopt` for existing harness installations.
 
 ### 2. Validate and review
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { skillSource } from '../../utils/skillSource'
 import type { ActionIntent, AuditSkill, RegistrySkill } from '#shared/types/pitbox'
 import SkillColumnMenu from './SkillColumnMenu.vue'
 import { FILTER_COLUMNS, type FilterColumn, type SkillSort } from '../../utils/skillColumnMenu'
@@ -12,6 +13,8 @@ import { installChips } from '../../utils/view/installChips'
 import LifecycleBadge from '../LifecycleBadge.vue'
 import { columnLabel } from '../../utils/view/tableColumns'
 import { useTableColumns } from '../../composables/view/useTableColumns'
+import AuditStatus from '../installations/AuditStatus.vue'
+import type { AuditLoadState } from '../../composables/useAuditObservation'
 
 const props = defineProps<{
   facetRows?: RegistrySkill[]
@@ -21,6 +24,7 @@ const props = defineProps<{
   selected: string[]
   selectionRows?: RegistrySkill[]
   auditRows: AuditSkill[] | null
+  auditState?: AuditLoadState
   harnesses: string[]
   phrase: string
   descriptionOnly: boolean
@@ -84,9 +88,10 @@ function read(event: MouseEvent, name: string) {
                 <UBadge v-if="updateNames?.includes(skill.name)" color="warning" class="ml-2">Update available</UBadge>
                 <LifecycleBadge v-if="skill.lifecycle !== 'active' && !columns.includes('lifecycle')" :lifecycle="skill.lifecycle" />
               </template>
-              <div v-else-if="column === 'installations'" class="install-chips" role="group" :aria-label="`Installations of ${skill.name}`">
+              <div v-else-if="column === 'installations'" class="install-chips" role="group" :aria-label="`Installations of ${skill.name}`" :aria-busy="auditState === 'loading' || auditState === 'refreshing'">
+                <AuditStatus :state="auditState || (auditRows && harnesses.length ? 'ready' : 'unknown')" :previous="!!auditRows && !!auditState && auditState !== 'ready'" />
                 <InstallStateLabel v-for="chip in installChips(auditByName.get(skill.name), harnesses)" :key="chip.harness" :chip="chip" compact />
-                <span v-if="!harnesses.length" class="tool-more">-</span>
+                <AuditStatus v-if="!harnesses.length && auditState === 'ready'" state="unknown" />
               </div>
               <LifecycleBadge v-else-if="column === 'lifecycle'" :lifecycle="skill.lifecycle" />
               <span v-else-if="column === 'labels'" class="cell-plain">{{ skill.labels?.length ? skill.labels.join(', ') : '-' }}</span>
@@ -94,7 +99,7 @@ function read(event: MouseEvent, name: string) {
               <span v-else-if="column === 'packs'" class="cell-plain">{{ skill.packs?.length ? skill.packs.join(', ') : '-' }}</span>
               <time v-else-if="column === 'added' || column === 'updated'" class="cell-plain" :datetime="skill[column] || undefined">{{ skill[column]?.slice(0, 10) || '-' }}</time>
               <span v-else-if="column === 'updated_by'" class="cell-plain" :title="skill.updated_by?.startsWith('mcp:') ? 'reported by the client' : undefined">{{ skill.updated_by || 'unknown (before v0.1)' }}<span v-if="skill.updated_by?.startsWith('mcp:')" class="text-xs text-muted"> (reported by the client)</span></span>
-              <span v-else-if="column === 'source'" class="cell-plain"><a v-if="/^https?:\/\//i.test(skill.origin_url || '')" :href="skill.origin_url!" target="_blank" rel="noopener noreferrer" class="underline" :title="skill.origin_url!">{{ skill.origin_url!.replace(/^https?:\/\/(www\.)?/i, '') }}</a><template v-else>{{ skill.origin || '-' }}</template></span>
+              <span v-else-if="column === 'source'" class="cell-plain"><a v-if="skillSource(skill).href" :href="skillSource(skill).href" target="_blank" rel="noopener noreferrer" class="underline">{{ skillSource(skill).label }}</a><template v-else>{{ skillSource(skill).label }}</template></span>
               <span v-else-if="column === 'layer'" class="cell-plain">{{ skill.layer || '-' }}</span>
               <span v-else class="cell-plain">{{ skill[column as 'author' | 'version' | 'lifecycle'] || '-' }}</span>
             </td>

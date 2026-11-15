@@ -78,7 +78,7 @@ SPDX: MIT
 
 License text: [LICENSE](#license-text-7).
 
-### @nuxt/nitro-server @ 4.6.3
+### @nuxt/nitro-server @ 4.6.4
 
 SPDX: MIT
 
@@ -276,7 +276,7 @@ SPDX: BSD-2-Clause
 
 License text: [LICENSE](#license-text-24).
 
-### exsolve @ 1.1.3
+### exsolve @ 1.2.0
 
 SPDX: MIT
 
@@ -420,7 +420,7 @@ SPDX: MIT
 
 License text: [LICENCE](#license-text-44).
 
-### nitropack @ 2.13.5
+### nitropack @ 2.13.6
 
 SPDX: MIT
 
@@ -444,7 +444,7 @@ SPDX: MIT
 
 License text: [LICENSE](#license-text-48).
 
-### nuxt @ 4.6.3
+### nuxt @ 4.6.4
 
 SPDX: MIT
 
@@ -600,7 +600,7 @@ SPDX: MIT
 
 License text: [LICENSE](#license-text-64).
 
-### unrouting @ 0.3.1
+### unrouting @ 0.3.2
 
 SPDX: MIT
 

@@ -188,6 +188,8 @@ describe.skipIf(!realRepo)('export product (this repository)',()=>{
     expect(files).toContain('scripts/skillctl.mjs');
     expect(files).toContain('ui/nuxt.config.ts');
     expect(files).toContain('ui/server/utils/pitbox.ts');
+    for(const file of ['docs/site/guide/workspaces.md','docs/assets/pitbox-mark.svg','docs/assets/pitbox-hero-poster.png','docs/assets/pitbox-hero.mp4'])expect(files).toContain(file);
+    expect(files).not.toContain('docs/assets/pitbox-hero.gif');
     expect(files).not.toContain('ui/public/landing/demo-skills-list.png');
     expect(files).not.toContain('export-allowlist.txt');
     expect(files).toContain('.gitattributes');

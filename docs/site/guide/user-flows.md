@@ -3,7 +3,7 @@ title: User Flows
 description: "What you can do with Pitbox, step by step, in the local UI and the CLI."
 navigation:
   group: Guide
-  order: 3
+  order: 60
 ---
 
 # User flows
@@ -25,7 +25,7 @@ Agent and install target labels show a logo and short name throughout the UI, in
 | Word | Meaning |
 |---|---|
 | Workspace | Your Git-versioned Pitbox folder. It holds the one canonical copy of every Skill. |
-| Staged for review | In the workspace, installed nowhere yet (`lifecycle: in-progress`). |
+| Staged for review | In the workspace, waiting for your review (`lifecycle: in-progress`). Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. |
 | Active | Allowed to be installed (`lifecycle: active`). |
 | Retired | Manually marked `lifecycle: deprecated`; kept and blocked from new installs. Existing copies may remain. Turn off returns a Skill to Staged for review instead. |
 | Install target | A Skills folder Pitbox writes to: Claude Code (`~/.claude/skills`), General agents (`~/.agents/skills`, read by Codex, Cursor, GitHub Copilot, OpenCode and Pi), and the own folders of Pi, OpenCode, Cursor and GitHub Copilot when those agents are set up on your machine. |
@@ -38,8 +38,11 @@ flowchart TD
   A[npm i -g pitbox] --> B[pitbox init ~/pitbox]
   B --> C{Bring your installed Skills into Pitbox?}
   C -- "Later (default)" --> D[Installations lists them as Not in your workspace yet]
-  C -- "Yes" --> E[Preview: one copy per name, identical copies grouped, differing copies skipped]
-  E --> F{Confirm}
+  C -- "Yes in CLI init" --> E[Preview: identical copies grouped, differing copies skipped]
+  C -- "Bring them in in the app" --> S[Select whole units and choose differing sources]
+  S --> R[Review selected units and strict scan]
+  R --> F{Confirm}
+  E --> F
   F -- yes --> G[All staged. Your installed files stay untouched]
   F -- no --> D
   D --> H[Pick one: Bring into workspace]
@@ -47,9 +50,9 @@ flowchart TD
   H --> I
 ```
 
-- UI: on first start the Skills page offers `Bring them in as staged Skills` or `Later`.
+- UI: on first start the Skills page offers `Bring them in as staged Skills` or `Later`. Bring them in opens the full installed-source catalog with nothing selected. Choose whole units and sources, then review the strict scan and confirm.
 - CLI: `pitbox init --adopt all` previews workspace creation and the adoption plan together, including skipped differing copies and scan findings. Copy its final `Next:` command to create and stage. Or later `pitbox adopt --all`; one at a time `pitbox adopt <name>` or `pitbox adopt --path <folder>`.
-- Names with differing copies are skipped and listed. Compare and choose one in [Installations](#5-keep-installations-healthy).
+- CLI adoption without a selection skips differing copies. In the app, compare and choose a source before reviewing the selected batch. See [Select installed sources](../reference/adoption-selection.md).
 
 ## 2. Add a Skill from a source
 
@@ -68,7 +71,7 @@ flowchart TD
 - UI file upload: choose a ZIP or .skill file, check the displayed filename, then select **Upload and review**. Pitbox uploads the file and opens its import review immediately. Confirm that review to stage the Skill. A failed upload keeps your selection for retry.
 - CLI: `pitbox ingest-from <link-or-file> --skill <name>` (omit `--skill <name>` to review every Skill in the source) or `pitbox add <owner>/<repo>`.
 - Finding badges and summary counts use blue for low, yellow for medium or warning, and red for high or critical. The same colours appear in Skill details, import reviews, activation reviews and agent request reviews.
-- High scan findings block activation in strict mode. See [Security scan](security-scan.md).
+- Review scan findings before activation. Activation changes lifecycle; installation enforces the sync scan policy. Strict sync blocks high findings and stale receipts. See [Security scan](security-scan.md).
 
 ## 3. Choose where Skills are installed
 
@@ -137,7 +140,7 @@ flowchart TD
   F --> H[Installed copies are now older: roll out with flow 3 or 5]
 ```
 
-- Lifecycle requests record the decision only. Choose **Review activation**, **Review installation** or **Review removal** afterwards to preview the requested Skill and targets, then confirm separately.
+- Lifecycle and sync requests record the decision only. Choose **Review activation**, **Review installation** or **Review removal** afterwards to preview the requested Skill and targets, then confirm separately.
 - High findings block approval unless you record a reason (`--allow-findings`).
 - CLI: `pitbox requests list`, `pitbox requests show <id> --diff`, `pitbox requests approve <id>` or `pitbox requests deny <id>`. See [Review agent requests](../how-to/review-agent-requests.md).
 

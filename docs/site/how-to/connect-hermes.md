@@ -3,7 +3,7 @@ title: Connect Hermes Agent
 description: Let Hermes read shared Skills and use the local Pitbox MCP server through its own configuration.
 navigation:
   group: How-To
-  order: 26
+  order: 130
 ---
 
 # Connect Hermes Agent

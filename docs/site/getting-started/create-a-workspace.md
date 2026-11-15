@@ -3,12 +3,12 @@ title: Create a workspace
 description: Run pitbox init to create a Git-versioned Pitbox workspace with one example Skill, then sync it and check status.
 navigation:
   group: Getting Started
-  order: 3
+  order: 30
 ---
 
 # Create a workspace
 
-The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx once; local workspace operations work offline, but npm may contact its registry on later syncs, and remote imports, source updates and explicit update checks still need network.
+Install the CLI first using [Installation](installation.md). Creating an empty workspace does not install Skills in agents or fetch the sync installer.
 
 > `pitbox init [path]` turns an empty or new folder into a working Pitbox workspace in one step. It never writes into a harness.
 
@@ -31,6 +31,13 @@ pitbox init ./my-skills --yes --json
 
 ## Bring installed Skills into the workspace
 
+Adopted Skills have no known upstream source, so **Check for updates** / `pitbox update --all` skips them until you [record a verified source URL and commit](../reference/adoption-selection.md#record-a-verified-upstream-source).
+
+In the local app, open **Skills → Inventory actions → Bring installed Skills**
+to select whole units before staging. Choose a source for divergent copies, compare
+files, then review the strict scan and confirm the selected batch. See
+[Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app).
+
 At the end of interactive init, Pitbox asks: `Found N Skills installed in your agents. Bring them into Pitbox as staged Skills now? [y/N]`. No is the default. Yes opens the `adopt --all` preview with scan findings and asks for confirmation again. Installed files stay untouched.
 
 Scripts choose `--adopt all|none` (default `none`). `--json` never prompts:
@@ -52,6 +59,12 @@ pitbox adopt --all --require-plan --expect PLAN_REF --yes --json # replace PLAN_
 Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch stages at most 500 Skills and reports `remaining`. Run it again for the next batch. Newly staged Skills have lifecycle `in-progress`; review before activation and installation.
 
 Start with one to three Skills using `pitbox adopt` to list candidates and `pitbox adopt your-skill --require-plan --json` to preview one. Then use the batch for the rest. Adoption leaves every installed copy intact. Activation and sync are separate steps: choose only the install folders you intend to manage, rather than syncing the whole collection into every agent. General agents is shared by five supported harnesses; see [install targets](../how-to/install-targets.md).
+
+To leave problematic units out and choose reviewed divergent copies, first run
+`pitbox adopt --all --catalog --json`. Its early catalog includes nested member
+conflicts and per-source errors without normalizing every candidate. Then use
+[`--sources` for an explicit selected batch](../reference/adoption-selection.md).
+The selection preview runs the content scan; the catalog alone does not.
 
 ## What it creates
 

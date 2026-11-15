@@ -7,6 +7,8 @@ import { filterByInstallMode, type InstallMode } from '../utils/skillTableFilter
 
 import { sortSkills, type SkillSort } from '../utils/skillColumnMenu'
 import { tagVocabulary } from '../utils/skillTags'
+import { useAuditObservation } from './useAuditObservation'
+import { filterBySource } from '../utils/skillSource'
 
 const param = (value: unknown) => typeof value === 'string' ? value : ''
 
@@ -18,9 +20,10 @@ export function useSkillCatalog() {
   const auditRequest = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit' })
   const { data: packs } = useLazyFetch<PacksResponse>('/api/packs', { key: 'packs' })
   const { data, pending: registryPending, error, refresh: refreshRegistry } = registryRequest
-  const { data: audit, refresh: refreshAudit } = auditRequest
+  const { pending: auditPending, error: auditError, refresh: refreshAudit } = auditRequest
   const view = useState('pitbox:catalog-view', () => ({
     query: param(route.query.q),
+    sourceQuery: param(route.query.source),
     facets: {
       areas: param(route.query.areas).split(',').filter(Boolean),
       tags: param(route.query.tags).split(',').filter(Boolean),
@@ -33,11 +36,14 @@ export function useSkillCatalog() {
   }))
   const sort = toRef(view.value, 'sort')
   const query = toRef(view.value, 'query')
+  const sourceQuery = toRef(view.value, 'sourceQuery')
+  watch(() => route.query.source, value => { if (typeof value === 'string') sourceQuery.value = value }, { immediate: true })
   const facets = view.value.facets
   const page = toRef(view.value, 'page')
   const installMode = toRef(view.value, 'installMode')
   const refreshPending = shallowRef(false)
   const refreshError = shallowRef('')
+  const { audit, auditState } = useAuditObservation(auditRequest, refreshPending, refreshError)
   async function refresh() {
     if (refreshPending.value) return
     refreshPending.value = true
@@ -47,7 +53,8 @@ export function useSkillCatalog() {
       await $fetch('/api/registry', { query: { refresh: '1' } })
       await $fetch('/api/harness-audit', { query: { refresh: '1' } })
       await Promise.all([refreshRegistry(), refreshAudit()])
-      if (!error.value && !auditRequest.error.value) toast.add({ title: 'Updated just now' })
+      if (error.value || auditError.value) throw error.value || auditError.value
+      toast.add({ title: 'Updated just now' })
     } catch (cause) {
       refreshError.value = feedback.failure('Refresh Skills', cause)
     } finally { refreshPending.value = false }
@@ -95,7 +102,7 @@ export function useSkillCatalog() {
       ? hits.value?.results.filter(hit => hit.description?.toLowerCase().includes(phrase.value))
       : hits.value?.results
     const hitsByName = new Map((eligible || []).map((hit, index) => [hit.name, { index, description: hit.description }]))
-    const results = filterSkills(rows.value, searchText.value ? hitsByName : null, facets)
+    const results = filterSkills(filterBySource(rows.value, sourceQuery.value), searchText.value ? hitsByName : null, facets)
     if (!searchText.value) return results.sort((a, b) => a.name.localeCompare(b.name))
     return results.map(skill => ({ ...skill, description: hitsByName.get(skill.name)?.description || skill.description }))
       .sort((a, b) => (hitsByName.get(a.name)?.index ?? Infinity) - (hitsByName.get(b.name)?.index ?? Infinity))
@@ -103,7 +110,7 @@ export function useSkillCatalog() {
   const selectionRows = computed(() => filterByInstallMode(sortSkills(filtered.value, sort.value), auditRows.value, installMode.value))
   const result = computed(() => ({ total: selectionRows.value.length, skills: selectionRows.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE) }))
   function changeFilter() { page.value = 1 }
-  watch([installMode, sort], changeFilter)
+  watch([installMode, sort, sourceQuery], changeFilter)
   watch(() => result.value.total, total => { page.value = Math.min(page.value, Math.max(1, Math.ceil(total / PAGE_SIZE))) })
-  return { sort, rows, selectionRows, auditRows, installMode, data, pending: registryPending, refreshing: refreshPending, error, refreshError, refresh, query, facets, page, hits, searching, searchError, descriptionOnly, phrase, areas, tags, harnesses, result, changeFilter }
+  return { sort, rows, selectionRows, auditRows, auditState, auditPending, auditError, installMode, data, pending: registryPending, refreshing: refreshPending, error, refreshError, refresh, query, sourceQuery, facets, page, hits, searching, searchError, descriptionOnly, phrase, areas, tags, harnesses, result, changeFilter }
 }

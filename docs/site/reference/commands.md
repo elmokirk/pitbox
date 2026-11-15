@@ -3,7 +3,7 @@ title: Commands Reference
 description: Pitbox command families with flags and output limitations.
 navigation:
   group: Reference
-  order: 1
+  order: 0
 ---
 
 # Commands Reference
@@ -41,6 +41,11 @@ Bare `pitbox` shows governed Skill, distinct existing skill-folder and pending-r
 
 ## Read-only
 
+The local app's **Bring installed Skills** dialog uses the
+[catalog and explicit-source contract](adoption-selection.md#select-sources-in-the-app).
+It previews the selection with `--strict --require-plan --json` and confirms the
+same IDs with `--expect`. Changing selection requires a fresh preview.
+
 | Command | What it does |
 |---|---|
 | `validate [--json]` | Registry schema check (0 errors = gate). JSON: envelope with errors/warnings |
@@ -49,9 +54,9 @@ Bare `pitbox` shows governed Skill, distinct existing skill-folder and pending-r
 | `registry report [--json]` | Full registry matrix with canonical author and SKILL.md description (writes `registry/install-status.json`) |
 | `registry check [--json]` | Are projections current? (skills.yaml + REPO_MAP.md) |
 | `harness audit [--skill <name>] [--json]` | Per-harness install matrix + content/version drift + physical target coverage + router guarantee; the shared agents group counts once (writes a local projection). With `--skill <name>`, reads only that Skill and never writes a snapshot |
-| `search <query> [--json] [--library L] [--layer X]` | BM25 lexical ranking of Skill name, description, labels and library; exact-name/label recall retained, installed-ungoverned hits separate. No agent-context trimming or semantic model. |
+| `search <query> [--k N] [--all] [--library L] [--layer X] [--json]` | BM25 lexical ranking of Skill name, description, labels and Library; default top 5 active Skills, installed-ungoverned hits separate. No agent-context trimming or semantic model. |
 | `duplicate-audit [--json]` | Exact normalized Skill-content candidates and separate shared-source review groups; read-only |
-| `trigger-audit [active\|all] [--top N] [--json] [--fail-on-conflicts]` | BM25 conflict matrix + pollution + findability + rewrite suggestions |
+| `trigger-audit [active\|all] [--top N] [--min-score X] [--library L] [--category C] [--json] [--fail-on-conflicts]` | Description overlap, repeated-text and findability hints, plus rewrite suggestions; active scope by default |
 | `requests list [--json] [--ttl N]` | Approval queue (pending / stale / duplicates) |
 | `requests show <id> --json` | Local complete draft, including files, questions, answers and provenance |
 | `pack list\|show [name] --json` | Local private Pack definitions and missing members |
@@ -87,14 +92,31 @@ Bare `pitbox` shows governed Skill, distinct existing skill-folder and pending-r
 | `registry build [--with-libraries] [--json]` | Preview projection PLAN lines and a final runnable `Next:`; redirected preview exits 0 without writes. Regeneration is atomic and locked | confirm or `--yes`; the preview's `--expect PLAN_REF` rejects changed source state |
 | `provenance set <skill\|--all\|--library L\|--group P> [--layer L] [--labels a,b] [--custom k=v] [--publication private\|eligible\|published] [--json]` | Validate one explicit scope and all values; stage YAML updates with rollback on failure; publication changes require a reviewed JSON preview; `--json` is optional on the confirming call | publication: `--yes --expect PLAN_REF`; other fields: confirm or `--yes` |
 | `provenance set --labels-map '{"example-a":["Design"],"example-b":["design"]}' --json` | [Edit tags](../how-to/edit-tags.md): per-Skill labels, at most 500 Skills per plan and 20 tags per Skill; NFC normalization and case-insensitive workspace spelling | Review, then `--yes --expect PLAN_REF` |
-| `settings set <key> <value> [--json]` | Validate and update implemented settings only (ingest flags, scan strictness and propose limits) | confirm or `--yes` |
-| `requests approve\|deny <id> [--answers a,b] [--reason X] [--json]` | Preview and record a decision, not execution; UI plan ref covers full private request bytes and answer/reason | confirm or `--yes` |
+| `settings set <key> <value> [--json]` | Validate and update implemented settings only (ingest flags, scan strictness, propose and request limits) | confirm or `--yes` |
+| `requests approve <id> [--answers a,b] [--reason X] [--allow-findings <reason>] [--json]` | Preview the decision. Proposal approval applies reviewed, scanned files before recording it: new Skills are staged, existing Skills keep their lifecycle. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle/sync approval records a decision only; review and run the action separately. See [Review agent requests](../how-to/review-agent-requests.md) | confirm or `--yes`; apply the preview's `--expect PLAN_REF` |
+| `requests deny <id> [--answers a,b] [--reason X] [--json]` | Preview and record denial without writing Skill files | confirm or `--yes`; apply the preview's `--expect PLAN_REF` |
 | `requests dedupe [--json]` | Preview and deny true duplicates or stale requests | confirm or `--yes` |
 | `library install <library> [--strict\|--no-strict] [--json]` | Install missing members only; matching copies are no-ops and divergent/legacy/invalid copies are skipped for review | confirm or `--yes` |
 | `connect <claude-code\|codex\|opencode> [--project] [--plugin] [--json]` | Claude Code: inspect the existing entry, then register through its CLI in user scope; `--project` selects project `.mcp.json`. Without Claude on PATH, print the add command. Other clients merge config files with backups. OpenCode `--plugin` creates the [native plugin](../how-to/install-plugins.md) under the XDG config folder instead. Identical entries are a no-op; conflicts block | `--yes` |
 | `ops clear [--json]` | Preview or truncate the local audit trail | confirm or `--yes` |
 
-Deactivation changes lifecycle state in the registry only; files stay where they are, so a folder under `skills/active/` can be shown as staged.
+Global deactivation changes lifecycle in the manifest after removing verified agent copies. Source files stay where they are, so a folder under `skills/active/` can be shown as staged. Target-specific removal preserves lifecycle.
+
+## Search and description audits
+
+```bash
+pitbox search "review code" --k 10 --json
+pitbox search "review code" --all --json
+pitbox trigger-audit active --top 20 --min-score 0.1 --json
+pitbox trigger-audit all --top 0 --json
+pitbox duplicate-audit --json
+```
+
+Search ranks names, descriptions, labels and Library names. Every query word must occur in those fields. Exact names, name prefixes and matching labels receive boosts. `--all` includes staged and retired Skills; without it, search returns active Skills only. Installed copies outside the workspace appear separately as adoption hints, not governed search results. Search reads metadata, not full bundle text, and uses no semantic model.
+
+`trigger-audit` reviews descriptions and trigger words. It returns `summary`, `conflicts`, `polluted`, `findability` and `suggestions` under `data`. The default is the top 50 pairs with a minimum overlap score of 0.1; `--top 0` removes the pair cap. Text output displays only the first 15 conflicts, so use JSON for the full selected report. `--fail-on-conflicts` exits 1 when the report contains conflicts, even though its JSON envelope has no command errors. These scores are text heuristics, not measured agent invocation accuracy. The command changes no Skill files.
+
+Troubleshooting: no search results can mean the Skill is staged, the query has an unmatched word, or the description lacks the task vocabulary. Try `--all`, fewer words or the exact name. `trigger-audit` with no Skills in scope fails; choose `all` to include staged Skills. Compare full instructions before acting on overlaps or duplicate candidates; neither audit merges or deletes content. See [Duplicate audit](duplicate-audit.md), [Edit a Skill](edit.md) and [Troubleshooting](../how-to/troubleshoot.md).
 
 
 ### Add and install in one run
@@ -139,7 +161,7 @@ See [installation states](../guide/installation-states.md), [change history](../
 
 `pitbox scan <skill|--all> [--strict|--no-strict] [--json]` prints findings and records only private content hashes, with no confirmation or installation. It does not change canonical Skill files.
 
-`ingest-from`/`add`, both `adopt` forms, `update` (including checked batch sources), `sync`, `sync-all`, `harness sync`, `library install` and `requests approve` scan before applying. Their plans carry per-Skill findings. All accept `--strict` and `--no-strict`; the fallback is `preferences.scan.strict` (false). Strict mode blocks high findings and missing/changed scan receipts before sync. Use `pitbox scan your-skill` after reviewing a hand edit, then preview sync again. High findings still block strict sync after a non-strict rescan. Proposal and sync-request approval remain decisions only. Sync-request approval previews the current target Skill scan and honours strict receipt checks; its plan reference also covers the Skill content hash.
+`ingest-from`/`add`, both `adopt` forms, `update` (including checked batch sources), `sync`, `sync-all`, `harness sync`, `library install` and `requests approve` scan before applying. Their plans carry per-Skill findings. All accept `--strict` and `--no-strict`; the fallback is `preferences.scan.strict` (false). Strict mode blocks high findings and missing/changed scan receipts before sync. Use `pitbox scan your-skill` after reviewing a hand edit, then preview sync again. High findings still block strict sync after a non-strict rescan. Proposal approval applies reviewed files to the workspace; high findings block even without strict mode unless you supply `--allow-findings <reason>`. Lifecycle and sync-request approval record decisions only. Sync-request approval previews the current target Skill scan and honours strict receipt checks; its plan reference also covers the Skill content hash.
 
 See [Security scan](../guide/security-scan.md) for rules and limits. Pack export retains its separate mandatory scan and reviewed `--allow-findings <reason>` policy.
 
@@ -166,6 +188,18 @@ Rules:
 
 `adopt --path <dir> --json` includes `data.plan_ref`; a plain preview without a terminal ends with `add --yes --expect PLAN_REF`. Repeat the command with those flags to bind approval to the reviewed source and registry. A changed plan is refused.
 
+Path adoption discovers and scans an isolated copy of the selected folder, including companion files and `.skill` archives. After confirmation, it acquires the workspace write lock, reloads the registry and checks a fresh source copy against the reviewed plan. Only the retained, reviewed snapshot is staged as private, in-progress Skills. This check also applies to terminal confirmation without `--expect`; installed source files stay untouched.
+
+To choose one of several different installed copies, preview its specific folder, then use the returned `data.plan_ref`:
+
+```bash
+pitbox adopt --path /path/to/your-skill --require-plan --json
+# replace PLAN_REF with the value printed above
+pitbox adopt --path /path/to/your-skill --require-plan --expect PLAN_REF --yes --json
+```
+
+If the source, manifest template or registry changes during review, adoption refuses before writing staged Skills, ledger entries or scan receipts. Request a fresh preview and review the new plan. Links and junctions in the selected source are refused; choose a regular folder copy instead. See [Troubleshooting](../how-to/troubleshoot.md#ingest--adopt) for other adoption failures.
+
 ## Related pages
 
 - [JSON contract](./json-contract.md) for the envelope, exit codes, `schema_version` and stability tiers.
@@ -178,6 +212,10 @@ Rules:
 - [Authors and duplicate audit](./duplicate-audit.md) for evidence and manual review.
 
 ## Copy review and batch onboarding
+
+- [`adopt --all --catalog --json` and `--sources ID_A,ID_B`](adoption-selection.md)
+  expose early root/member conflicts and stage an explicitly reviewed subset;
+  selected apply requires the preview's `--expect` reference.
 
 - [`pitbox diff <name> --target <target>` or `--path <folder>`](diff.md) compares copies read-only.
 - [`pitbox adopt --all` and `init --adopt all|none`](../getting-started/create-a-workspace.md#bring-installed-skills-into-the-workspace) stage installed Skills in reviewed batches.

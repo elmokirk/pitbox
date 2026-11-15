@@ -1,115 +1,69 @@
 ---
-title: Capability Hub
-description: Navigate Pitbox features, commands, tools, and planned work.
+title: Capabilities
+description: Find the Skills, search, audit, agent and sharing features available in Pitbox v0.1.
 navigation:
   group: Getting Started
-  order: 3
+  order: 50
 ---
 
-# Capability Hub
+# Capabilities
 
-[Native agent plugins](how-to/install-plugins.md): install Claude Code, Codex, Pi or OpenCode integration with registry reminders and discovery tools.
+Pitbox v0.1 manages a local collection of Agent Skills and their installed copies. Start with [installation](getting-started/installation.md) and [quickstart](getting-started/quickstart.md). The [feature map](../product/FEATURE-MAPPING.md) lists CLI, MCP and app support in detail.
 
-[Installation states](guide/installation-states.md): per-target classification shared by CLI, MCP, badges and accessible logo shapes; reviewed comparison and recovery actions.
+## Find and check Skills
 
-[Skill change history](guide/change-history.md): Updated and Updated by in the Skills table, Skill page, registry JSON and MCP detail; client attribution and safe preview refresh.
-[Workspace tags](how-to/edit-tags.md): suggestions by usage, single and bulk reviewed edits, Unicode normalization and case-insensitive spelling, CLI/MCP vocabulary counts.
-
-[Workspace health](how-to/check-health.md): registry freshness, target access, bounded MCP handshake, UI build, private-state ignore coverage and size hints; offline E2E and stress checks for contributors.
-
-Current contextual Skill reading uses a modal and bounded canonical bundle-file APIs. See [Skill bundle files](reference/skill-bundle-files.md).
-
-> Every Pitbox capability in one place. Click through to detailed documentation. For the complete per-feature CLI/MCP/UI ownership table, see [Feature Mapping](../product/FEATURE-MAPPING.md).
-
-## Local UI
-
-Start it with [`pitbox ui`](how-to/use-the-local-ui.md), optionally with `--port` or `--no-open`. The installed package contains the built local server.
-
-| Capability | What | Reference |
+| Capability | What you do | Reference |
 |---|---|---|
-| Four-view Nuxt workbench | Skills search and full-text reader, installation audit, URL/file intake and complete request review, private Pack membership | [Use the Local UI](how-to/use-the-local-ui.md) |
-| Nuxt UI design system | Light-default list-first UI, purple light/dark toggle, local Lexend/Spline fonts, central tokens and contextual actions | [Use the Local UI](how-to/use-the-local-ui.md) |
-| Preview and receipts | CLI plan refs gate selected sync, global deactivation, adoption, ingest, activation, Pack edits and request decisions; verify observed state after execution | [Use the Local UI](how-to/use-the-local-ui.md) |
-| Safe Markdown reader | Render SKILL.md headings/lists/code, keep raw HTML and images inert, retain full source/copy | [Use the Local UI](how-to/use-the-local-ui.md) |
-| MCP setup assistant | Per-client project configuration and bounded server-only probe; client connection stays unknown until separately verified | [Connect agents](how-to/connect-agents.md) |
+| BM25 search | Run `pitbox search <query> --k 5` to rank active Skills by name, description, labels and Library. BM25 is a word-based ranking method; it does not understand meaning or search every bundle file. | [Commands](reference/commands.md#search-and-description-audits) |
+| Trigger and description audit | Run `pitbox trigger-audit` for overlapping descriptions, repeated text, findability hints and rewrite suggestions. These are text checks, not measured agent mistakes. | [Commands](reference/commands.md#search-and-description-audits) |
+| Exact duplicate audit | Run `pitbox duplicate-audit` to inspect normalized content matches and shared sources before choosing what to keep. | [Authors and duplicate audit](reference/duplicate-audit.md) |
+| Security scan | Review file and line findings before importing, updating or syncing. Strict mode blocks high findings and stale scan receipts before sync. | [Security scan](guide/security-scan.md) |
+| Installation audit | Run `pitbox harness audit` to compare installed copies with the workspace and locate drift. | [Installation states](guide/installation-states.md) |
+| Compare copies | Run `pitbox diff` before keeping an installed edit or replacing it with workspace content. | [Compare copies](reference/diff.md) |
 
-## Registry & Governance
+## Manage your collection
 
-| Capability | What | Reference |
+| Capability | What you do | Reference |
 |---|---|---|
-| Git-backed registry | Skills with provenance, versions, and lifecycle | [Core concepts](guide/core-concepts.md) |
-| Ingest from a source | npx command with `--skill`, skills.sh detail URL, GitHub URL, folder, ZIP or `.skill` | [Quickstart](getting-started/quickstart.md) |
-| Partial staging | Report collisions while staging eligible units | [Skill lifecycle](guide/skill-lifecycle.md) |
-| Governed activation | Preview and confirm in-progress to active without installing | [Local workflows](reference/local-workflows.md) |
-| Private Packs | Curate named, explicit member lists with revision checks | [Local workflows](reference/local-workflows.md) |
-| Standalone Pack repositories | Audited export, Claude marketplace, pinned external references, generated-file checks | [Publish a Pack](how-to/publish-a-pack.md) |
-| Quick add and status | `pitbox add` aliases ingest-from; bare `pitbox` shows next steps | [Commands](reference/commands.md) |
-| Authors and duplicates | Display canonical author separately from handle/origin; audit equal normalized Skill content without modifying sources | [Authors and duplicate audit](reference/duplicate-audit.md) |
-| BM25 registry search | Same lexical CLI ranking for local UI and local MCP; no automatic Agent pre-selection | [Commands](reference/commands.md#read-only) |
-| Ingest queue | Inbox candidates stay outside the governed Registry until validated promotion | [Core concepts](guide/core-concepts.md) |
-| Source adapter contract | Project-folder adoption is implemented; other adapters are planned | Source adapter contract |
-| Library bundles | Router bundles can be installed as a unit | [Skill lifecycle](guide/skill-lifecycle.md) |
-| Dependency tracking | Compare pins with the npm version | [Commands](reference/commands.md#read-only) |
-| Publication audit | Detect privacy blockers before reviewed standalone Pack exports | [Commands](reference/commands.md) |
+| Canonical source and lifecycle | Keep Skill files and manifests in Git. Stage imports, review activation, turn off or manually retire a Skill. The registry is generated from those files. | [Core concepts](guide/core-concepts.md), [Skill lifecycle](guide/skill-lifecycle.md) |
+| Import | Use `pitbox add` or `ingest-from` for repositories, skills.sh links, folders, ZIPs and .skill files. Review staging alone or add `--install` for activation and installation in one plan. | [Quickstart](getting-started/quickstart.md), [Import names](how-to/import-with-a-target-name.md) |
+| Bring installed Skills | Choose whole units and exact source copies through **Bring installed Skills…**, or use the CLI catalog and `adopt --all --sources`. | [Select installed sources](reference/adoption-selection.md) |
+| Read and edit | Inspect bounded bundle files, review a text or description edit, then confirm its scan and patch version bump. | [Bundle files](reference/skill-bundle-files.md), [Edit a Skill](reference/edit.md) |
+| Versions and update checks | Record Skill versions and source revisions, check GitHub updates explicitly, review diffs and retain recovery snapshots. Git stores committed source history. | [Update all](reference/update-all.md), [Change history](guide/change-history.md) |
+| Tags | Reuse labels across one Skill or a reviewed selection. | [Organize Skills with tags](how-to/edit-tags.md) |
+| Packs and Libraries | Save a private member list as a Pack; install a Library router and its members as a unit. | [Local workflows](reference/local-workflows.md), [Skill lifecycle](guide/skill-lifecycle.md) |
+| Share a Pack | Export a reviewed standalone repository with pinned references and a Claude Code marketplace. Recipients do not need Pitbox. | [Publish a Pack](how-to/publish-a-pack.md) |
+| Remove source | Remove verified agent copies, repair Pack membership, delete the chosen source folder and rebuild the registry. There is no remove command. | [Remove a Skill](how-to/remove-a-skill.md) |
 
-## Sync & Harnesses
+## Install in agents
 
-| Feature | What | Reference |
+| Capability | What you do | Reference |
 |---|---|---|
-| Sync single skill | Choose skills/targets in a terminal or pass explicit names in scripts | [Sync skills](how-to/sync-skills.md) |
-| Sync all | Batch active skills by source and target, with progress | [Sync skills](how-to/sync-skills.md) |
-| Selected batches | Preview selected Skill sync or global deactivation with local receipts | [Local workflows](reference/local-workflows.md) |
-| Link mode | Report the requested mode and inspect the actual installation | [Sync skills](how-to/sync-skills.md) |
-| Harness audit | Inspect universal and legacy-only installs, drift, and actual library router checks | [Sync skills](how-to/sync-skills.md) |
-| Harness sync --align | Align harness sets and refresh behind-copies | [Commands: harness sync](reference/commands.md#mutating) |
-| Deactivate | Remove verified copies before disabling globally; target-specific unsync preserves lifecycle | [Skill lifecycle](guide/skill-lifecycle.md) |
+| Six supported agents | Sync copies for Claude Code, Codex, Cursor, GitHub Copilot, OpenCode and Pi. Five share General agents; available own folders are separate targets. v0.1 has global scope only. | [Supported harnesses](reference/harnesses.md) |
+| Selected and resumable sync | Review names and destinations; inspect receipts and resume incomplete batches. | [Sync Skills](how-to/sync-skills.md) |
+| Backup and recovery | Preserve copied installations before overwriting them, then inspect the receipt and recover deliberately. | [Install targets](how-to/install-targets.md) |
+| Health checks | Check registry freshness, target access, MCP availability and local package health without repairing files. | [Check health](how-to/check-health.md) |
 
-## Multi-Agent Control (MCP)
+## Connect agents through MCP and plugins
 
-| Feature | What | Reference |
+MCP, the Model Context Protocol, lets agents call local tools. Pitbox's stdio server has nine tools for live registry reads, BM25 search, Skill detail, Pack listing, cached drift, proposals and request follow-up. It opens no network port. Proposal approval applies reviewed files; lifecycle and sync approvals require a separate action review.
+
+| Capability | What you do | Reference |
 |---|---|---|
-| Proposals | Queue a draft; reviewed approval applies its files to the workspace | [Connect agents](how-to/connect-agents.md) |
-| Sync request | Queue an installation request for owner review | [MCP tools](reference/mcp-tools.md) |
-| Rate limiting | Proposal cap per agent per day | [Settings](reference/settings.md) |
-| Approval queue | List, approve, deny, and dedupe; proposals apply, other kinds name a next command | [Commands](reference/commands.md#mutating) |
-| Request detail | Local full draft read including files, questions and answers | [Local workflows](reference/local-workflows.md) |
+| Local MCP | Register Claude Code, Codex or OpenCode with `pitbox connect`; configure other clients manually. | [Connect agents](how-to/connect-agents.md), [MCP tools](reference/mcp-tools.md) |
+| Agent requests | Review proposed files, answers and scan findings. Agents check decisions with `request_status`. | [Review agent requests](how-to/review-agent-requests.md) |
+| Native plugins | Add registry reminders and discovery tools for Claude Code, Codex, Hermes, Pi or OpenCode. Installation routing through `pitbox add` is advisory. | [Install plugins](how-to/install-plugins.md) |
+| Other agents and remote hosts | Use the Connect dialog's collapsed guidance for Hermes and SSH access from containers or a remote host. | [Connect Hermes](how-to/connect-hermes.md), [Remote agents](how-to/connect-remote-agents.md) |
 
-## Quality & Audit
+## Optional local UI and installation
 
-| Feature | What | Reference |
+| Capability | What you do | Reference |
 |---|---|---|
-| Security scan | Scan ingest/adopt/update/proposals and current sync bytes; strict mode blocks high findings and stale scan receipts | [Security scan](guide/security-scan.md) |
-| Trigger audit | Text-only overlap report, default top 50 pairs; no model-misfire rate or exhaustive Pack audit | [Commands](reference/commands.md#read-only) |
-| Drift detection | behind / ahead / content / broken / renamed-away | [Commands](reference/commands.md#read-only) |
-| Router check | Inspect routers in synced library bundles | [Commands](reference/commands.md#read-only) |
-| Dependency check | Compare pinned skills CLI with npm | [Commands](reference/commands.md#read-only) |
-| Update all | Check GitHub sources; apply with a matching plan reference and explicit review of high findings | [Update all](reference/update-all.md) |
-| Checkpoint gate | Validate, test and lint explicitly staged files without auto-staging private queue or runtime state | [Commands](reference/commands.md#mutating) |
-| Operations log | Inspect recorded mutations | [Commands](reference/commands.md#read-only) |
-
-## Infrastructure
-
-| Feature | What | Reference |
-|---|---|---|
-| JSON output | Documented envelope on supported command paths | [JSON contract](reference/json-contract.md) |
-| Atomic writes | Registry build uses locking and atomic projection writes | [Commands](reference/commands.md#mutating) |
-| MCP server | Local stdio | [Connect agents](how-to/connect-agents.md) |
+| Local browser app | Run `pitbox ui` to use Skills, Installations, Inbox and Packs with the same CLI plans. Archive drops show the filename and readable size before upload. Load failures stay visible beside healthy Skills. | [Use the local UI](how-to/use-the-local-ui.md), [Troubleshooting](how-to/troubleshoot.md) |
+| JSON output | Read structured previews, errors, receipts and plan references for automation. | [JSON contract](reference/json-contract.md) |
 | Installer | npm global install | [Installation](getting-started/installation.md) |
+| Dependencies | The CLI has two direct runtime dependencies. Sync uses the pinned skills installer; the bundled UI contains additional third-party code. | [Installation requirements](getting-started/installation.md) |
 
 ## Planned work
 
-See the [public roadmap](roadmap.md) for planned features and their lanes. Install the current CLI with `npm i -g pitbox`; standalone Packs use the [Pack publication flow](how-to/publish-a-pack.md).
-
----
-
-## Quick navigation
-
-- Start with [installation](getting-started/installation.md) and [quickstart](getting-started/quickstart.md).
-- Read [core concepts](guide/core-concepts.md) for the registry model.
-- Use [connect agents](how-to/connect-agents.md) for local MCP setup.
-- Use the local UI to review and plan actions in four views.
-- Look up a command in the [command reference](reference/commands.md).
-- Check [troubleshooting](how-to/troubleshoot.md) for failure recovery.
-
-Batch staging and init adoption: [Create a workspace](getting-started/create-a-workspace.md). Read-only installation and request differences: [Compare copies](reference/diff.md). Apply agent drafts: [Review requests](how-to/review-agent-requests.md).
-Choose [install folders](./how-to/install-targets.md) for per-target installation, selected removal and duplicate visibility warnings. Every overwritten copied install is backed up; failed external refreshes restore the old copy. Receipts list backups and retention removes expired copies after successful writes.
+Skill Lab is not part of Pitbox v0.1. It is a possible later add-on. A reproducible lockfile, broader inventory and team workspace import in the UI also remain planned. See the [roadmap](roadmap.md) for scope; existing Skill versions are not a lockfile guarantee.

@@ -39,6 +39,24 @@ function freshMcp(f,name,args={}){
   return JSON.parse(replies[1].result.content[0].text);
 }
 
+it('reports a hand-broken Skill through CLI and fresh MCP, then clears it after repair',()=>{
+  const f=isolatedCli();
+  try{
+    f.apply(['init',f.root,'--adopt','none']);
+    const dir=path.join(f.root,'skills/in-progress/meta/broken-skill');
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,'skill.yaml'),'name: [\n');
+    const report=f.run(['registry','report']);
+    expect(report.ok).toBe(true);
+    expect(report.data.load_failures).toMatchObject({total:1,items:[{name:'broken-skill',code:'invalid-manifest'}],truncated:false});
+    expect(report.warnings[0].type).toBe('skill-load-failures');
+    expect(freshMcp(f,'registry_status').load_failures).toEqual(report.data.load_failures);
+    fs.rmSync(dir,{recursive:true});
+    expect(f.run(['registry','report']).data.load_failures).toEqual({total:0,items:[],truncated:false});
+    expect(freshMcp(f,'registry_status').load_failures.total).toBe(0);
+  }finally{f.cleanup();}
+});
+
 it('central registry: ingest once, discover, install independently, remove and restore a reviewed selection',()=>{
   const f=isolatedCli(),name='quartz-navigation',query='quartz navigation';
   try{

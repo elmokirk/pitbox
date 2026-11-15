@@ -28,6 +28,28 @@ async function render(props: Record<string, unknown>) {
 }
 
 describe('SkillTable', () => {
+  it('labels absent target columns as unchecked when no explicit check state was passed', async () => {
+    expect(await render({ rows: [skill('alpha')], auditRows: [], harnesses: [] })).toContain('Unknown / unchecked')
+  })
+  it.each([
+    ['loading', 'Checking installations'], ['refreshing', 'Refreshing'], ['busy', 'Temporarily unavailable'],
+    ['error', 'Check failed'], ['stale', 'Older snapshot'], ['unknown', 'Unknown / unchecked']
+  ])('labels %s installation checks even without target columns', async (auditState, label) => {
+    const html = await render({ rows: [skill('alpha')], auditRows: null, harnesses: [], auditState })
+    expect(html).toContain(label)
+    expect(html).not.toContain('class="tool-more">-')
+    expect(html).not.toContain('Not installed')
+  })
+  it('keeps previous chips qualified during refresh and error, and distinguishes verified absence', async () => {
+    for (const auditState of ['refreshing', 'error', 'stale']) {
+      const html = await render({ rows: [skill('alpha')], auditState })
+      expect(html).toContain('data-state="in_sync"')
+      expect(html).toContain('Previous result')
+    }
+    const html = await render({ rows: [skill('alpha')], auditRows: [{ ...audit[0], kind: {}, targets: { codex: { kind: 'missing', state: 'not_installed' } } }], auditState: 'ready' })
+    expect(html).toContain('Codex: Not installed')
+    expect(html).not.toContain('Previous result')
+  })
   it('renders one row per skill with install chips and a review badge for candidates', async () => {
     const html = await render({ rows: [skill('alpha'), skill('beta', { lifecycle: 'in-progress' })] })
     expect(html).toContain('alpha')

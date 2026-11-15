@@ -5,9 +5,12 @@ import {fileURLToPath} from 'node:url';
 
 const read=relative=>fs.readFileSync(new URL('../'+relative,import.meta.url),'utf8');
 describe('security scan documentation',()=>{
-  it('explains preview findings and clearing hand-edit warnings in quickstart',()=>{
-    const quickstart=read('README.md').split('What happened:')[1].split('More detail:')[0];
-    expect(quickstart.split('\n').some(line=>line.startsWith('- ')&&/findings.*preview/.test(line)&&line.includes('pitbox scan <skill>')&&/clears.*warning.*hand edit/.test(line))).toBe(true);
+  it('explains preview findings and hand-edit warnings when adding your own Skills',()=>{
+    // The concise Quickstart uses prose instead of a second recap list.
+    const quickstart=read('README.md').split('## Next: add your own Skills\n')[1].split('\n## ')[0];
+    expect(quickstart).toContain('Scan findings appear in the preview.');
+    expect(quickstart).toContain('After reviewing a hand edit, `pitbox scan <skill>` clears its changed-content warning');
+    expect(quickstart).toContain('it does not approve the edit for you');
   });
 
   it('distinguishes scan strict help from sync strict help',()=>{

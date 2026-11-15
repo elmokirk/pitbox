@@ -70,7 +70,7 @@ describe('pitbox init',()=>{
     const noTty=run(base,['init','--yes'],home);
     expect(noTty.status,noTty.stdout+noTty.stderr).toBe(0);
     expect(fs.existsSync(path.join(home,'pitbox','registry','skills.yaml'))).toBe(true);
-    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.1.3'});
+    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.1.4'});
     expect(fs.readdirSync(base)).toEqual([]);
   },60000);
 

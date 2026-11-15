@@ -3,7 +3,7 @@ title: Installation states
 description: Compare installed Skills with your workspace and review the next safe action.
 navigation:
   group: Guide
-  order: 12
+  order: 30
 ---
 
 # Installation states

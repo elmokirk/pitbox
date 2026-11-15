@@ -70,14 +70,39 @@ describe('pre-release guidance',()=>{
     expect(fs.existsSync(path.join(f.root,'private/updates'))).toBe(false);
   });
 
-  it('D1 guards an explicitly selected harness copy',()=>{
-    const f=fixture(),installed=f.install();
-    fs.appendFileSync(path.join(f.skill,'SKILL.md'),'Reviewed workspace-only instruction.\n');
-    const args=['update','sample-skill','--from',installed,'--force','--no-sync'];
+  it.each([false,true])('D1 preserves upstream tracking when recovering a harness copy (explicit: %s)',explicit=>{
+    const f=fixture(),file=path.join(f.skill,'skill.yaml');
+    const manifest=YAML.parse(fs.readFileSync(file,'utf8'));
+    const upstream={origin:'github',origin_url:'https://github.com/example/skills',origin_ref:'reviewed-base',origin_branch:'main',upstream_name:'sample-skill',upstream_path:'skills/sample-skill'};
+    Object.assign(manifest.provenance_meta,upstream);
+    fs.writeFileSync(file,YAML.stringify(manifest));
+    f.git('init');f.git('add','.');
+    f.git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','Recorded upstream');
+    const installed=f.install(),installedFile=path.join(installed,'SKILL.md');
+    fs.appendFileSync(installedFile,'Reviewed installed instruction.\n');
+    const installedBefore=fs.readFileSync(installedFile,'utf8');
+    const args=['update','sample-skill',...(explicit?['--from',installed]:[]),'--no-sync'];
     const preview=JSON.parse(f.run(...args,'--json').stdout);
     expect(preview.warnings.some(w=>w.type==='direction-unknown')).toBe(true);
+    expect(preview.warnings.some(w=>w.type==='source-tracking-change')).toBe(false);
     expect(f.run(...args,'--yes','--json').status).toBe(1);
-    expect(f.run(...args,'--yes','--expect',preview.data.plan_ref,'--json').status).toBe(0);
+    const applied=f.run(...args,'--yes','--expect',preview.data.plan_ref,'--json');
+    expect(applied.status,output(applied)).toBe(0);
+    const recovered=YAML.parse(fs.readFileSync(file,'utf8'));
+    expect(recovered.provenance_meta).toMatchObject(upstream);
+    expect(recovered.provenance_meta.previous_origin).toBeUndefined();
+    expect(recovered.provenance_meta.updated_by).toBe('upstream:harness-copy');
+    expect(recovered.provenance_meta.updated_at).toEqual(expect.any(String));
+    expect(recovered.lifecycle).toBe(manifest.lifecycle);
+    expect(fs.readFileSync(path.join(f.skill,'SKILL.md'),'utf8')).toContain('Reviewed installed instruction.');
+    expect(fs.readFileSync(installedFile,'utf8')).toBe(installedBefore);
+    const scope=f.run('update','--all','--json');
+    expect(scope.status,output(scope)).toBe(0);
+    expect(JSON.parse(scope.stdout).plan).toContainEqual(expect.objectContaining({type:'check-update',target:'sample-skill'}));
+    const entries=YAML.parse(fs.readFileSync(path.join(f.root,'ingest/ledger.yaml'),'utf8')).entries;
+    expect(entries).toContainEqual(expect.objectContaining({candidate_name:'sample-skill',source_path:installed,status:'updated'}));
+    const ops=JSON.parse(f.run('ops','log','20','--json').stdout).data.entries;
+    expect(ops).toContainEqual(expect.objectContaining({command:'update',skill:'sample-skill',actor:'upstream:harness-copy'}));
   });
 
   it('D2 binds snapshot restore to reviewed identity and both trees before any writes',()=>{

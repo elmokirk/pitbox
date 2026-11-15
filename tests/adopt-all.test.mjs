@@ -1,11 +1,11 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {createWorkspaceFixture} from './fixtures/workspace.mjs';
-import {planAdoptAll} from '../scripts/commands/adopt.mjs';
+import {homeEnv} from './fixtures/stranger.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 
@@ -16,7 +16,6 @@ function install(home,folder,name,content){
   fs.writeFileSync(path.join(dir,'SKILL.md'),content);
   return dir;
 }
-const homeEnv=home=>({...process.env,HOME:home,USERPROFILE:home});
 const invoke=(args,env)=>spawnSync(process.execPath,[cli,...args],{cwd:env.PITBOX_ROOT||env.HOME,encoding:'utf8',env,timeout:120000});
 
 describe('pitbox adopt --all',()=>{
@@ -79,10 +78,14 @@ describe('pitbox adopt --all',()=>{
     }finally{fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   },120000);
 
-  it('bounds one run to 500 Skills and reports how many remain',()=>{
+  it('bounds one run to 500 Skills and reports how many remain',async()=>{
+    const workspace=createWorkspaceFixture();
     const parent=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-bound-'));
     const candidates=[];
     try{
+      // The planner binds its workspace at import time, independently of cwd or inherited env.
+      vi.stubEnv('PITBOX_ROOT',workspace);vi.resetModules();
+      const {planAdoptAll}=await import('../scripts/commands/adopt.mjs');
       for(let i=0;i<501;i++){
         const name=`bulk-skill-${i}`;
         const dir=path.join(parent,name);
@@ -95,7 +98,7 @@ describe('pitbox adopt --all',()=>{
       expect(remaining).toBe(1);
       expect(skipped).toEqual([]);
       expect(new Set(plan.map(unit=>unit.name)).size).toBe(500);
-    }finally{fs.rmSync(parent,{recursive:true,force:true});}
+    }finally{vi.unstubAllEnvs();vi.resetModules();fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(parent,{recursive:true,force:true});}
   },120000);
 });
 

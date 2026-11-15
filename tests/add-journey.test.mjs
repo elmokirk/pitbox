@@ -30,7 +30,7 @@ it('preserves the default staging JSON envelope and writes no active Skill',()=>
   const baseline=output(old);
   expect({...add,command:baseline.command,generated_at:baseline.generated_at}).toEqual(baseline);
   const applied=output(f.run(['--json','--yes','--expect',add.data.plan_ref]));
-  expect(applied.data).toEqual({staged:1,collisions:0});
+  expect(applied.data).toEqual({staged:1,collisions:0,conflicts:{unit_count:0,name_count:0,items:[],omitted:0}});
   expect(applied.actions).toEqual([{type:'stage',target:'journey-tool',result:'skills/in-progress/knowledge/journey-tool'}]);
   expect(fs.existsSync(path.join(f.root,'skills/active/knowledge/journey-tool'))).toBe(false);
 });

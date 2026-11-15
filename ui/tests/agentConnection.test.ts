@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { spawn } from 'node:child_process'
-import { connectInstructions, probeAgentServer } from '../server/utils/agentConnection'
+import { connectInstructions, genericStdioConfig, probeAgentServer } from '../server/utils/agentConnection'
 
 vi.mock('node:child_process', () => ({ spawn: vi.fn() }))
 let child: EventEmitter & { stdin: PassThrough; stdout: PassThrough; stderr: PassThrough; kill: ReturnType<typeof vi.fn> }
@@ -67,6 +67,11 @@ describe('bounded server-only probe', () => {
 })
 
 describe('client setup', () => {
+  it('builds generic stdio configuration from the resolved package and workspace', () => {
+    expect(JSON.parse(genericStdioConfig('/synthetic workspace', '/synthetic package'))).toEqual({
+      mcpServers: { pitbox: { type: 'stdio', command: 'node', args: [path.join('/synthetic package', 'scripts', 'mcp-server.mjs')], env: { PITBOX_ROOT: '/synthetic workspace' } } }
+    })
+  })
   it('returns one-click instructions without resolved machine paths', () => {
     const payload = connectInstructions('codex')
     expect(payload.oneLiner).toBe('pitbox connect codex --json')
@@ -77,6 +82,16 @@ describe('client setup', () => {
 })
 
 describe('local API guards', () => {
+  it('serves resolved generic configuration through the guarded setup API', async () => {
+    vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
+    vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => ({ host: 'localhost:3000' })[key as 'host'])
+    const { WORKSPACE, PACKAGE_ROOT } = await import('../server/utils/pitbox')
+    const route = (await import('../server/api/agents/setup.get')).default
+    const payload = route({ node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as never)
+    expect(payload.genericStdioJson).toBe(genericStdioConfig(WORKSPACE, PACKAGE_ROOT))
+    expect(payload.clients.codex.oneLiner).toBe('pitbox connect codex --json')
+    expect(spawn).not.toHaveBeenCalled()
+  })
   it('rejects a foreign origin before spawning a probe', async () => {
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
     vi.stubGlobal('createError', ({ statusMessage }: { statusMessage: string }) => new Error(statusMessage))

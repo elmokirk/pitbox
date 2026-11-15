@@ -3,11 +3,50 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import {expect,it} from 'vitest';
-import {isolatedCli} from '../fixtures/isolated-cli.mjs';
+import {cli,isolatedCli} from '../fixtures/isolated-cli.mjs';
 import {createWorkspaceFixture} from '../fixtures/workspace.mjs';
+import vm from 'node:vm';
+
+// npm installation is release-gated and covered by package tests. Exercise the
+// copyable CLI steps with an isolated home and the existing offline installer seam.
+it.each(['claude-code','agents'])('README first success installs and audits the bundled Skill in %s',target=>{
+  const text=fs.readFileSync(new URL('../../README.md',import.meta.url),'utf8').replaceAll('\r','');
+  const block=text.match(/<!-- e2e:first-success -->\s*```bash\n([\s\S]*?)```/);
+  expect(block,'README first-success example is required').not.toBeNull();
+  const lines=block[1].trim().split('\n');
+  expect(lines.shift()).toBe('npm install --global pitbox');
+  const f=isolatedCli();
+  delete f.env.PITBOX_ROOT;
+  try{
+    for(const line of lines){
+      const args=line.slice('pitbox '.length).split(' ').map(arg=>arg==='claude-code'?target:arg);
+      const result=['init','sync'].includes(args[0])?f.apply(args):f.run(args);
+      expect(result.ok).toBe(true);
+      if(args[0]==='init'){
+        expect(result.data.path).toBe(path.join(f.home,'pitbox'));
+        expect(fs.existsSync(path.join(f.home,'.claude/skills/pitbox'))).toBe(false);
+        expect(fs.existsSync(path.join(f.home,'.agents/skills/pitbox'))).toBe(false);
+      }
+      if(args[0]==='harness'){
+        const targets=result.data.skills.find(skill=>skill.name==='pitbox').targets;
+        expect(targets[target].state).toBe('in_sync');
+        expect(targets[target==='agents'?'claude-code':'agents'].state).toBe('missing');
+        const audit=spawnSync(process.execPath,[cli,...args],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
+        expect(audit.status,audit.stdout+audit.stderr).toBe(0);
+        expect(audit.stdout).toMatch(/NAME\s+Claude Code\s+\|\s+General agents/);
+        expect(audit.stdout).toMatch(target==='agents'
+          ?/^pitbox\s+Not installed yet\s*\| In sync\s+active/m
+          :/^pitbox\s+In sync\s*\| Not installed yet\s+active/m);
+      }
+    }
+    const source=fs.readFileSync(path.join(f.home,'pitbox/skills/active/meta/pitbox/SKILL.md'),'utf8');
+    const installed=fs.readFileSync(path.join(f.home,target==='claude-code'?'.claude':'.agents','skills/pitbox/SKILL.md'),'utf8');
+    expect(installed).toBe(source);
+  }finally{f.cleanup();}
+});
 
 // Read the actual published examples so a changed flag or missing step fails E2E.
-it.each(['README.md','docs/site/reference/commands.md'])('%s maintenance examples execute through the local CLI',file=>{
+it.each(['docs/site/reference/commands.md'])('%s maintenance examples execute through the local CLI',file=>{
   const text=fs.readFileSync(new URL('../../'+file,import.meta.url),'utf8').replaceAll('\r','');
   const block=text.match(/<!-- e2e:maintenance -->\s*```bash\n([\s\S]*?)```/);
   expect(block,'Marked maintenance example is required').not.toBeNull();
@@ -82,5 +121,21 @@ it('copy-ready agent instruction uses existing discovery, detail and installatio
     expect(JSON.parse(replies[2].result.content[0].text).name).toBe('pitbox');
     expect(JSON.parse(replies[3].result.content[0].text).queued).toBe(true);
     expect(fs.existsSync(path.join(f.home,'.claude/skills/pitbox'))).toBe(false);
+  }finally{f.cleanup();}
+});
+
+it('the documented proposal includes valid Skill frontmatter and queues without installation',()=>{
+  const doc=fs.readFileSync(new URL('../../docs/site/how-to/connect-agents.md',import.meta.url),'utf8');
+  const example=doc.match(/```\r?\npropose_skill (\{[\s\S]*?\})\r?\n```/);
+  expect(example,'The connection guide needs a proposal example').not.toBeNull();
+  const proposal=vm.runInNewContext(`(${example[1]})`,Object.create(null),{timeout:1000});
+  const f=isolatedCli();
+  try{
+    f.apply(['init',f.root]);
+    const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',arguments:proposal}}]);
+    expect(reply.result.isError).not.toBe(true);
+    expect(JSON.parse(reply.result.content[0].text).queued).toBe(true);
+    expect(f.run(['status']).data.skills.some(skill=>skill.name===proposal.name)).toBe(false);
+    expect(fs.existsSync(path.join(f.home,'.agents/skills',proposal.name))).toBe(false);
   }finally{f.cleanup();}
 });

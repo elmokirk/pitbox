@@ -3,16 +3,16 @@ title: New Machine Setup
 description: Clone your workspace repository, install the CLI, and resync every Skill into the local harnesses.
 navigation:
   group: How-To
-  order: 7
+  order: 70
 ---
 
 # New Machine Setup
 
-> Your workspace is a Git repository, so a new laptop is ready in minutes: clone, install, resync.
+Set up another machine by installing Pitbox, cloning your workspace and reviewing a fresh sync.
 
 ## Step 1: Install the prerequisites
 
-Node.js 22.20+ and Git. Before npm publication, [verify and install the reviewed local archive](../getting-started/installation.md#install-a-reviewed-local-archive-before-npm-publication). After publication, install the Pitbox CLI from npm:
+You need Node.js 22.20+, npm and Git. Install the Pitbox CLI from npm:
 
 ```bash
 npm i -g pitbox
@@ -54,8 +54,17 @@ pitbox status
 These gitignored files do not travel with git clone:
 
 - `registry/pitbox.settings.json`: missing settings use built-in defaults. Review `pitbox settings show`, then recreate supported preferences with `pitbox settings set <key> <value> --json` and repeat with `--yes --json` after reviewing the plan.
-- `registry/packs.yaml`: missing Pack definitions start as an empty list. Recreate each desired selection with `pitbox pack create <name> --members <skill,other-skill> --json`, then repeat with `--expect PLAN_REF --yes --json` after review. An exported Pack repository does not restore this local selection.
+- `registry/packs.yaml`: Pack definitions are git-ignored by default, so cloning alone does not restore your selections. Restore a deliberate private backup as described below, or recreate each selection with `pitbox pack create <name> --members <skill,other-skill> --json`, then repeat with `--expect PLAN_REF --yes --json` after review. An exported Pack repository does not restore this local selection.
 - Scan receipts in `registry/scan-state.json`: run `pitbox scan --all` to recreate hashes from this machine's Skill bytes and review findings before sync. Old scan receipts are not needed.
+- Pending agent requests and decision history in `registry/_requests/` do not travel. Review `pitbox requests list` on the old machine before moving; resolve pending requests there or ask agents to file any still-needed requests again on the new machine.
+
+### Back up and restore private Pack definitions
+
+Before leaving the old machine, deliberately copy **only** `registry/packs.yaml` into a private backup outside the workspace, or store that definition file in an owner-controlled private repository. This preserves Pack names, descriptions and member selections. Review the file before transfer; Pack names and membership can be private. Never force-add all ignored files or include this file in a public product/Pack export.
+
+After cloning on the new machine, inspect any existing `registry/packs.yaml` before replacing it. Restore the reviewed file to `registry/packs.yaml`, then run `pitbox pack list --json` and `pitbox pack show <name> --json` for each Pack. Check members against the cloned Skills; repair missing members through a reviewed Pack update. Restoring definitions neither installs nor activates Skills.
+
+Settings, scan receipts, requests, operation logs and installation observations stay machine-local; do not include them in that transfer. Recreate those needed on the new machine. See [Create and publish a Pack](publish-a-pack.md#keep-a-private-backup-of-the-selection).
 
 Harness audit and installation status are local observations too. Rebuild them on this machine; cloning source does not install Skills. See [Settings](../reference/settings.md), [Local workflows](../reference/local-workflows.md) and [Security scan](../guide/security-scan.md).
 

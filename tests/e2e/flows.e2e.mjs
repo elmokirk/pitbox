@@ -86,7 +86,7 @@ it('F7: MCP proposal, CLI diff and scan, reviewed approval applies staged files'
   expect(JSON.stringify(f.run(['skill-file','proposed-tool','--file','docs/nested/readme.md']))).toContain('Nested proposal.');
 });
 
-it('README quickstart: local source replaces the network URL; CLI steps run in order',()=>{
+it('Docs staging flow: import, validate, activate, sync and inspect a local source',()=>{
   const f=fixture(),source=path.join(f.base,'source');writeSkill(source,'example-tool');
   f.apply(['ingest-from',source,'--rename','example-tool']);
   expect(f.run(['validate']).ok).toBe(true);

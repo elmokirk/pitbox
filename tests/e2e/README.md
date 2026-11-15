@@ -1,5 +1,16 @@
 # Offline CLI and MCP acceptance
 
+`release-recovery.e2e.mjs` runs the documented manual-retirement, staged-copy
+removal and single-Skill deletion/rebuild procedures in temporary workspaces,
+including local Git commits and Pack membership cleanup. Registry-story also
+checks that CLI and fresh MCP sessions name a hand-broken Skill and clear the
+failure after repair. No real source or agent folder is used.
+
+`adopt-selection.e2e.mjs` exercises the early conflict catalog, an explicitly
+chosen divergent copy plus a second unit, strict selected preview/apply, stale
+replay refusal, preserved source hashes and final registry validation. Run only
+this small journey with `npm run test:e2e -- tests/e2e/adopt-selection.e2e.mjs`.
+
 `plugins.e2e.mjs` checks Pi/OpenCode reminder hooks and tools against fake hosts,
 real CLI search and MCP-equivalent cached details, the portable Codex bootstrap
 over an EOF-terminated stdio session, OpenCode native installation previews and

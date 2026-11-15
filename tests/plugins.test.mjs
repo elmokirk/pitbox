@@ -13,7 +13,7 @@ import {REGISTRY_REMINDER,LOCAL_REGISTRY_REMINDER,pluginSearch} from '../scripts
 const repo=fileURLToPath(new URL('..',import.meta.url));
 const read=file=>fs.readFileSync(path.join(repo,file),'utf8');
 const json=file=>JSON.parse(read(file));
-const reminder='Pitbox registry is available. Before non-trivial tasks, search it for a matching Skill (registry_search, then skill_detail). Skills found there may not be installed; ask the owner or file lifecycle_request instead of installing them yourself. Check filed requests with request_status.';
+const reminder='Before non-trivial tasks, search the Pitbox registry for a matching Skill (registry_search, then skill_detail); finding one does not authorize installation, use lifecycle_request for registry installs and request_status for follow-up. The pitbox CLI works without MCP: for a GitHub URL, skills.sh link or `npx skills add` request, preview `pitbox add <source>` instead of `npx skills add` or copying folders, show the plan and confirm before `--yes --expect <plan_ref>`. If pitbox is not on PATH, tell the user and ask before falling back.';
 
 describe('native plugins',()=>{
   it('operator Skill describes proposal writes and decision-only approvals truthfully',()=>{
@@ -24,7 +24,7 @@ describe('native plugins',()=>{
     expect(text).toContain('lifecycle and sync approvals record the decision and name the next command');
     expect(text).toContain('General agents -> '+String.fromCharCode(96)+'agents'+String.fromCharCode(96));
     expect(text).not.toContain('records a decision only');
-    expect(text).toMatch(/version: 0\.1\.3/);
+    expect(text).toMatch(/version: 0\.1\.4/);
   });
   it('operator Skill lists current harness IDs and all stable commands',()=>{
     const text=read('examples/skills/pitbox/SKILL.md');
@@ -34,12 +34,24 @@ describe('native plugins',()=>{
     expect(stable.sort()).toEqual(Object.keys(COMMAND_TIERS).filter(id=>COMMAND_TIERS[id]==='stable').sort());
     expect(text).toContain('request_status');
     expect(text).toContain('Pi-only');
+    expect(text).toContain('installiere den Skill <github-url>');
+    expect(text).toContain('install this skill');
+    expect(text).toContain('`pitbox add <url>`');
+    expect(text).toContain('`--install <targets>` only after asking which agents');
+    expect(text).toContain('If `pitbox` is not on PATH, tell the user and ask before falling back.');
   });
   it('names only available local tools in reminders',()=>{
     expect(REGISTRY_REMINDER).toBe(reminder);
     expect(LOCAL_REGISTRY_REMINDER).toContain('(pitbox_search, then pitbox_skill_detail)');
     expect(LOCAL_REGISTRY_REMINDER).not.toMatch(/\b(?:lifecycle_request|request_status|registry_search|skill_detail)\b/);
-    expect(LOCAL_REGISTRY_REMINDER).toMatch(/Skills found there may not be installed; ask the owner to install them instead of installing them yourself\.$/);
+    expect(LOCAL_REGISTRY_REMINDER).toContain('finding one does not authorize installation');
+    for(const text of [REGISTRY_REMINDER,LOCAL_REGISTRY_REMINDER]){
+      expect(text).toContain('The pitbox CLI works without MCP');
+      expect(text).toContain('preview `pitbox add <source>`');
+      expect(text).toContain('confirm before `--yes --expect <plan_ref>`');
+      expect(text).toContain('If pitbox is not on PATH, tell the user and ask before falling back.');
+      expect(text.split('. ').length).toBe(3);
+    }
     expect(()=>pluginSearch({query:null})).toThrow(/query/);
   });
   for(const [harness,folder,variable] of [['claude-code','.claude-plugin','CLAUDE_PLUGIN_ROOT'],['codex','.codex-plugin','PLUGIN_ROOT']]){
@@ -53,6 +65,7 @@ describe('native plugins',()=>{
       const text=file=>fs.readFileSync(path.join(repo,file),'utf8').replaceAll('\r\n','\n');
       expect(text(path.join(prefix,'skills/pitbox/SKILL.md'))).toBe(text('examples/skills/pitbox/SKILL.md'));
       const [hook]=json(`${prefix}/hooks/hooks.json`).hooks.SessionStart;
+      expect(Object.keys(json(`${prefix}/hooks/hooks.json`).hooks)).toEqual(['SessionStart']);
       expect(hook.matcher).toBe('startup|resume|clear|compact');
       expect(hook.hooks[0].command).toContain('${'+variable+'}');
       const result=spawnSync(process.execPath,[path.join(repo,prefix,'scripts/session-context.mjs')],{encoding:'utf8'});

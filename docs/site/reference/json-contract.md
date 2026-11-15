@@ -3,12 +3,12 @@ title: JSON contract
 description: The CLI --json envelope, exit codes, plan_ref flow, schema_version, stability tiers and the 0.x compatibility rule.
 navigation:
   group: Reference
-  order: 3
+  order: 10
 ---
 
 # JSON contract
 
-> `pitbox --json` is the one programmatic API of Pitbox (ADR-002). The MCP server, a local UI or any script call the CLI and read this envelope; none of them adds rules of its own. Verify a command's help before scripting it; MCP tools return their own JSON result shapes.
+Use CLI JSON envelopes to automate documented commands. The app runs CLI plans with additional local browser protections. MCP uses both CLI-backed tools and shared read functions; its tools have their own result shapes. Check each command's help before scripting it.
 
 ## Envelope shape
 
@@ -41,9 +41,15 @@ navigation:
 | `warnings[]` | `{type, message, hint?}` | Non-fatal findings (e.g. `collision`, `deprecation`, `drift`) |
 | `suggestions[]` | `{type, target, payload}` | Structured data, never prose-only (e.g. rewrite suggestions) |
 | `data.invocation` | string[] | Single `sync` preview: executable and argument vector for the installer, or `[]` when no installation is needed. Batch `sync-all` previews put `invocation` on each plan entry. Display for review; do not execute it as a shell string. |
-| `data.requested_mode` | string | `sync` and `sync-all`: requested `copy`, `symlink` or `junction` mode; observed installation modes are verified separately after execution. |
+| `data.requested_mode` | string | `sync` and `sync-all`: v0.1 requests `copy`; observed installation modes are verified separately after execution. Older links can still appear in audits. |
 | `data` | any | Command-specific payload (search results, audit rows, etc.) |
 | `data.next_commands` | string[] when present | Suggested commands: bare status returns three workspace actions or init/adopt guidance with an absolute init path; successful Pack export returns Git and GitHub publication commands for the owner to review and run. These commands have not been executed. |
+
+## Registry load failures
+
+`registry report --json` adds `data.load_failures: {total, items, truncated}` and writes the same field into `registry/install-status.json`. Each item is `{name, path, code, message}` for an affected Skill folder. A manifest identity that cannot load falls back to its folder name. `path` is workspace-relative; messages are short summaries without parser excerpts or file contents. Limits are 50 items, 128 characters per name, 512 per path and 200 per message. `total` counts affected folders before truncation. Codes are `invalid-manifest`, `invalid-frontmatter`, `scan-limit` and `validation-failed`.
+
+The report still succeeds when it can observe a partially invalid workspace (`ok: true`, exit 0), with a `skill-load-failures` warning and the failure summary. This is inventory evidence, not a successful validation. Healthy workspaces return `{total: 0, items: [], truncated: false}`. The app displays this summary in Skills and Inbox, and MCP `registry_status` returns it even when its name filter narrows the healthy inventory. See [MCP tools](mcp-tools.md), [Troubleshooting](../how-to/troubleshoot.md#skill-missing-from-the-app) and [Local UI](../how-to/use-the-local-ui.md).
 
 ## Edit plans and receipts
 
@@ -63,7 +69,7 @@ Findings also appear as `warnings` with type `scan-finding` and fields `skill`, 
 
 `diff --json` returns the [bounded comparison shape](diff.md) in `data`; `requests show <id> --diff --json` returns it in `data.diff` alongside `data.request`. Old side is workspace, new side is compared/proposed content. Proposal diffs include only proposed paths. `lines_added` and `lines_removed` are numbers or `null` for unknown/binary counts; mtimes are ISO UTC or `null`. `truncated`, `hunks_omitted` and per-file `hunks_truncated` distinguish partial output. Total serialized comparison output is below 512 KiB, with room reserved for the envelope.
 
-`adopt --all` previews `data.plan_ref`, `adoptable`, `skipped: [{name, reason, paths, hint?}]` and `remaining`. Reasons are `already-governed` or `divergent-copies`. Apply returns `data.adopted`, the same skipped list and remaining count, with an action per staged Skill. `init --adopt all --yes --json` adds `data.adopt: {adopted, skipped, remaining}` and merges adoption warnings/errors; initialization can succeed while adoption fails. Without `--yes` only creation is previewed; JSON never prompts.
+`adopt --all` previews `data.plan_ref`, `adoptable`, `skipped: [{name, reason, paths, hint?}]` and `remaining`. Skips include already-governed names, divergent copies, invalid sources and name conflicts. Apply returns `data.adopted`, skipped units and the remaining count, with an action per staged unit. `init --adopt all --json` previews creation and adoption together. Confirmation with `--yes --expect PLAN_REF` uses that combined plan reference. Initialization can succeed while subsequent adoption fails; inspect `data.adopt` and errors. JSON never prompts. See [Select installed sources](adoption-selection.md) for catalog and explicit selection fields.
 
 Proposal approval lists file statuses and the normalized candidate scan in `plan`. Apply adds `data.applied` with target, files, new_skill, lifecycle and installed_copies_older; existing Skills also report version_from/version_to. When installations exist `data.notice` explains that installed copies are older. High findings require `--allow-findings <reason>` even with `--no-strict`; the reason participates in the plan ref and is saved as `data.request.findings_override`. Other approved request kinds return `data.next_command` without applying it. See [Review agent requests](../how-to/review-agent-requests.md).
 
@@ -82,8 +88,8 @@ The version changes only when the envelope itself breaks: a field is removed, re
 
 | Exit code | Meaning |
 |---|---|
-| `0` | The command succeeded (`ok: true`). Previews without `--yes` also exit `0`. |
-| `1` | The command failed (`ok: false`): argument or validation error, blocked plan, stale `--expect`, or a failed action. Read `errors[]`. |
+| `0` | The command completed. Valid previews without `--yes` also exit `0`. Inspect skips and warnings before treating the intended task as complete. |
+| `1` | Argument or validation error, blocked plan, stale `--expect`, failed action or an audit failure policy. Read `errors[]` and command-specific findings. `trigger-audit --fail-on-conflicts` can exit 1 with `ok: true` because conflicts are report findings. |
 
 Under `--json`, failures still print one envelope on stdout; nothing else is mixed in.
 
@@ -91,11 +97,13 @@ Under `--json`, failures still print one envelope on stdout; nothing else is mix
 
 Mutations follow plan/confirm on every surface:
 
-1. Preview: run the command with `--json` (and `--require-plan` for local UI callers). Nothing is written. The plan is in `plan[]`; commands that bind execution to the preview return `data.plan_ref`, 64 lowercase hex characters.
+1. Preview: run the command with `--json`, adding `--require-plan` only where that command supports it. No canonical Skill or installation is changed. Source acquisition and temporary preparation can still occur. The plan is in `plan[]`; commands that bind execution to the preview return `data.plan_ref`, 64 lowercase hex characters.
 2. Review: a human approves the plan.
 3. Execute: repeat the same command, name, options and target with `--expect PLAN_REF --yes --json` (plus `--require-plan` if the preview used it). The result is in `actions[]`.
 
 If the scope changed between preview and execution (source bytes, request, installed copies, selection), the command fails with `ok: false` and exit `1` before it writes anything. Request a fresh preview. See [local workflows](./local-workflows.md) for the commands that use this flow.
+
+Some commands use different confirmation rules. Creation-only `init`, `settings set` and `connect` do not return a reusable plan reference. `scan` records a private receipt without a confirmation step; full audit and registry report commands write generated observations. Check the command reference before adding confirmation flags.
 
 ## Stability tiers
 

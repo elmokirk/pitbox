@@ -3,7 +3,7 @@ title: Sync Skills to Harnesses
 description: Choose skills and targets interactively, preview a batch, and inspect the installed mode.
 navigation:
   group: How-To
-  order: 3
+  order: 10
 ---
 
 # Sync Skills to Harnesses

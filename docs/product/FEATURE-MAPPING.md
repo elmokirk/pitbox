@@ -30,7 +30,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Deactivate one | Review-based global deactivation of one skill. | ✅ `pitbox deactivate your-skill` | ✅ Skill detail deactivate action (pages/skills/[name].vue) |
 | Deactivate selected | Batch deactivation with review; --harness also removes staged or turned-off copies without changing lifecycle. | ✅ `pitbox deactivate-selected --skills your-skill,your-helper [--harness pi,opencode]` | ✅ ActionMenu → ActionPlanDialog (app/pages/index.vue) |
 | Activate | Promote an in-progress candidate to active, or reactivate a deactivated bundle in place. | ✅ `pitbox activate your-skill` | ✅ SourceIntake + skill detail (pages/ingest.vue, pages/skills/[name].vue) |
-| Adopt | Adopt an outside installation into the registry. | ✅ `pitbox adopt your-skill` or `pitbox adopt --all` | ✅ AuditMatrix adopt action (pages/audit.vue) |
+| Adopt | Adopt an outside installation into the registry. | ✅ `pitbox adopt your-skill` or `pitbox adopt --all --catalog` / `--sources` | ✅ AdoptionSelectionDialog from Skills inventory/first run and Installations → Not in workspace → Bring installed Skills… (full catalog): whole units, explicit sources, audited comparison and strict reviewed batch; AuditMatrix single adopt (pages/audit.vue) |
 | Update | Check and apply source updates, single or all; keep lifecycle and rescan. | ✅ `pitbox update --all` or `pitbox update your-skill --from <installed-copy> --no-sync` | ✅ Skills: UpdateCheckDialog checks and applies a reviewed batch; Resolve: Keep this installed version (app/pages/audit/[name].vue) |
 | Harness sync | Align harness installations with the registry. | ✅ `pitbox harness sync --align` | ✕ (CLI-only by design) |
 | Pack repository export | Generate audited standalone Skills and marketplace files, compare with --check. | ✅ `pitbox pack export <name> --repo <owner>/<name> --out <dir>` | ✕ (CLI-only by design) |
@@ -65,7 +65,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Approve request | Apply proposal files after scan review; other kinds return a next command. --allow-findings records an override. | ✅ `pitbox requests approve <id> --answers <list>` | ✅ RequestQueue decide via plan/execute (pages/ingest.vue) |
 | Deny request | Deny a request with a reason. | ✅ `pitbox requests deny <id> --reason <text>` | ✅ RequestQueue decide via plan/execute (pages/ingest.vue) |
 | Dedupe requests | Collapse duplicate pending requests. | ✅ `pitbox requests dedupe` | ✕ (CLI-only by design) |
-| Connection setup | Local preview then explicit CLI apply; rejects conflicting/linked configs, backs up and atomically writes. No prior-preview token binding. | ✅ `pitbox connect codex --json` | ✅ AgentConnectDialog provides local command, prompt and placeholder JSON/TOML; apply is CLI-only |
+| Connection setup | Local preview then explicit CLI apply; rejects conflicting/linked configs, backs up and atomically writes. No prior-preview token binding. | ✅ `pitbox connect codex --json` | ✅ AgentConnectDialog provides local command, prompt and placeholder JSON/TOML, plus collapsed Hermes/remote guides and a locally resolved generic stdio config; apply is CLI-only |
 
 ## Agent access (MCP)
 

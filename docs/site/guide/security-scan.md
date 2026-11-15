@@ -3,14 +3,23 @@ title: Security scan
 description: Review static Skill findings, block high findings, and rescan hand edits before syncing.
 navigation:
   group: Guide
-  order: 4
+  order: 40
 ---
 
 # Security scan
 
 Every Skill is scanned on ingest, adopt and update, and before sync. The scanner reads local files only: it never executes scripts, imports a Skill or fetches a URL. Source acquisition by ingest/update and the approved sync installer are separate operations that can use the network.
 
+GitHub folder imports validate the folder path before running Git. Both slash styles are normalized; absolute paths, dot segments and unsafe bundle-relative paths are refused with `invalid-subpath`. The selected folder must resolve inside the clone without symlinks or junctions. Links in the imported tree are also refused, including linked `skills`, `src/skills` or `packages/skills` directories. Pitbox copies the selected tree into its own disposable directory before discovery, rootless bundle generation or normalization. Text and JSON previews, cancellation and scan refusals leave the source and clone payload unchanged; temporary copies are removed afterward.
+
+If an import reports a linked file, directory or junction, choose an ordinary folder inside the repository or replace the link in the upstream source with the intended regular files. Request a new preview after correcting the source. Changing scan strictness does not bypass this path check.
+
 `ingest-from` (also `add`), all forms of `adopt`, and `update` show findings before approval. The preview, the prompt and the JSON result carry the findings of the exact normalized bytes the command would write (manifests written, frontmatter mirrored), so a finding that only appears after YAML normalisation is reported before anything is staged. Each finding names the Skill, file, line, rule and severity, with a short excerpt. Secret values are masked and hidden characters are made visible in excerpts and finding file names. Invisible or control characters in a file name produce a high `hidden-unicode` finding at line `0`. Text output groups findings by Skill, high severity first, shows high and medium findings, collapses low findings to one `N low (see --json)` line per Skill and ends with a totals line such as `6 Skills: 0 high, 16 medium, 18 low`; JSON keeps every finding. Line `0` describes a whole file. Bundle roots include their member files; JSON also includes scans for each member. `harness sync` and `library install` also scan in the preview, honour `--strict`/`--no-strict` and the workspace default, and return findings and receipt warnings in JSON, including `--yes` results. All sync commands and `library install` print scan output only for Skills with high findings or a missing/stale receipt; unchanged, reviewed Skills stay quiet. Approving an MCP `propose_skill` draft scans its submitted files before recording the decision. Approving a `sync_request` scans the target Skill's current bytes and checks its receipt in the preview too. Strict settings and overrides apply before a decision is recorded; the approval plan reference covers the current Skill hash. Approval still installs nothing.
+
+- [Review or block findings](#review-or-block)
+- [Rescan after editing](#rescan-after-editing)
+- [Rules and severities](#rules-and-severities)
+- [Limits and false positives](#limits-and-false-positives)
 
 ## Review or block
 
@@ -65,21 +74,6 @@ The scanner caps findings per rule, severity and file. Binary assets are not int
 
 ## Limits and false positives
 
-### Product release attribution
-
-The product export and npm package leak checks share a narrow attribution policy.
-Only the approved exact author values in the package, Claude marketplace and
-Claude Code, Codex and Hermes plugin author fields, plus the exact `LICENSE`
-copyright line, are allowed to match private deny terms. The same text elsewhere
-still fails; entire files are never exempted for attribution. These allowances
-do not apply to exported Skill Packs. Private paths, emails and secrets remain
-checked in the original bytes, and a rejected product export leaves no partial tree.
-
-If release attribution fails, restore the reviewed value and location rather than
-removing deny terms. Invalid JSON or repeated attribution values receive no
-allowance. Keep private terms out of reports; use a synthetic example. See
-[Release to npm](../how-to/release-to-npm.md) for the maintainer checks.
-
 This scan is a tripwire, not a sandbox. A clean result does not prove a Skill is safe or useful. It can miss obfuscated or split instructions, indirect downloads, malicious behavior in binaries, large/unreadable content and attacks outside its patterns. Documentation hosts are not trusted code sources. Strict harness sync blocks only Skills in the install or refresh set; unchanged and skipped Skills retain scan warnings. Harness sync and library install print each scan review once, in the preview; apply still rescans before installation. Medium and low findings need human review too; strict mode blocks high findings and stale receipts, not every unscanned file. Review scripts and provenance before installing, and limit the agent's permissions.
 
 For a false positive, open a [GitHub issue](https://github.com/elmokirk/pitbox/issues) with the rule, severity, Pitbox version, expected behavior and a minimal synthetic example. Remove secrets, private paths and customer content. Do not attach your entire Skill or receipt collection. For a security vulnerability, follow [SECURITY.md](../../../SECURITY.md).
@@ -93,3 +87,18 @@ An oversized canonical `SKILL.md` is reported as an invalid Skill with its works
 `harness sync` and `sync-all` report each over-limit Skill as a `scan-limit` error and skip its installation or refresh. Other eligible Skills continue. Text output prefixes the affected Skill with `ERROR`; the command exits 1 to retain the partial-failure result.
 
 When a local Skill has no frontmatter name, ingest and adoption use its source folder name. The disposable snapshot preserves that folder name.
+
+## Maintainers: product release attribution
+
+The product export and npm package leak checks share a narrow attribution policy.
+Only the approved exact author values in the package, Claude marketplace and
+Claude Code, Codex and Hermes plugin author fields, plus the exact `LICENSE`
+copyright line, are allowed to match private deny terms. The same text elsewhere
+still fails; entire files are never exempted for attribution. These allowances
+do not apply to exported Skill Packs. Private paths, emails and secrets remain
+checked in the original bytes, and a rejected product export leaves no partial tree.
+
+If release attribution fails, restore the reviewed value and location rather than
+removing deny terms. Invalid JSON or repeated attribution values receive no
+allowance. Keep private terms out of reports; use a synthetic example. See
+[Release to npm](../how-to/release-to-npm.md) for the maintainer checks.
