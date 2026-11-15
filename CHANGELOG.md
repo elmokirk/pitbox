@@ -4,10 +4,6 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ## Unreleased
 
-### Fixed
-
-- Compare audited installed copies under Windows 8.3 temporary paths using the same realpath resolver as the audit; retain exact audited membership and link checks. Correct the staged-import test to expect the canonical archive path.
-
 ### Added
 
 - Add a single-Skill removal how-to, manual retirement steps, strict-mode rescan guidance, adopted-source repair instructions, and private Pack backup/restore plus machine-local request guidance.
@@ -36,6 +32,8 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 - Restore the full "All your Skills. One home. Every agent." slogan and npm-first release instructions. Keep candidate archive installation in the installation guide, reserve npm and CI badges for the owner after publication, and define Pitbox once before explaining its interfaces.
 
 ### Fixed
+
+- Compare audited installed copies under Windows 8.3 temporary paths using the same realpath resolver as the audit; retain exact audited membership and link checks. Correct the staged-import test to expect the canonical archive path.
 
 - Fix adoption rejecting ordinary Skill directories below aliased parent folders,
   including macOS temporary roots; direct source links remain blocked.
