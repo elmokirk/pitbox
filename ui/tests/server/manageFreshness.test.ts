@@ -90,16 +90,27 @@ it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit pub
   const logFile = path.join(root, 'registry/operations.jsonl')
   const logBefore = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : ''
   const hook = path.join(root, 'pause.mjs')
-  // A synchronous pipe barrier pauses the real CLI immediately before rename.
+  const barrier = path.join(root, 'barrier.cjs')
+  // readSync on a nonblocking stdin pipe can throw EAGAIN after signalling ready.
+  // Let an event loop await the release byte while spawnSync holds the real CLI.
   // The parent releases it only after checking the confirmed writer's refusal.
+  fs.writeFileSync(barrier, `
+    process.stdin.once('data', chunk => process.exit(chunk.toString() === 'x' ? 0 : 1));
+    process.stdin.once('end', () => process.exit(1));
+    process.stderr.write('AUDIT_PAUSED\\n');
+  `)
   fs.writeFileSync(hook, `
     import fs from 'node:fs';
+    import { spawnSync } from 'node:child_process';
     import { syncBuiltinESMExports } from 'node:module';
     const rename = fs.renameSync;
     fs.renameSync = function(from, to) {
       if (String(to).replaceAll('\\\\', '/').endsWith('/registry/harness-audit.json')) {
-        fs.writeSync(2, 'AUDIT_PAUSED\\n');
-        if (fs.readSync(0, Buffer.alloc(1), 0, 1, null) !== 1) throw new Error('Audit barrier closed');
+        const released = spawnSync(process.execPath, [${JSON.stringify(barrier)}], {
+          windowsHide: true, stdio: ['inherit', 'ignore', 'inherit'],
+          env: { ...process.env, NODE_OPTIONS: '' }
+        });
+        if (released.error || released.status !== 0) throw new Error('Audit barrier closed', { cause: released.error });
       }
       return rename(from, to);
     };
@@ -119,6 +130,7 @@ it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit pub
   })
   try {
     await ready
+    expect(JSON.parse(fs.readFileSync(path.join(root, 'private/local/ui-actions.lock'), 'utf8')).pid).toBe(child.pid)
     vi.stubGlobal('readBody', async () => body)
     await expect(execute(event)).rejects.toMatchObject({ statusCode: 503, data: { errors: [expect.objectContaining({ code: 'workspace-busy' })] } })
     expect(hashTree(canonical)).toBe(canonicalHash)

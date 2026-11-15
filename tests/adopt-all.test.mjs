@@ -78,17 +78,21 @@ describe('pitbox adopt --all',()=>{
     }finally{fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   },120000);
 
-  it('bounds one run to 500 Skills and reports how many remain',async()=>{
+  it.each([false,true])('bounds one run to 500 Skills and reports how many remain (linked tmp root: %s)',async linked=>{
     const workspace=createWorkspaceFixture();
     const parent=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-bound-'));
+    const tmpLink=parent+'-link';
     const candidates=[];
     try{
+      if(linked)fs.symlinkSync(os.tmpdir(),tmpLink,process.platform==='win32'?'junction':'dir');
+      const base=linked?path.join(tmpLink,path.basename(parent)):parent;
+      const workspacePath=linked?path.join(tmpLink,path.basename(workspace)):workspace;
       // The planner binds its workspace at import time, independently of cwd or inherited env.
-      vi.stubEnv('PITBOX_ROOT',workspace);vi.resetModules();
+      vi.stubEnv('PITBOX_ROOT',workspacePath);vi.resetModules();
       const {planAdoptAll}=await import('../scripts/commands/adopt.mjs');
       for(let i=0;i<501;i++){
         const name=`bulk-skill-${i}`;
-        const dir=path.join(parent,name);
+        const dir=path.join(base,name);
         fs.mkdirSync(dir,{recursive:true});
         fs.writeFileSync(path.join(dir,'SKILL.md'),skillMd(name));
         candidates.push({name,dir,harnesses:['codex']});
@@ -98,7 +102,7 @@ describe('pitbox adopt --all',()=>{
       expect(remaining).toBe(1);
       expect(skipped).toEqual([]);
       expect(new Set(plan.map(unit=>unit.name)).size).toBe(500);
-    }finally{vi.unstubAllEnvs();vi.resetModules();fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(parent,{recursive:true,force:true});}
+    }finally{vi.unstubAllEnvs();vi.resetModules();if(linked&&fs.existsSync(tmpLink))fs.unlinkSync(tmpLink);fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(parent,{recursive:true,force:true});}
   },120000);
 });
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { execFileSync } from 'node:child_process'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createWorkspaceFixture } from '../../../tests/fixtures/workspace.mjs'
 import { writeSkill } from '../../../tests/fixtures/isolated-cli.mjs'
@@ -68,6 +69,24 @@ it('compares divergent copies through audited realpaths and refuses folder/name 
   expect(diff.files.find((file: any) => file.path === 'SKILL.md').mtime_compared).toMatch(/^\d{4}-/)
   query = { sourceId: c.units.find((unit: any) => unit.name === 'mismatched-name').sources[0].source_id }
   await expect(compare(event)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/folder.*name|name.*folder/i) })
+  query = { sourceId: sources[0].source_id, path: other }
+  await expect(compare(event)).rejects.toMatchObject({ statusCode: 400 })
+}, 15000)
+it.skipIf(process.platform !== 'win32')('compares audited copies below a Windows 8.3 short path', async () => {
+  const shortHome = execFileSync('cmd.exe', ['/d', '/c', `for %I in ("${home}") do @echo %~sI`], { encoding: 'utf8', windowsVerbatimArguments: true }).trim()
+  // This fixture must exercise an actual alias, not silently pass with a long path.
+  expect(shortHome).toContain('~')
+  for (const key of ['HOME', 'USERPROFILE']) vi.stubEnv(key, shortHome)
+  vi.stubEnv('CLAUDE_CONFIG_DIR', path.join(shortHome, '.claude'))
+  vi.stubEnv('XDG_CONFIG_HOME', path.join(shortHome, '.config'))
+  install('short-path-copy')
+  const other = install('short-path-copy', '.claude')
+  fs.writeFileSync(path.join(other, 'notes.txt'), 'different copy')
+  const c = await catalog(), sources = c.units.find((unit: any) => unit.name === 'short-path-copy').sources
+  query = { sourceId: sources[1].source_id, baseId: sources[0].source_id }
+  const compare = (await import('../../server/api/adoption/compare.get')).default
+  const diff = await compare(event)
+  expect(diff.counts.added + diff.counts.removed).toBe(1)
   query = { sourceId: sources[0].source_id, path: other }
   await expect(compare(event)).rejects.toMatchObject({ statusCode: 400 })
 }, 15000)

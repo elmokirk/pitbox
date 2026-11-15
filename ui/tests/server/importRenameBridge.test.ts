@@ -75,7 +75,7 @@ it('allows a staged archive selection and rename without an unrelated registry s
   fs.mkdirSync(path.join(root, 'ingest/raw'), { recursive: true })
   fs.writeFileSync(path.join(root, 'ingest/raw/source.zip'), 'synthetic archive; fake CLI owns parsing')
   const { actionArgs } = await import('../../server/utils/pitbox')
-  expect((await owner.track(actionArgs({ kind: 'ingest', source: 'ingest/raw/source.zip', skill: 'upstream-tool', rename: 'team-tool' }))).args).toEqual(['ingest-from', path.join(root, 'ingest/raw/source.zip'), '--skill', 'upstream-tool', '--rename', 'team-tool'])
+  expect((await owner.track(actionArgs({ kind: 'ingest', source: 'ingest/raw/source.zip', skill: 'upstream-tool', rename: 'team-tool' }))).args).toEqual(['ingest-from', fs.realpathSync.native(path.join(root, 'ingest/raw/source.zip')), '--skill', 'upstream-tool', '--rename', 'team-tool'])
   expect(fs.existsSync(path.join(root, 'calls'))).toBe(false)
 })
 it('forwards only bounded validated import conflicts and preserves Busy503 and plan409', async () => {

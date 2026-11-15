@@ -185,6 +185,9 @@ Use the catalog and `--sources` to resolve a subset deliberately.
 
 ## Troubleshooting
 
+- Parent-folder aliases, including macOS temporary paths through `/var`, are
+  supported. A Skill folder that is itself a symlink or junction remains invalid;
+  choose its ordinary source directory and request a fresh preview.
 - Smaller batch required: untick units until the selection fits the displayed limit,
   review and confirm once, then reload for another batch. A longer Windows package
   path can reduce the limit; selection is refused before scanning, not split on apply.
@@ -201,6 +204,10 @@ Use the catalog and `--sources` to resolve a subset deliberately.
   or linked entries, or exclude that source. Root/member names over 128 characters
   also invalidate the whole source; the bounded label is not a rename. Strict findings need source review
   and correction; retrying does not change the scanner.
+
+Windows 8.3 short paths returned by the local audit are supported when comparing
+copies. Comparison still requires a fresh audited path; arbitrary paths and
+folder/name mismatches remain refused.
 
 ## Related pages
 

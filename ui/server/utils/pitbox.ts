@@ -551,7 +551,10 @@ export function knownTarget(value: unknown): value is string {
 }
 async function auditedPath(row: { realpaths?: string[] } | undefined, value: unknown) {
   if (typeof value !== 'string' || value.length > 4096 || !row?.realpaths?.includes(value)) throw bad(400, 'Choose a currently audited installation path')
-  const real = await fs.realpath(value).catch(() => null)
+  // Match harnessEntries/auditView: promises.realpath expands Windows 8.3 aliases
+  // that realpathSync preserves on Node 22. Keep membership and link checks exact.
+  let real: string | null = null
+  try { real = realpathSync(value) } catch { /* unavailable audited copy */ }
   if (!real || path.resolve(real) !== path.resolve(value)) throw bad(400, 'Choose an audited realpath')
   return real
 }

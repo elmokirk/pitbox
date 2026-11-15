@@ -189,7 +189,10 @@ function discoverAdoptionSources(){
 }
 function assertAdoptionSource(dir){
   const absolute=path.resolve(dir),real=fs.realpathSync(absolute);
-  if(fs.lstatSync(absolute).isSymbolicLink()||real!==absolute)fail('Adoption source changed or is linked; preview again');
+  // Parent aliases (such as macOS /var -> /private/var) are valid; the
+  // source directory itself must still be an ordinary, unlinked directory.
+  const physicalEntry=path.join(fs.realpathSync(path.dirname(absolute)),path.basename(absolute));
+  if(fs.lstatSync(absolute).isSymbolicLink()||real!==physicalEntry)fail('Adoption source changed or is linked; preview again');
   const source=directoryIdentity(real),workspace=directoryIdentity(root);
   if(source===workspace||source.startsWith(workspace+path.sep)||workspace.startsWith(source+path.sep))fail('Adoption source is inside or contains the workspace; use the governed ingest flow.');
   walkFiles(real,(file,entry)=>{
