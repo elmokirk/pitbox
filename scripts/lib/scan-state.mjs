@@ -1,3 +1,4 @@
+import {scanReport} from './scan-report.mjs';
 // Local scan receipts contain hashes only, never Skill excerpts or timestamps.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -101,25 +102,14 @@ export function preserveScanReceipts(changed,write){
 }
 export function scanReview(units,opts,{beforeSync=false,strictSkills=null}={}){
   const strict=scanStrict(opts),state=beforeSync?readScanState().skills:null;
-  const warnings=[],errors=[],lines=[],notableLines=[],blockingLines=[];
-  let high=0,medium=0,low=0;
-  const blocks=[];
+  const warnings=[],errors=[],blockingLines=[];
+  let high=0;
   for(const unit of units){
     const blockStrict=strict&&(!strictSkills||strictSkills.has(unit.name));
-    // Text mode reviews high and medium findings and collapses lows to one line; JSON keeps every finding.
-    const block=[`SCAN ${unit.name}: ${unit.scan.summary.high} high, ${unit.scan.summary.medium} medium, ${unit.scan.summary.low} low`];
-    if(!unit.scan.summary.high)block.push(`No blocking findings. Medium and low findings are for review; see pitbox scan ${unit.name} --json.`);
-    const findings=[...unit.scan.findings].sort((a,b)=>['high','medium','low'].indexOf(a.severity)-['high','medium','low'].indexOf(b.severity));
-    for(const finding of findings){
-      warnings.push({type:'scan-finding',skill:unit.name,message:`${unit.name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}${finding.location?' ('+finding.location+')':''}`,...finding});
-      if(finding.severity!=='low')block.push(`FINDING ${finding.severity} ${finding.rule} ${unit.name}/${finding.file}:${finding.line}${finding.location?' ('+finding.location+')':''} ${finding.excerpt}`);
-    }
-    if(blockStrict)blockingLines.push(...block.filter(line=>line.startsWith('FINDING high ')));
-    if(unit.scan.summary.low)block.push(`${unit.name}: ${unit.scan.summary.low} low (see --json)`);
-    blocks.push({unit,block});
+    const findings=unit.scan.findings.map(finding=>({type:'scan-finding',skill:unit.name,message:`${unit.name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}${finding.location?' ('+finding.location+')':''}`,...finding}));
+    warnings.push(...findings);
+    if(blockStrict)blockingLines.push(...scanReport(findings,{...opts,severity:'high'}).lines.filter(line=>line.startsWith('FINDING ')||line.includes('FINDING high ')));
     high+=unit.scan.summary.high;
-    medium+=unit.scan.summary.medium;
-    low+=unit.scan.summary.low;
     if(blockStrict&&unit.scan.summary.high)errors.push({code:'scan-high',message:`${unit.name}: ${unit.scan.summary.high} high scan finding(s); blocked by strict scanning.`});
     if(beforeSync&&state[unit.name]!==unit.hash){
       const missing=state[unit.name]===undefined;
@@ -132,13 +122,8 @@ export function scanReview(units,opts,{beforeSync=false,strictSkills=null}={}){
     }
   }
   const staleLines=warnings.filter(w=>w.type==='scan-missing'||w.type==='scan-stale').map(w=>`WARN ${w.message}`);
-  const highLine=high?`WARN ${high} high scan finding(s). Review before continuing.`:null;
-  const totals=units.length?`${units.length} Skill${units.length===1?'':'s'}: ${high} high, ${medium} medium, ${low} low`:null;
-  lines.push(...blocks.flatMap(entry=>entry.block),...staleLines,...(highLine?[highLine]:[]),...(totals?[totals]:[]));
-  // sync-family text output stays quiet for unchanged, reviewed Skills: only high findings or missing/stale receipts print.
-  const notable=blocks.filter(({unit})=>unit.scan.summary.high||beforeSync&&state[unit.name]!==unit.hash);
-  if(notable.length)notableLines.push(...notable.flatMap(entry=>entry.block),...staleLines,...(highLine?[highLine]:[]),...(totals?[totals]:[]));
-  return {warnings,errors,lines,notableLines,blockingLines,question:high?` WARNING: ${high} high scan finding(s). Continue after review?`:''};
+  const display=scanReport(warnings.filter(w=>w.type==='scan-finding'),opts).lines;
+  return {warnings,errors,lines:[...display,...staleLines],notableLines:beforeSync&&!warnings.length?[]:[...display,...staleLines],blockingLines,question:high?` WARNING: ${high} high scan finding(s). Continue after review?`:''};
 }
 export function scanBlocked(command,opts,review,plan=[],data=null){
   if(!review.errors.length)return false;

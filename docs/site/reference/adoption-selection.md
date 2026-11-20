@@ -30,41 +30,14 @@ Use the first preview's `data.plan_ref` for `PLAN_REF`. This records source meta
 ## Select sources in the app
 
 Open **Skills → Inventory actions → Bring installed Skills**. The first-run
-**Bring installed Skills** button opens the same selection dialog.
+**Bring installed Skills** button opens the same import page.
 
-1. Wait for the catalog. **Not scanned yet** means discovery has finished,
-   but the normalized content scan has not run. An incomplete catalog blocks review.
-2. Nothing starts selected. Choose **Select conflict-free units** to add units
-   with identical copies and no invalid sources or name conflicts, or tick units
-   individually. The bulk button excludes differing copies and every participant
-   in a root/member name collision, including names in alternate copies. It keeps
-   your selected units, manual checkbox exclusions and source choices; it never
-   chooses a collision winner. Tick an excluded unit individually to include it.
-   Nested members stay with their bundle. Workspace name collisions and invalid
-   sources stay visible and cannot be selected. Resolve candidate conflicts by
-   leaving one whole unit out.
-3. When copies differ, explicitly choose one source. Agent names include their
-   logos; the information button shows the local folder in a tooltip.
-4. Use **Compare files** to open the existing bounded file comparison. It labels
-   both copies and reports known file modification times. Unknown times stay unknown;
-   file times never select the source for you.
-5. Choose **Review selected Skills**. Review the strict scan findings and the exact
-   staged units. High findings block **Confirm changes**. Changing a checkbox or
-   source, using bulk selection or clearing the selection discards the old plan;
-   request a fresh review. Selection controls are locked during confirmed apply.
-6. Choose **Confirm changes** once. The receipt separates selected, adopted and
-   deferred whole units and lists deferred names. Cancel before confirmation writes
-   nothing. Installed copies remain untouched.
-
-The summary counts whole units, selected units and deferred (unselected) units.
-It also counts units still available for bulk selection and undecided unselected
-units that need individual review or exclusion. **Clear selection** unticks every
-unit and resets checkbox exclusions while keeping source choices. Reloading starts
-a fresh selection. Bulk selection fills up to the batch limit shown for this
-installation (at most 500 units), in catalog order, retaining existing selections;
-beyond that limit, review another batch
-after refreshing the catalog. Selecting units is not a safety check: **Not scanned
-yet** refers to the pending strict content scan, which runs at review.
+1. Wait for **Reading installed Skills**; elapsed seconds show the actual wait.
+2. In **Review**, search, filter or sort the table. **Select all ready** selects eligible whole units up to the server batch limit. Invalid sources and shared names are blocked. Line-ending-only copies show **Same content**.
+3. **Select newest** asks for the conflict count before using catalog hints. **Clear selection** undoes the selection. Timestamps never classify content differences.
+4. In **Resolve**, choose a content conflict, inspect changed files and compare copies. **Use this copy** records an explicit choice. Source folders appear in tooltips.
+5. **Review selected Skills** enters **Confirm** and requests the strict preview. Read the result table and High findings. Medium and Low counts are available through the toggle.
+6. **Confirm** applies only the reviewed plan. A receipt lists adopted and left out units. Installed copies stay untouched.
 
 If no receipt arrives after a timeout or lost response, the outcome is **unknown**.
 Refresh inventory and inspect the current state before another review; the app
@@ -90,7 +63,7 @@ the execute body also requires the reviewed `plan_ref`. Local/same-origin checks
 are unchanged. The catalog and comparisons read installed sources; only the
 confirmed CLI batch stages the selected units.
 
-The same dialog opens from **Installations → Not in workspace → Bring installed Skills…**. It displays the full catalog, without a scope from the installation search or tool filters, and starts with no selected units. Use **Select conflict-free units**, inspect remaining individual decisions, then review and confirm as described above.
+The same page opens from **Installations → Not in workspace → Bring installed Skills…**. It displays the full catalog, without a scope from the installation search or tool filters, and starts with no selected units. Use **Select all ready**, inspect remaining individual decisions, then review and confirm as described above.
 
 ## Catalog before content review
 
@@ -121,7 +94,7 @@ Root and member names support at most 128 characters. An oversized name makes it
 whole source invalid with `source_id: null`. The app displays a bounded unsupported-name
 label rather than shortening it into a different Skill identity. Valid neighboring
 units remain selectable; repair the original source or leave the invalid unit out.
-Oversized root names also use bounded labels in deferred-unit preview and receipt
+Oversized root names also use bounded labels in excluded-unit preview and receipt
 rows. The original identity remains bound to the CLI plan; labels never authorize a source.
 
 A collision can involve a bundle member even when its root name is unique.
@@ -137,7 +110,7 @@ authority or which copy should win. Pitbox never chooses a divergent source auto
 
 Replace `SOURCE_ID_A,SOURCE_ID_B` with two `source_id` values from the catalog.
 Supply one comma-separated argument, without spaces or empty elements. Select
-exactly one source per root name; other units are explicitly deferred.
+exactly one source per root name; other units are explicitly left out.
 
 ```bash
 pitbox adopt --all --sources SOURCE_ID_A,SOURCE_ID_B --strict --require-plan --json
@@ -216,3 +189,56 @@ folder/name mismatches remain refused.
 - [Security scan](../guide/security-scan.md)
 - [Troubleshooting](../how-to/troubleshoot.md#ingest--adopt)
 - [JSON contract](json-contract.md)
+
+## Content classification
+
+Run `pitbox adopt --all --catalog --json` to review copies before importing. Catalog version 1 gains additive fields: `state` is `identical`, `line-endings-only`, or `content-differs`. Only the last sets `divergent: true`; the other states automatically choose the first source in alphabetical path order. Timestamps never decide content identity. Invalid sources remain blocked by their errors.
+
+Conflicts include one English `difference` sentence (copy numbers follow source order), `changed_files` (up to 50 path/kind entries), and `changed_files_total`. Differences are relative to Copy 1; line counts come from the bounded comparison engine and may be unavailable for large or binary files. `newest` marks exactly one conflicting source, using latest file modification time, then most shared agents, then alphabetical path. This is only a hint. Exact-byte `sha256` and `source_id` remain unchanged: even a line-ending edit invalidates the old selection and plan reference.
+
+
+Bring installed Skills… opens `/skills/import`: Review the searchable table, Resolve content differences, then Confirm the strict plan. Select all ready keeps whole bundles; Select newest asks for confirmation and uses only the catalog hint for content conflicts. Installed files stay untouched.
+
+Import review shows full difference text over two lines, a separate Resolve action, and plain blocked-source reasons. Copy N line counts describe that copy relative to Copy 1. Confirm initially shows left out, blocked and High-finding rows; Show all Skills reveals the complete batch. The counted Show Medium and Low button includes lower findings. Zero-count severity badges are omitted.
+
+Catalog line totals use the changed middle after a common prefix and suffix; they are conservative counts rather than a minimal edit script. Copy N remains relative to Copy 1. Full comparison is available in Resolve. Catalog summaries expire after three seconds; requested pair results are bounded to 64 entries and keyed by source fingerprints. Every comparison rechecks the selected source bytes, including cache hits. Identical concurrent requests share work, and the server runs at most two CLI processes. Leaving a comparison cancels its CLI request.
+
+If a copy changes during review, reload the catalog and select it again. The app requests all scan severities from the CLI so Show Medium and Low can reveal the rows; CLI display defaults and strict approval checks stay unchanged.
+
+
+## Review in the app
+
+Open Bring installed Skills from Skills. Select ready Skills, or resolve differing copies. Select newest can be undone until the next selection change. Clear selection also forgets choices for differing copies.
+
+The changed-file list appears immediately. The full diff loads automatically for the viewed pair; Cancel stops that request. Copy tabs identify the chosen copy.
+
+Review the strict plan. High findings block the batch: leave those Skills out and check again. Counts use one result per Skill. Already in workspace is separate from invalid sources. Adding shows elapsed time; after the receipt, View Skills refreshes inventory and Import more reloads the catalog.
+
+Troubleshooting: repair the specific source error then reload. A blocked batch needs a fresh preview after exclusions. Summary findings without detail are labelled Details unavailable.
+
+See [Capabilities](../capabilities.md), [Getting started](../getting-started/quickstart.md), and [Installation review](commands.md).
+
+### Source finding codes
+
+Catalog `errors[].code` preserves source reasons, including `invalid-frontmatter`, `invalid-name`, `duplicate-unit-name`, `source-unreadable`, `unavailable-source`, and `invalid-source`. Messages are short and path-free. Repair that source or leave the whole unit unselected; reload the catalog before trying again.
+
+Ready means selectable. The scan checks known patterns only and is not a safety verdict. High findings remain visible for unchanged sources during this import session, including after Import more. Select all ready excludes these sources. Left out rows retain the rule and snippet.
+
+Resolve lists all content conflicts. Opening a conflict does not select the Skill. Use this copy selects both the copy and the Skill. Clear selection removes conflict decisions. High findings are remembered for unchanged source IDs for this browser session; remembered High rows are left out of bulk selection. Decided badges and the status filter reflect the chosen copy. Undo Select newest restores previous choices, selections and explicit omissions.
+
+If adding fails without a receipt, pending rows show Outcome unknown. Use Check Skills to inspect the current inventory before starting a fresh review. A partial receipt keeps known per-Skill results and marks missing results unknown. Back clears the failed plan; it never retries it.
+
+### Comparison recovery
+
+A comparison has one 60-second deadline including queue time. A timeout returns 504; retry the comparison. Cancellation returns 499. A verified source fingerprint mismatch returns 409; reload the catalog before choosing again. Other worker failures return a path-free 500 response and log diagnostics on the server. Workers have a 128 MB old-generation heap limit.
+
+CLI processes that survive termination retain their capacity slot until they close. The server logs a quarantine notice once after the termination grace period; if capacity remains unavailable, inspect local server diagnostics and restart the server after resolving the surviving process. Output is drained without retaining additional bytes after cancellation or an output limit. Catalog finding codes remain stable; the UI owns their reason texts. No-base comparisons verify source bytes before the audited diff without computing a discarded diff.
+
+
+The comparison always uses Copy 1 as the left-hand base and the other copy on the right, matching the catalog line counts. Viewing Copy 1 explicitly compares it with Copy 2. Repeated findings show their occurrence count and affected bundle member; Reason names the rule and Findings shows the excerpt.
+
+After import, added Skills are staged. Activate the ones you want agents to use from Skills. Installed-copy differences can remain when you chose another copy; review them on Installations. Busy and comparison-timeout responses keep the server explanation visible so you can retry appropriately.
+
+Invalid or unavailable comparison selections and folder/name mismatches return 422: inspect the server explanation and choose a valid copy. Only a verified fingerprint mismatch returns 409 with the reload-catalog hint.
+
+Select newest applies only to undecided conflicts and preserves previous choices. Undo restores selection, choices and left-out units. Clear selection forgets all conflict choices. Import defaults to attention order (High, Blocked, Needs decision, Ready, In workspace), then name; the sort control remains available. High memory stores only bounded source IDs, counts and short labels in this browser session; it can only add caution. The CLI strict gate remains authoritative.

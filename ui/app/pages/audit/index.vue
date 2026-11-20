@@ -1,6 +1,6 @@
 <script setup lang="ts">
+function openImport() { return navigateTo('/skills/import') }
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue'
-import AdoptionSelectionDialog from '../../components/skills/AdoptionSelectionDialog.vue'
 import { useFeedback } from '../../composables/useFeedback'
 const feedback = useFeedback()
 import DoctorHealth from '../../components/installations/DoctorHealth.vue'
@@ -36,7 +36,6 @@ async function refresh() {
   } finally { refreshing.value = false }
 }
 const mode = shallowRef('attention')
-const adoptionOpen = ref(false)
 const query = shallowRef(typeof useRoute().query.q === 'string' ? useRoute().query.q as string : '')
 const tool = ref('all')
 const harnesses = computed(() => auditTargetIds(data.value))
@@ -81,7 +80,7 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
           <template #default><UBadge :color="selectedStatus?.color || 'neutral'" variant="subtle">{{ selectedStatus?.label }}</UBadge></template>
         </USelect>
         <UButton v-if="foreignStatus?.count" color="info" variant="soft" size="sm" :aria-pressed="mode === 'foreign'" :label="`Not in workspace (${foreignStatus!.count})`" @click="mode = 'foreign'" />
-        <UTooltip v-if="mode === 'foreign' && rows.length" text="List filters do not carry over. The dialog starts with nothing selected."><UButton color="primary" label="Bring installed Skills…" :disabled="auditState !== 'ready' || pending || refreshing" @click="adoptionOpen = true" /></UTooltip>
+        <UTooltip v-if="mode === 'foreign' && rows.length" text="List filters do not carry over. The page starts with nothing selected."><UButton color="primary" label="Bring installed Skills…" :disabled="auditState !== 'ready' || pending || refreshing" @click="openImport()" /></UTooltip>
         <span class="sb-count">{{ rows.length }} {{ rows.length === 1 ? 'result' : 'results' }}</span>
       </div>
       <AuditMatrix v-if="rows.length" :rows="rows" :groups="data.storage_groups" :harnesses="visibleTargets" />
@@ -95,7 +94,6 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
       </div>
     </div>
     <ActionPlanDialog :action="action" />
-    <AdoptionSelectionDialog v-if="adoptionOpen" v-model:open="adoptionOpen" @adopted="refresh()" />
   </section>
 </template>
 

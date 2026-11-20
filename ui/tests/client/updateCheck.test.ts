@@ -136,8 +136,8 @@ it('renders medium findings per Skill with severity badges and keeps a medium-on
   mock.action.phase.value = 'ready'
   const { html } = await render()
   expect(html).toContain('demo: source findings')
-  expect(html).toMatch(/<li[^>]*>[\s\S]*color="warning"[^>]*>medium</)
-  expect(html.match(/Review external endpoint/g)).toHaveLength(1)
+  expect(html).toContain('1 medium hidden')
+  expect(html).not.toContain('Review external endpoint')
   expect(html).not.toContain('Batch blocked')
   expect(html).not.toMatch(/disabled[^>]*>Update 1 Skills/)
 })

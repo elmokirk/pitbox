@@ -42,6 +42,8 @@ it('catalog → selected strict preview → one confirmed batch receipt, excludi
   install('second-good')
   const c = await catalog()
   expect(c.complete).toBe(true)
+  expect(c.units[0]).toMatchObject({ state: 'identical', divergent: false, difference: null, changed_files: [], changed_files_total: 0 })
+  expect(c.units[0].sources[0].newest).toBe(false)
   expect(c.units[0].sources[0].scan_status).toBe('pending')
   const ids = ['bundle-one', 'second-good'].map(name => c.units.find((unit: any) => unit.name === name).sources[0].source_id)
   const p = await preview(ids)
@@ -68,7 +70,9 @@ it('compares divergent copies through audited realpaths and refuses folder/name 
   expect(diff.counts.added + diff.counts.removed).toBe(1)
   expect(diff.files.find((file: any) => file.path === 'SKILL.md').mtime_compared).toMatch(/^\d{4}-/)
   query = { sourceId: c.units.find((unit: any) => unit.name === 'mismatched-name').sources[0].source_id }
-  await expect(compare(event)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/folder.*name|name.*folder/i) })
+  await expect(compare(event)).rejects.toMatchObject({ statusCode: 422, message: expect.stringMatching(/folder.*name|name.*folder/i) })
+  query = { sourceId: 'f'.repeat(64) }
+  await expect(compare(event)).rejects.toMatchObject({ statusCode: 422 })
   query = { sourceId: sources[0].source_id, path: other }
   await expect(compare(event)).rejects.toMatchObject({ statusCode: 400 })
 }, 15000)
@@ -87,6 +91,8 @@ it.skipIf(process.platform !== 'win32')('compares audited copies below a Windows
   const compare = (await import('../../server/api/adoption/compare.get')).default
   const diff = await compare(event)
   expect(diff.counts.added + diff.counts.removed).toBe(1)
+  query = { sourceId: 'f'.repeat(64) }
+  await expect(compare(event)).rejects.toMatchObject({ statusCode: 422 })
   query = { sourceId: sources[0].source_id, path: other }
   await expect(compare(event)).rejects.toMatchObject({ statusCode: 400 })
 }, 15000)
@@ -186,3 +192,68 @@ it.each(['root', 'member', 'very-long'])('isolates an unsupported %s name and co
   expect(JSON.stringify(receipt.warnings)).not.toContain(long)
   expect(fs.readFileSync(path.join(root, 'ingest/ledger.yaml'), 'utf8')).not.toContain(long)
 }, 15000)
+
+it.each([false, true])('keeps catalog and selected-copy comparison directions consistent (%s)', async reverse => {
+  install('direction-copy'); install('direction-copy', '.claude')
+  const initial = await catalog(), sources = initial.units.find((u: any) => u.name === 'direction-copy').sources
+  const file = path.join(sources[reverse ? 0 : 1].path, 'SKILL.md')
+  fs.appendFileSync(file, 'first addition\nsecond addition\n')
+  const updated = await catalog(), unit = updated.units.find((u: any) => u.name === 'direction-copy')
+  expect(unit.difference).toContain(`(+${reverse ? 0 : 2}/-${reverse ? 2 : 0} lines)`)
+  query = { baseId: unit.sources[0].source_id, sourceId: unit.sources[1].source_id }
+  const diff = await (await import('../../server/api/adoption/compare.get')).default(event)
+  expect(diff.files.find((f: any) => f.path === 'SKILL.md')).toMatchObject({ lines_added: reverse ? 0 : 2, lines_removed: reverse ? 2 : 0 })
+}, 20000)
+
+it('keeps medium and low finding details in the strict API preview', async () => {
+ const dir = install('all-levels')
+ fs.writeFileSync(path.join(dir, 'script.sh'), 'echo example\n')
+ fs.writeFileSync(path.join(dir, 'network.md'), 'curl https://example.com\n')
+ const c = await catalog()
+ const p = await preview([c.units[0].sources[0].source_id])
+ const findings = p.plan.flatMap((row: any) => row.scan?.findings || [])
+ expect(findings.some((f: any) => f.severity === 'medium')).toBe(true)
+ expect(findings.some((f: any) => f.severity === 'low')).toBe(true)
+}, 20000)
+
+it('rejects changed source fingerprints on warm pair cache', async () => {
+ install('cached-pair')
+ const other = install('cached-pair', '.claude')
+ fs.writeFileSync(path.join(other, 'notes.txt'), 'changed')
+ const c = await catalog(), sources = c.units[0].sources
+ const { adoptionCompare } = await import('../../server/utils/adoption')
+ const q = { sourceId: sources[1].source_id, baseId: sources[0].source_id }
+ const [a,b] = await Promise.all([adoptionCompare(q), adoptionCompare(q)])
+ expect(a).toEqual(b)
+ fs.appendFileSync(path.join(other, 'notes.txt'), ' again')
+ await expect(adoptionCompare(q)).rejects.toMatchObject({ statusCode: 409 })
+}, 20000)
+
+it('measures requested pair on a 400-unit catalog', async () => {
+ for (let i=0;i<400;i++) install(`timing-${i}`)
+ const other=install('timing-0', '.claude')
+ fs.writeFileSync(path.join(other,'notes.txt'),'different\n'.repeat(2000))
+ const start=performance.now(), c=await catalog(), catalogMs=performance.now()-start
+ const copies=c.units.find((u: any)=>u.name==='timing-0').sources
+ const { adoptionCompare }=await import('../../server/utils/adoption')
+ const q={sourceId:copies[1].source_id,baseId:copies[0].source_id}
+ let lagMs=0, last=performance.now(); const probe=setInterval(()=>{const now=performance.now();lagMs=Math.max(lagMs,now-last-10);last=now},10)
+ const cold=performance.now();await adoptionCompare(q);const coldMs=performance.now()-cold
+ const warm=performance.now();await adoptionCompare(q);const warmMs=performance.now()-warm
+ clearInterval(probe); expect(lagMs).toBeLessThan(100)
+ fs.writeFileSync(path.join(os.tmpdir(),'spec52-e1-timings.json'),JSON.stringify({catalogMs,coldMs,warmMs,lagMs}))
+ console.log(`E1 timings: catalog400=${catalogMs.toFixed(1)}ms pairCold=${coldMs.toFixed(1)}ms pairWarm=${warmMs.toFixed(1)}ms lag=${lagMs.toFixed(1)}ms`)
+ expect(warmMs).toBeLessThan(1000)
+},60000)
+
+it('cancels an active worker and a no-base request', async () => {
+ install('cancel-copy'); install('cancel-copy','.claude')
+ const c=await catalog(), sources=c.units[0].sources
+ const {adoptionCompare}=await import('../../server/utils/adoption')
+ for (const query of [{sourceId:sources[0].source_id,baseId:sources[1].source_id},{sourceId:sources[0].source_id}]) {
+  const controller=new AbortController()
+  const pending=adoptionCompare(query,controller.signal).catch(e=>e)
+  setTimeout(()=>controller.abort(),1)
+  expect((await pending).statusCode).toBe(499)
+ }
+})

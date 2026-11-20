@@ -24,6 +24,6 @@ export function scanCommand(name,opts){
   // receipt), but the owner is told the finding count; only --strict fails, recording nothing.
   const high=units.reduce((count,unit)=>count+unit.scan.summary.high,0);
   const summary=errors.length?`RECORDED ${units.length} hash(es); ${errors.length} Skill(s) exceeded scan limits${high?`; ${high} high finding(s) need review`:''}`:high?`RECORDED ${units.length} hash(es); ${high} high finding(s) need review`:`PASS recorded ${units.length} scan hash(es).`;
-  report(opts,{command:'scan',errors,warnings:[...review.warnings,...(!opts.all?rs.filter(record=>record.loadError).map(record=>({type:'scan-limit',message:record.loadError.message})):[])],data:{skills:units.map(unit=>({name:unit.name,...scanFields(unit)})),recorded:units.length}},[...review.lines,...errors.map(error=>`ERROR ${error.message}`),summary]);
+  report(opts,{command:'scan',errors,warnings:[...review.warnings,...(!opts.all?rs.filter(record=>record.loadError).map(record=>({type:'scan-limit',message:record.loadError.message})):[])],data:{skills:units.map(unit=>({name:unit.name,...scanFields(unit)})),recorded:units.length}},[...review.lines,...errors.map(error=>`ERROR ${error.message}`),summary+(name?` Skill: ${name}.`:'')]);
   if(errors.length)process.exitCode=1;
 }

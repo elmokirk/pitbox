@@ -30,7 +30,7 @@ it('gives every dialog an accessible title and every icon-only button a label', 
   }
   expect(reviewed.sort()).toEqual([
     'HelpCenterDialog.vue', 'actions/ActionPlanDialog.vue', 'agents/AgentConnectDialog.vue', 'inbox/RequestQueue.vue', 'packs/PacksWorkspace.vue',
-    'skills/AdoptionSelectionDialog.vue', 'skills/InstallTargetsDialog.vue', 'skills/ManageAgentsDialog.vue', 'skills/SkillReaderDialog.vue', 'skills/TagEditorDialog.vue', 'skills/UpdateCheckDialog.vue'
+    'skills/InstallTargetsDialog.vue', 'skills/ManageAgentsDialog.vue', 'skills/SkillReaderDialog.vue', 'skills/TagEditorDialog.vue', 'skills/UpdateCheckDialog.vue'
   ])
 })
 

@@ -11,9 +11,11 @@ import {CATEGORIES} from '../lib/workspace.mjs';
 import {scanHarnessSkills} from '../lib/harness-paths.mjs';
 import {sanitizeFolder} from '../lib/naming.mjs';
 import {candidateUnit,copyTree,guessCategory,inspectUnit,listSkillDirs,manifestTemplate,normalizedCandidate,registryNames,stageUnits,unitNames,validateUnitFrontmatter} from './ingest.mjs';
-import {hashFile,walkFiles} from '../lib/hashing.mjs';
+import {hashTree,lfContent,hashFile,walkFiles} from '../lib/hashing.mjs';
 import {scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
 import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
+
+import {compareSides,directorySide} from '../lib/copy-diff.mjs';
 
 // Only paths created by this command reach here. Cleanup must never replace the
 // staging outcome or prevent release of the action lock.
@@ -201,7 +203,7 @@ function assertAdoptionSource(dir){
 }
 function adoptionCatalog(rs,candidates,discoveryErrors=[]){
   discoveryErrors=[...discoveryErrors,...rs.filter(record=>record.loadError||record.manifestError||!record.manifest?.name).map(record=>({code:'registry-incomplete',existing_path:record.relDir,message:'Workspace names could not be fully inspected; repair the registry before adoption.'}))];
-  const grouped=new Map();
+  const grouped=new Map(),contentHashes=new Map(),modified=new Map();
   for(const candidate of candidates){
     const source={path:candidate.dir,harnesses:[...new Set(candidate.harnesses)].sort(),names:[],sha256:null,source_id:null,errors:[],conflicts:[],scan_status:'pending'};
     try{
@@ -216,6 +218,11 @@ function adoptionCatalog(rs,candidates,discoveryErrors=[]){
         names.add(name);
       }
       source.sha256=copiedSourceHash(source.path);
+      const skip=entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc');
+      contentHashes.set(source,hashTree(source.path,{content:lfContent,skip,maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH}));
+      let newest=0;
+      walkFiles(source.path,file=>{newest=Math.max(newest,fs.lstatSync(file).mtimeMs);},{skip,maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
+      modified.set(source,newest);
       source.source_id=planReference('adopt-source',{name:candidate.name,path:source.path,sha256:source.sha256,names:source.names});
     }catch(error){
       const detail=error.code==='invalid-frontmatter'&&error.message.endsWith('description must be a non-empty string')?'description must be a non-empty string':'source inspection failed';
@@ -231,7 +238,33 @@ function adoptionCatalog(rs,candidates,discoveryErrors=[]){
   }
   for(const unit of units){
     unit.sources.sort((a,b)=>a.path.localeCompare(b.path));
-    unit.divergent=new Set(unit.sources.map(source=>source.sha256).filter(Boolean)).size>1;
+    const valid=unit.sources.filter(source=>!source.errors.length);
+    unit.state=new Set(valid.map(source=>contentHashes.get(source))).size>1?'content-differs'
+      :new Set(valid.map(source=>source.sha256)).size>1?'line-endings-only':'identical';
+    unit.divergent=unit.state==='content-differs';
+    unit.difference=null;unit.changed_files=[];unit.changed_files_total=0;
+    const newest=unit.divergent?[...valid].sort((a,b)=>modified.get(b)-modified.get(a)||b.harnesses.length-a.harnesses.length||a.path.localeCompare(b.path))[0]:null;
+    for(const source of unit.sources)source.newest=source===newest;
+    if(unit.divergent){
+      const base=directorySide(valid[0].path),changes=new Map(),sentences=[];
+      for(const source of valid.slice(1)){
+        if(contentHashes.get(source)===contentHashes.get(valid[0]))continue;
+        // Include managed metadata too: adoption copies it and binds it to the source ID.
+        const side=directorySide(source.path);
+        for(const [dir,target] of [[valid[0].path,base],[source.path,side]])walkFiles(dir,(file,entry)=>{
+          const rel=path.relative(dir,file).replaceAll(path.sep,'/');
+          if(entry.isFile()&&!target.files.has(rel)){const stat=fs.lstatSync(file);target.files.set(rel,{abs:file,size:stat.size,mtimeMs:stat.mtimeMs});}
+        },{skip:entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc'),maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
+        const diff=compareSides(base,side,{maxHunkLines:0,summaryOnly:true});
+        const files=diff.files.filter(file=>file.status!=='same');
+        for(const file of files)changes.set(`${file.path}:${file.status}`,{path:file.path,kind:file.status});
+        const details=files.slice(0,3).map(file=>`${file.status==='added'?'adds':file.status==='removed'?'removes':'changes'} ${file.path}${file.lines_added===null?'':` (+${file.lines_added}/-${file.lines_removed} lines)`}`).join(', ');
+        sentences.push(`Copy ${unit.sources.indexOf(source)+1} ${details||'has content changes beyond the comparison limit'}${files.length>3?` and ${files.length-3} more files`:''}`);
+      }
+      unit.changed_files_total=changes.size;
+      unit.changed_files=[...changes.values()].slice(0,50);
+      unit.difference=sentences.join('; ')+'.';
+    }
     for(const source of unit.sources)for(const {name,role} of source.names){
       for(const record of rs.filter(record=>record.manifest?.name===name))source.conflicts.push({code:'registry-collision',name,role,existing_path:record.relDir});
       const other=[...(owners.get(name)||[])].filter(owner=>owner!==unit.name).sort();

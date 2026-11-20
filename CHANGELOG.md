@@ -6,6 +6,9 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Added
 
+- Import review: dedicated Review, Resolve and Confirm page with windowed rows and cancellable comparisons.
+- Group CLI scan findings by Skill with a summary, hidden counts, severity and sort filters. JSON adds suppression metadata; strict gates and scan receipts still cover all content.
+
 - Add a single-Skill removal how-to, manual retirement steps, strict-mode rescan guidance, adopted-source repair instructions, and private Pack backup/restore plus machine-local request guidance.
 
 - Add an agent setup guide with prerequisite checks, user choices, reviewed adoption and installation plans, stop conditions and recovery guidance.
@@ -20,6 +23,10 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Changed
 
+- UI: default scans to High with counted lower-severity disclosure, session filter, file grouping and bounded excerpts; clarify known installation differences in the Skills banner and centralize readable status badge colours.
+- Keep guide tabs at a fixed height, move Origin into the Skills filters, and show installed agent counts with logos and a quiet snapshot age beside Refresh. Installation changes and failed checks retain visible warnings.
+- Adoption catalogs classify content independently of line endings and timestamps, with conflict summaries and newest-copy hints.
+
 - Clarify the README's user-owned, portable Skill workspace and scan limits. Align its video and poster with the selected full-length v6 film, using a delivery derivative under 10 MB with recorded provenance.
 
 - Keep npm installation first across setup guides, label the reviewed-archive route for maintainers, and specify the default folder and expected audit columns for the README trial. Move UI refresh and import-conflict internals into maintainer sections, qualify Git initialization, remove the new-machine time promise and include more agents in the v0.2 summary.
@@ -32,6 +39,14 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 - Restore the full "All your Skills. One home. Every agent." slogan and npm-first release instructions. Keep candidate archive installation in the installation guide, reserve npm and CI badges for the owner after publication, and define Pitbox once before explaining its interfaces.
 
 ### Fixed
+
+- Import preserves manual conflict choices during Select newest, prioritizes attention, restores keyboard focus, separates bundle findings, bounds caution memory and comparison responses, and distinguishes invalid selections from changed fingerprints.
+- Import comparisons keep surviving CLI processes in quarantined capacity slots, bound queue and execution to one deadline, validate memory-limited worker responses, distinguish cancellation, timeout and source changes, and avoid duplicate no-base diffs; catalog reason text belongs to the UI.
+- Align import comparison with Copy 1, select explicit copy choices, remember High findings for the browser session, and clarify staged results, installed agents and repeat imports.
+- Keep local import checks responsive with bounded CLI lanes, enqueue deadlines, cancellable comparison workers, and path-free source reasons.
+- Clarify import decisions, retained High findings, source repair hints and unknown outcomes; simplify action hierarchy and split import UI state and panels.
+- Preserve all scan finding severities in API responses; compare requested adoption copies with bounded short-lived caches and cancellation. Generate catalog line summaries in linear time.
+- Installed Skill review: disjoint result counts, recursive bundle findings, High exclusion, chosen copy labels, undo newest, cancellable automatic diff loading, elapsed progress and next actions after adding. Changed files appear immediately; full diff loads automatically for the selected pair (deliberate B3 deviation from on-demand loading).
 
 - Compare audited installed copies under Windows 8.3 temporary paths using the same realpath resolver as the audit; retain exact audited membership and link checks. Correct the staged-import test to expect the canonical archive path.
 
@@ -209,3 +224,5 @@ First public release: one local, Git-versioned workspace of Agent Skills, scanne
 - Scanning does not measure whether a Skill improves an agent's results. Skill Lab is outside the v0.1 npm package.
 - Manage in agents may show a snapshot up to five minutes old; refresh it to inspect external changes. Missing or stale snapshots require a full audit.
 - The UI has no scan override or per-Skill batch selection. The update command supports `--allow-findings` only with `--all`.
+
+- Import review: readable difference column, separate Resolve action, blocked reasons, counted controls and attention-first confirmation without zero-count severity badges. Regression coverage pins Copy N relative to Copy 1.

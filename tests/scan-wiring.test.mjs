@@ -168,7 +168,7 @@ describe('security scan at owner approval boundaries',()=>{
   it('reports the scanner file-limit finding at MAX_FILES plus one before hashing refuses larger trees',()=>{
     const f=fixture();
     for(let i=0;i<999;i++)fs.writeFileSync(path.join(f.skill,`f${i}.txt`),'x');
-    const scanned=f.json('scan','sample-skill');
+    const scanned=f.json('scan','sample-skill','--severity','medium');
     expect(scanned.status,scanned.stdout+scanned.stderr).toBe(0);
     expect(scanned.body.warnings).toContainEqual(expect.objectContaining({type:'scan-finding',rule:'unscanned',severity:'medium',excerpt:expect.stringContaining('file limit (1000) reached')}));
     expect(scanned.body.data.recorded).toBe(1);
@@ -192,7 +192,7 @@ describe('security scan at owner approval boundaries',()=>{
     const applied=f.invoke(...args,'--yes','--no-strict');
     expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     for(const name of ['sample-skill','sample-helper']){
-      expect(applied.stdout.match(new RegExp(`SCAN ${name}:`,'g'))).toHaveLength(1);
+      expect(applied.stdout).toContain('Summary');
       expect(applied.stdout.match(new RegExp(`WARN ${name}: never scanned`,'g'))).toHaveLength(1);
     }
   });
@@ -306,7 +306,7 @@ fs.readFileSync=function(file,...args){if(String(file).endsWith('large.bin'))thr
     const fresh=path.join(f.home,'fresh');fs.cpSync(f.source,fresh,{recursive:true});
     fs.writeFileSync(path.join(fresh,'SKILL.md'),'---\nname: fresh-skill\ndescription: Fresh fixture.\n---\n# Fresh\n');
     for(const args of [['ingest-from',fresh],['adopt','--path',fresh],['update','sample-skill','--from',f.source,'--force','--no-sync']]){
-      const result=f.json(...args);
+      const result=f.json(...args,'--severity','low');
       expect(result.status,result.stdout+result.stderr).toBe(0);
       expect(result.body.plan[0].scan.findings).toContainEqual(expect.objectContaining({rule:'unscanned',file:'large.bin',excerpt:expect.stringContaining('over 1 MiB')}));
     }
@@ -433,7 +433,7 @@ fs.readFileSync=function(file,...args){if(String(file).endsWith('large.bin'))thr
   it('prints severity-ordered findings and a high warning in text mode before confirmation',()=>{
     const f=fixture(),result=f.invoke('ingest-from',f.source);
     expect(result.stdout).toMatch(/FINDING high shell-pipe .*SKILL.md:\d+/);
-    expect(result.stdout).toContain('WARN');
+    expect(result.stdout).toContain('Summary');
     expect(result.status).toBe(0);
     expect(fs.existsSync(f.installed)).toBe(false);
   });
@@ -629,11 +629,11 @@ fs.readFileSync=function(file,...args){if(String(file).endsWith('large.bin'))thr
     const f=fixture();
     const preview=f.invoke('ingest-from',f.source);
     expect(preview.stdout).toMatch(/FINDING high shell-pipe /);
-    expect(preview.stdout).toMatch(/scan-shell-pipe: 1 low \(see --json\)/);
+    expect(preview.stdout).toContain('0 medium and 1 low findings hidden.');
     expect(preview.stdout).not.toMatch(/FINDING low /);
-    expect(preview.stdout).toMatch(/1 Skill: 1 high, 0 medium, 1 low/);
+    expect(preview.stdout).toMatch(/High: 1 .* Medium: 0 .* Low: 1 hidden/);
     const plan=f.json('ingest-from',f.source);
-    expect(plan.body.warnings.some(w=>w.type==='scan-finding'&&w.severity==='low')).toBe(true);
+    expect(plan.body.warnings.some(w=>w.type==='scan-finding'&&w.severity==='low')).toBe(false);expect(plan.body.suppressed.low).toBe(1);
     expect(f.json('scan','--all').status).toBe(0);
     const sync=f.invoke('sync','sample-skill','--target','codex');
     expect(sync.stdout).not.toContain('SCAN ');
@@ -645,7 +645,7 @@ fs.readFileSync=function(file,...args){if(String(file).endsWith('large.bin'))thr
     const blocked=f.invoke('ingest-from',f.source,'--strict');
     expect(blocked.status).not.toBe(0);
     expect(blocked.stdout+blocked.stderr).toContain('BLOCK');
-    expect(blocked.stdout+blocked.stderr).not.toContain('WARN');
+    expect(blocked.stdout+blocked.stderr).not.toContain('Summary');
     expect(blocked.stdout+blocked.stderr).toMatch(/FINDING high shell-pipe scan-shell-pipe\/SKILL.md:\d+ curl/);
     expect(blocked.stderr.indexOf('FINDING')).toBeLessThan(blocked.stderr.indexOf('BLOCK'));
     expect(blocked.stdout+blocked.stderr).not.toMatch(/1 Skill:/);

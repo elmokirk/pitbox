@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { importStatus } from '../utils/importReview'
 import type { AdoptionCatalog, AdoptionSource } from '#shared/types/adoption'
 import type { CopyDiff } from '#shared/types/pitbox'
 import type { useActionPlan } from './useActionPlan'
@@ -7,9 +8,12 @@ export function useAdoptionSelection(action: ReturnType<typeof useActionPlan>) {
   const catalog = ref<AdoptionCatalog | null>(null)
   const loading = ref(false), error = ref('')
   const selected = ref<string[]>([]), choices = ref<Record<string, string>>({})
+  const autoChosen = ref(new Set<string>())
   const omitted = ref<string[]>([])
   const diff = ref<CopyDiff | null>(null), comparing = ref(false), compareError = ref('')
+  const newestUndo = ref<{ selected: string[]; choices: Record<string,string>; omitted: string[]; autoChosen: string[] } | null>(null)
   let generation = 0, comparison = 0
+  let controller: AbortController | undefined
   const executing = () => action.phase.value === 'executing'
   const selectionLimit = computed(() => catalog.value?.selection_limit ?? 500)
   const chosen = (name: string) => catalog.value?.units.find(unit => unit.name === name)?.sources.find(source => source.source_id === choices.value[name])
@@ -34,7 +38,6 @@ export function useAdoptionSelection(action: ReturnType<typeof useActionPlan>) {
     return units.filter(unit => !excluded.has(unit.name)).map(unit => unit.name)
   })
   const bulkAvailable = computed(() => bulkEligible.value.filter(name => !selected.value.includes(name) && !omitted.value.includes(name)))
-  const individualReviewCount = computed(() => (catalog.value?.units || []).filter(unit => !bulkEligible.value.includes(unit.name) && !selected.value.includes(unit.name) && !omitted.value.includes(unit.name)).length)
   const canSelectConflictFree = computed(() => !!catalog.value?.complete && !loading.value && !executing() && selected.value.length < selectionLimit.value && bulkAvailable.value.length > 0)
   const canClearSelection = computed(() => !executing() && (selected.value.length > 0 || omitted.value.length > 0))
   const sourceIds = computed(() => selected.value.flatMap(name => chosen(name)?.source_id ? [chosen(name)!.source_id!] : []))
@@ -58,7 +61,8 @@ export function useAdoptionSelection(action: ReturnType<typeof useActionPlan>) {
   async function load() {
     if (executing()) return
     const current = ++generation
-    invalidate(); selected.value = []; omitted.value = []; choices.value = {}; catalog.value = null
+    invalidate(); autoChosen.value.clear(); selected.value = []; omitted.value = []; newestUndo.value = null
+    choices.value = {}; catalog.value = null
     comparison++; diff.value = null; compareError.value = ''; comparing.value = false
     loading.value = true; error.value = ''
     try {
@@ -72,43 +76,67 @@ export function useAdoptionSelection(action: ReturnType<typeof useActionPlan>) {
           if (source?.source_id) choices.value[unit.name] = source.source_id
         }
       }
-    } catch { if (current === generation) error.value = 'Catalog unavailable. Reload to inspect installed sources; nothing can be applied.' }
+    } catch (cause: any) { if (current === generation) error.value = cause?.data?.message || cause?.data?.statusMessage || 'Catalog unavailable. Reload to inspect installed sources; nothing can be applied.' }
     finally { if (current === generation) loading.value = false }
   }
   function select(name: string, checked: boolean) {
     if (executing() || !catalog.value?.units.some(unit => unit.name === name)) return
+    newestUndo.value = null
     invalidate()
     selected.value = [...selected.value.filter(value => value !== name), ...(checked ? [name] : [])]
     omitted.value = [...omitted.value.filter(value => value !== name), ...(checked ? [] : [name])]
   }
   function selectConflictFree() {
     if (!canSelectConflictFree.value) return
+    newestUndo.value = null
     invalidate()
     selected.value = [...selected.value, ...bulkAvailable.value.slice(0, selectionLimit.value - selected.value.length)]
   }
+  const newestCandidates = computed(() => (catalog.value?.units || []).filter(unit => importStatus(unit) === 'Needs decision' && !choices.value[unit.name] && unit.sources.some(source => source.newest)))
+  function selectNewest() {
+    if (!catalog.value?.complete || loading.value || executing()) return
+    const snapshot = { selected: [...selected.value], choices: { ...choices.value }, omitted: [...omitted.value], autoChosen: [...autoChosen.value] }
+    for (const unit of newestCandidates.value) {
+      if (!selected.value.includes(unit.name) && selected.value.length >= selectionLimit.value) break
+      chooseSource(unit.name, unit.sources.find(source => source.newest)!.source_id!, true)
+      select(unit.name, true)
+    }
+    newestUndo.value = snapshot
+  }
+  function undoNewest() {
+    if (!newestUndo.value || executing()) return
+    invalidate(); autoChosen.value = new Set(newestUndo.value.autoChosen); selected.value = newestUndo.value.selected; choices.value = newestUndo.value.choices; omitted.value = newestUndo.value.omitted; newestUndo.value = null
+  }
   function clearSelection() {
     if (!canClearSelection.value) return
-    invalidate(); selected.value = []; omitted.value = []
+    invalidate(); autoChosen.value.clear(); selected.value = []; omitted.value = []; newestUndo.value = null
+    choices.value = Object.fromEntries(Object.entries(choices.value).filter(([name]) => !catalog.value?.units.find(u => u.name === name)?.divergent))
   }
-  function chooseSource(name: string, id: string) {
+  function chooseSource(name: string, id: string, automatic = false) {
     if (executing() || !catalog.value?.units.find(unit => unit.name === name)?.sources.some(source => source.source_id === id)) return
+    newestUndo.value = null
+    if (automatic) autoChosen.value.add(name); else autoChosen.value.delete(name)
     invalidate(); choices.value = { ...choices.value, [name]: id }
+    if (!selected.value.includes(name)) select(name, true)
     comparison++; diff.value = null; compareError.value = ''; comparing.value = false
   }
+  function cancelCompare() { controller?.abort(); comparison++; comparing.value = false; diff.value = null; compareError.value = '' }
   async function compare(sourceId: string, baseId?: string) {
+    controller?.abort()
+    controller = new AbortController()
     const current = ++comparison
     diff.value = null; comparing.value = true; compareError.value = ''
     try {
-      const result = await $fetch<CopyDiff>('/api/adoption/compare', { query: { sourceId, ...(baseId ? { baseId } : {}) } })
+      const result = await $fetch<CopyDiff>('/api/adoption/compare', { signal: controller.signal, query: { sourceId, ...(baseId ? { baseId } : {}) } })
       if (current === comparison) diff.value = result
-    } catch { if (current === comparison) compareError.value = 'Comparison unavailable. The source may have changed, or its folder and Skill name do not match the audited name. Inspect it locally or choose another copy.' }
+    } catch (cause: any) { if (current === comparison) compareError.value = (cause?.statusCode || cause?.data?.statusCode) === 409 ? 'Source changed; reload the catalog' : cause?.data?.message || cause?.data?.statusMessage || 'Comparison unavailable. The source may have changed, or its folder and Skill name do not match the audited name. Inspect it locally or choose another copy.' }
     finally { if (current === comparison) comparing.value = false }
   }
   async function review() { if (canReview.value) await action.preview({ kind: 'adoptSelected', sourceIds: [...sourceIds.value] }) }
   function cancel() {
     if (executing()) return
-    generation++; comparison++; invalidate(); catalog.value = null; selected.value = []; omitted.value = []; choices.value = {}
+    controller?.abort(); generation++; comparison++; invalidate(); catalog.value = null; selected.value = []; omitted.value = []; choices.value = {}; autoChosen.value.clear()
     diff.value = null; loading.value = false; comparing.value = false; error.value = ''; compareError.value = ''
   }
-  return { catalog, loading, error, selected, choices, sourceIds, issues, canReview, selectionLimit, bulkAvailable, individualReviewCount, canSelectConflictFree, canClearSelection, diff, comparing, compareError, load, select, selectConflictFree, clearSelection, chooseSource, compare, review, cancel, invalidSource }
+  return { omitted, newestUndo, undoNewest, cancelCompare, newestCandidates, selectNewest, catalog, loading, error, selected, choices, sourceIds, issues, canReview, selectionLimit, bulkAvailable, canSelectConflictFree, canClearSelection, diff, comparing, compareError, load, select, selectConflictFree, clearSelection, chooseSource, compare, review, cancel, invalidSource }
 }

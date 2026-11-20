@@ -16,12 +16,14 @@ import {directoryIdentity,harnessAuditDirs,scanHarnessInstallations} from './lib
 import {skillFile,skillFiles} from './lib/skill-files.mjs';
 import {inspectSkill,preserveScanReceipts,scanBlocked,scanFields,scanReview} from './lib/scan-state.mjs';
 
+import {configureScanDisplay,resetScanDisplay} from './lib/scan-report.mjs';
+
 const raw=process.argv.slice(2);
 const args=raw.filter(x=>x!=='--yes');
 // main() reports failures as a JSON envelope on stdout when --json is active.
 let JSON_MODE=false;
 const booleanOptions=new Set(['json','yes','help','all','catalog','check','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin']);
-const valueOptions=new Set(['install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt']);
+const valueOptions=new Set(['severity','sort','install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt']);
 const restrictedOptions={
   update:new Set(['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings']),
   sync:new Set(['replace-divergent','target','no-interactive','expect','require-plan','strict','no-strict']),
@@ -57,11 +59,14 @@ const routeOptions={
   connect:['project','plugin'],
   'skill-files':[],'skill-file':['file']
 };
+const scanRoutes=['scan','adopt','ingest-from','add','update','sync','sync-all','harness sync','library install','pack export'];
+for(const route of scanRoutes){routeOptions[route].push('severity','sort');restrictedOptions[route]?.add('severity');restrictedOptions[route]?.add('sort');}
 const optionHelp=command=>HIDDEN_COMMANDS.has(command)?'pitbox help':`pitbox ${command} --help`;
 function validateRouteOptions(command,sub,options,tokens){
   const candidate=`${command} ${sub||''}`.trim();
   const route=Object.hasOwn(routeOptions,candidate)?candidate:command;
   const allowed=routeOptions[route];
+  if(scanRoutes.includes(route))configureScanDisplay(options);
   if(allowed){
     for(const token of tokens){
       if(!token.startsWith('--'))continue;
@@ -319,6 +324,7 @@ async function commandRouter(cmd,sub,argsRest,opts){
   fail('Unknown command. Run pitbox help.');
 }
 async function main(){
+  resetScanDisplay();
   const [cmd,...tokens]=args[0]==='--json'&&args.length===1?[undefined,'--json']:args;
   if(raw.includes('--json')){JSON_MODE=true;globalThis.__jsonCommand=cmd==='lab'&&tokens[0]&&!tokens[0].startsWith('--')?'lab '+tokens[0]:cmd||'unknown';}
   if(cmd==='lab'&&!tokens.includes('--help'))(await import('./commands/lab.mjs')).requireSkillLabEngine();

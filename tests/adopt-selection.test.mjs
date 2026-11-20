@@ -285,3 +285,62 @@ it.each(['named','path'].flatMap(mode=>['success','error'].map(outcome=>({mode,o
     expect(fs.existsSync(path.join(workspace,'private/local/ui-actions.lock'))).toBe(false);
   }finally{cleanup.mockRestore();for(const dir of temps)remove(dir,{recursive:true,force:true});}
 });
+
+it('collapses installed CRLF and LF copies without a conflict',async()=>{
+  const f=await fixture();const a=f.install('newline-copy'),b=f.install('newline-copy',{harness:'.claude'});
+  const text=fs.readFileSync(path.join(a,'SKILL.md'),'utf8').replaceAll('\r\n','\n');
+  fs.writeFileSync(path.join(a,'SKILL.md'),text);fs.writeFileSync(path.join(b,'SKILL.md'),text.replaceAll('\n','\r\n'));
+  const unit=(await f.catalog()).units[0];
+  expect(unit).toMatchObject({state:'line-endings-only',divergent:false});
+  expect(f.adopt.planAdoptAll([],unit.sources.map(source=>({name:unit.name,dir:source.path,harnesses:source.harnesses}))).plan).toHaveLength(1);
+});
+
+it('mtime is only a hint and never affects content identity or source IDs',async()=>{
+  const f=await fixture();const a=f.install('mtime-copy'),b=f.install('mtime-copy',{harness:'.claude'});
+  const before=(await f.catalog()).units[0];
+  fs.utimesSync(path.join(a,'SKILL.md'),1,1);fs.utimesSync(path.join(b,'SKILL.md'),999,999);
+  const after=(await f.catalog()).units[0];
+  expect(after).toMatchObject({state:'identical',divergent:false,difference:null,changed_files:[]});
+  expect(after.sources.map(s=>s.source_id)).toEqual(before.sources.map(s=>s.source_id));
+  expect(after.sources.every(s=>!s.newest)).toBe(true);
+});
+
+it('summarizes real changes and chooses the newest hint deterministically',async()=>{
+  const f=await fixture();const a=f.install('changed-copy'),b=f.install('changed-copy',{harness:'.claude'});
+  fs.writeFileSync(path.join(b,'notes.txt'),'new\n');
+  fs.utimesSync(path.join(a,'SKILL.md'),1,1);fs.utimesSync(path.join(b,'SKILL.md'),9999999999,9999999999);
+  const unit=(await f.catalog()).units[0];
+  expect(unit).toMatchObject({state:'content-differs',divergent:true,changed_files:[{path:'notes.txt',kind:'added'}],changed_files_total:1});
+  expect(unit.difference).toContain('Copy 2 adds notes.txt');
+  expect(unit.sources.map(s=>s.newest)).toEqual([false,true]);
+});
+
+it('line-ending edits invalidate catalog source IDs even when content stays equivalent',async()=>{
+  const f=await fixture();const dir=f.install('bound-copy');
+  const before=(await f.catalog()).units[0].sources[0].source_id;
+  const file=path.join(dir,'SKILL.md');
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replaceAll('\r\n','\n').replaceAll('\n','\r\n'));
+  expect((await f.catalog()).units[0].sources[0].source_id).not.toBe(before);
+  await expect(f.adopt.adoptAllCommand({all:true,sources:before,json:true})).rejects.toThrow(/changed|unavailable/);
+});
+
+it('caps changed-file detail while retaining its total and breaks newest ties by sharing then path',async()=>{
+  const f=await fixture();const a=f.install('many-changes'),b=f.install('many-changes',{harness:'.claude'});
+  for(let i=0;i<55;i++)fs.writeFileSync(path.join(b,`note-${i}.txt`),'new\n');
+  for(const dir of [a,b])for(const name of fs.readdirSync(dir))fs.utimesSync(path.join(dir,name),100,100);
+  const candidates=[{name:'many-changes',dir:a,harnesses:['agents']},{name:'many-changes',dir:b,harnesses:['claude-code']}];
+  const unit=(await f.catalog()).units[0];
+  expect(unit.changed_files).toHaveLength(50);expect(unit.changed_files_total).toBe(55);
+  expect(unit.sources.map(source=>source.newest)).toEqual([true,false]);
+  expect(f.adopt.planAdoptAll([],candidates).skipped[0].reason).toBe('divergent-copies');
+});
+it.each([false,true])('reports copy 2 relative to copy 1 (reverse=%s)',async reverse=>{
+  const f=await fixture();f.install('direction-copy');f.install('direction-copy',{harness:'.claude'});
+  const initial=(await f.catalog()).units[0], [a,b]=initial.sources.map(s=>s.path);
+  const text=fs.readFileSync(path.join(a,'SKILL.md'),'utf8');
+  fs.writeFileSync(path.join(reverse?a:b,'SKILL.md'),text+'first addition\nsecond addition\n');
+  fs.writeFileSync(path.join(reverse?a:b,'extra.txt'),'one\ntwo\n');
+  const unit=(await f.catalog()).units[0];
+  expect(unit.difference).toContain(`changes SKILL.md (+${reverse?0:2}/-${reverse?2:0} lines)`);
+  expect(unit.difference).toContain(`${reverse?'removes':'adds'} extra.txt (+${reverse?0:2}/-${reverse?2:0} lines)`);
+});

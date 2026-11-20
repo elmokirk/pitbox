@@ -43,7 +43,7 @@ Use `--no-open` on a machine without a desktop, or when you want to open the pri
 
 After changing files in a terminal, choose **Refresh** on Skills. Reloading the browser tab may still show cached results. If another Pitbox command is running, wait for it to finish and refresh again.
 
-Refresh updates the registry and installation audit without changing Skills or installed copies. **Updated just now** appears only after the checks and displayed reads succeed. **Older snapshot** warns that a report is over five minutes old; it does not detect every file change. A failed refresh keeps its error visible.
+Refresh updates the registry and installation audit without changing Skills or installed copies. **Updated just now** appears only after the checks and displayed reads succeed. **Updated <relative time> · Refresh** quietly shows the snapshot age. A warning appears when installed copies changed or the installation check failed; age alone does not detect file changes. A failed refresh keeps its error visible.
 
 See [Troubleshooting](./troubleshoot.md), [Sync Skills](./sync-skills.md) and [Commands](../reference/commands.md).
 
@@ -61,7 +61,7 @@ Status labels are Active, Staged for review and Retired. Staged means waiting fo
 
 ### Compare installations
 
-On **Installations**, inspect agent copies and changed files. **Not in workspace**, then **Bring installed Skills…**, opens [installed-source selection](../reference/adoption-selection.md#select-sources-in-the-app). The dialog shows the full catalog, independent of page filters, and starts with nothing selected. Choose **Select conflict-free units**, inspect exclusions and differing copies, then review and confirm. The batch limit is 500 whole units, possibly lower on Windows.
+On **Installations**, inspect agent copies and changed files. **Not in workspace**, then **Bring installed Skills…**, opens [installed-source selection](../reference/adoption-selection.md#select-sources-in-the-app). The import page shows the full catalog, independent of page filters, and starts with nothing selected. Choose **Select all ready**, inspect exclusions and differing copies, then review and confirm. The batch limit is 500 whole units, possibly lower on Windows.
 
 General agents is the shared folder read by Codex, Cursor, GitHub Copilot, OpenCode and Pi. Missing active Skills offer Install; staged Skills offer Review activation first. For changed content, compare both copies in [Resolve](#installations-and-resolve) before choosing which to keep.
 
@@ -114,7 +114,7 @@ bunx skills add example/repository --skill your-skill
 
 Pitbox parses these as data and shows the resolved source and optional Skill below the field. It never runs the pasted command. Choose Review import, inspect the downloaded source and scan, then confirm the plan. For local ZIP or .skill archives use Or upload a file instead. A missing staged file asks you to upload it again.
 
-Expand **Advanced** for the optional **Skill to import** and **Target name** fields, stacked below the source link. Their information buttons explain each choice. Advanced starts closed and opens when a field has a value or validation error. Use these fields to select one original unit and give it a full workspace name. Names use lowercase letters and digits separated by single hyphens, at most 128 characters. The review dialog can change these choices and request a new preview, including for uploaded archives. Workspace conflict links name and open existing Skills; a root rename cannot fix member collisions. On Skills, **Repository or source** filters loaded rows by recorded origin, and **Columns → Source** makes that origin visible. See [Choose an import name and find its source](import-with-a-target-name.md) for examples and limits.
+Expand **Advanced** for the optional **Skill to import** and **Target name** fields, stacked below the source link. Their information buttons explain each choice. Advanced starts closed and opens when a field has a value or validation error. Use these fields to select one original unit and give it a full workspace name. Names use lowercase letters and digits separated by single hyphens, at most 128 characters. The review dialog can change these choices and request a new preview, including for uploaded archives. Workspace conflict links name and open existing Skills; a root rename cannot fix member collisions. On Skills, **Filters → Origin** filters loaded rows by recorded repository, ZIP archive or local copy, and **Columns → Source** makes that origin visible. See [Choose an import name and find its source](import-with-a-target-name.md) for examples and limits.
 
 Drop one `.zip` or `.skill` archive into **Or upload a file**, or choose it from disk, then choose **Upload and review**. The browser rejects unsupported extensions and files over 10 MiB before upload. Advanced choices also apply to this upload's review. The server enforces its own [upload and archive limits](../reference/local-workflows.md#upload-and-archive-limits); uploading stores bytes, while the subsequent import review checks archive contents in a disposable folder.
 
@@ -175,7 +175,7 @@ For command-line equivalents, see [Choose install folders](install-targets.md).
 
 If your workspace is empty or contains only the example `pitbox` Skill, and an audit finds installed Skills outside the workspace, the Skills page offers **Bring them in as staged Skills** and **Later**. Later receives initial focus and remembers dismissal in this browser. Installations continues to list those Skills.
 
-Bring them in opens the same **Bring installed Skills** selection dialog as the inventory action. Nothing starts selected. Choose whole units, compare differing copies and exclude conflicts, then review the strict scan and confirm one batch. Installed files stay untouched. See [Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app). Review and activate staged Skills before choosing install folders.
+Bring them in opens the same **Bring installed Skills** import page as the inventory action. Nothing starts selected. Choose whole units, compare differing copies and exclude conflicts, then review the strict scan and confirm one batch. Installed files stay untouched. See [Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app). Review and activate staged Skills before choosing install folders.
 
 See [Create a workspace](../getting-started/create-a-workspace.md) for terminal onboarding and batch limits.
 
@@ -232,3 +232,12 @@ All API routes reject browser requests marked cross-site or same-site before sta
 - [Sync Skills](sync-skills.md)
 - [Connect agents](connect-agents.md)
 - [JSON contract and plan references](../reference/json-contract.md)
+
+The Skills summary reads **N skills · installed in M agents**. Open the agent count to see names with logos. The guide keeps the same content height across tabs and scrolls its content beside the section list.
+
+
+Scan findings show High by default, grouped by Skill and file. Severity badges include text and icons. Choose Medium and above or All to include more findings; the selection is remembered for this browser session. A counted Show control reveals the hidden remainder. Long excerpts are limited to three lines; hover for the complete message. The Skills banner counts Skills with differing copies once and links to Installations. A failed installation check instead asks you to refresh.
+
+Bring installed Skills… opens `/skills/import`: Review the searchable table, Resolve content differences, then Confirm the strict plan. Select all ready keeps whole bundles; Select newest asks for confirmation and uses only the catalog hint for content conflicts. Installed files stay untouched.
+
+Import review shows full difference text over two lines, a separate Resolve action, and plain blocked-source reasons. Copy N line counts describe that copy relative to Copy 1. Confirm initially shows left out, blocked and High-finding rows; Show all Skills reveals the complete batch. The counted Show Medium and Low button includes lower findings. Zero-count severity badges are omitted.

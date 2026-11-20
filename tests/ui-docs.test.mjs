@@ -32,3 +32,11 @@ it('runs the built HTTP checks in CI after packaging and fails if the build is m
   expect(ci.indexOf('vitest.mjs run tests/ui-built.test.mjs')).toBeGreaterThan(ci.indexOf('npm run test:gate'));
   expect(ci).toContain('PITBOX_REQUIRE_BUILT_UI:');
 });
+
+it('keeps published docs, README and CHANGELOG free of encoding damage',()=>{
+  const roots=['docs/site','README.md','CHANGELOG.md'];
+  const files=[];
+  const walk=p=>{const full=new URL('../'+p,import.meta.url);if(fs.statSync(full).isDirectory())for(const name of fs.readdirSync(full))walk(p+'/'+name);else if(/\.(md|mjs|ts|vue)$/.test(p))files.push(p);};
+  roots.forEach(walk);
+  for(const file of files)expect(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),file).not.toMatch(/[ÂÃâ][\u0080-\u00ff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]/);
+});

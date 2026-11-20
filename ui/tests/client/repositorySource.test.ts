@@ -37,10 +37,10 @@ it('uses recorded repository identity, strips URL credentials and tokens, and la
 it('renders an explicit source filter and its clear action', async () => {
   const app = createSSRApp(SourceFilter, { modelValue: 'example/source' })
   app.component('UFormField', { props: ['label', 'description'], setup: (p: any, { slots }: any) => () => h('label', [p.label, p.description, slots.default?.()]) })
-  app.component('UInput', { setup: () => () => h('input') })
+  app.component('USelect', { setup: () => () => h('select') })
   app.component('UButton', { props: ['label'], setup: (p: any) => () => h('button', p.label) })
   const html = await renderToString(app)
-  expect(html).toContain('Repository or source');expect(html).toContain('Clear source filter')
+  expect(html).toContain('Origin');expect(html).toContain('Clear source filter')
 })
 it('renders safe recorded origins in the existing table and reader, including a repository-filter link', async () => {
   for (const [key, value] of Object.entries({ computed, ref, shallowRef, watch })) vi.stubGlobal(key, value)
@@ -85,7 +85,7 @@ it('filters the loaded catalog and clears without a CLI search or ranking change
   app.provide(ssrContextKey, {})
   let clear!: () => void
   app.component('UFormField', { setup: (_: unknown, { slots }: any) => () => h('div', slots.default?.()) })
-  app.component('UInput', { setup: () => () => h('input') })
+  app.component('USelect', { setup: () => () => h('select') })
   app.component('UButton', { setup: (_: unknown, { attrs }: any) => { clear = attrs.onClick;return () => h('button') } })
   app.mount({ children: [] });clear();await nextTick()
   expect(catalog.result.value.total).toBe(rows.length);expect(fetch).not.toHaveBeenCalled()

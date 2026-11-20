@@ -4,13 +4,13 @@ import { renderToString } from '@vue/server-renderer'
 import { useActionPlan } from '../../app/composables/useActionPlan'
 import * as actionApi from '../../app/composables/useActionPlan'
 import * as selectionApi from '../../app/composables/useAdoptionSelection'
-import AdoptionSelectionDialog from '../../app/components/skills/AdoptionSelectionDialog.vue'
+import AdoptionSelectionDialog from '../../app/pages/skills/import.vue'
 import type { AdoptionCatalog, AdoptionUnit } from '../../shared/types/adoption'
 
 function unit(index: number): AdoptionUnit {
   const name = `sample-${index}`
-  return { name, divergent: false, sources: [{
-    source_id: index.toString(16).padStart(64, '0'), sha256: 'a'.repeat(64),
+  return { name, state: 'identical', difference: null, changed_files: [], changed_files_total: 0, divergent: false, sources: [{
+    newest: false, source_id: index.toString(16).padStart(64, '0'), sha256: 'a'.repeat(64),
     path: `/synthetic-fixture/${name}`, harnesses: ['claude-code'],
     names: [{ name, role: 'root' }], conflicts: [], errors: [], scan_status: 'pending'
   }] }
@@ -70,11 +70,10 @@ it('leaves divergent, invalid, registry and all root/member collision participan
   expect(selection.selected.value).toEqual(['sample-0', 'sample-4', 'sample-9', 'sample-10', 'sample-11'])
   expect(selection.choices.value['sample-0']).toBe(manualId)
   expect(selection.canReview.value).toBe(true)
-  expect(selection.individualReviewCount.value).toBe(7)
   await selection.review()
   expect(action.preview).toHaveBeenLastCalledWith({ kind: 'adoptSelected', sourceIds: [manualId, data.units[4]!.sources[0]!.source_id, ...data.units.slice(9).map(unit => unit.sources[0]!.source_id)] })
   selection.clearSelection()
-  expect(selection.choices.value['sample-0']).toBe(manualId)
+  expect(selection.choices.value['sample-0']).toBeUndefined()
 })
 
 it('preserves both manually selected collision participants instead of choosing a winner', async () => {
@@ -117,7 +116,6 @@ it('excludes reported collision partners and mixed invalid copies even without s
   const { selection } = setup(data)
   await selection.load(); selection.selectConflictFree()
   expect(selection.selected.value).toEqual(['sample-4'])
-  expect(selection.individualReviewCount.value).toBe(4)
 })
 
 it('keeps the 500-unit bound and blocks bulk selection while discovery is incomplete', async () => {
@@ -203,20 +201,60 @@ it('offers working bulk and clear controls with 400-unit counts, individual deci
     return renderToString(app)
   }
   let html = await render()
-  expect(html.includes('400 units')).toBe(true); expect(html.includes('0 selected')).toBe(true); expect(html.includes('400 deferred')).toBe(true)
-  expect(html).toContain('399 more units'); expect(html).toContain('1 unselected unit needs individual review or exclusion')
-  expect(html).toContain('Not scanned yet'); expect(html).not.toContain('/synthetic-fixture/')
+  expect(html).toContain('0 selected')
+  expect(html).toContain('399 Ready')
+  expect(html).toContain('Review'); expect(html).not.toContain('/synthetic-fixture/')
   expect(buttons.get('Clear selection')?.disabled).toBe(true)
-  buttons.get('Select conflict-free units')!.click()
+  buttons.get('Select all ready')!.click()
   html = await render()
-  expect(html).toContain('399 selected'); expect(html).toContain('1 deferred')
+  expect(html).toContain('399 selected'); expect(html).toContain('1 Needs decision')
   expect(action.preview).not.toHaveBeenCalled()
-  expect(buttons.get('Select conflict-free units')?.disabled).toBe(true)
+  expect(buttons.get('Select all ready')?.disabled).toBe(true)
   expect(buttons.get('Clear selection')?.disabled).toBe(false)
   action.phase.value = 'executing'
   await render()
   expect(buttons.get('Clear selection')?.disabled).toBe(true)
   action.phase.value = 'idle'
   buttons.get('Clear selection')!.click()
+  expect(selection.selected.value).toEqual([])
+})
+
+it('selects newest only after an explicit request and only for content conflicts', async () => {
+  const data = catalog(3)
+  data.units[0]!.divergent = true
+  data.units[0]!.state = 'content-differs'
+  data.units[0]!.sources[0]!.newest = true
+  data.units[1]!.state = 'line-endings-only'
+  data.units[1]!.sources[0]!.newest = true
+  const { selection } = setup(data)
+  await selection.load()
+  expect(selection.newestCandidates.value).toHaveLength(1)
+  expect(selection.selected.value).toEqual([])
+  selection.selectNewest()
+  expect(selection.selected.value).toEqual(['sample-0'])
+  expect(selection.choices.value['sample-0']).toBe(data.units[0]!.sources[0]!.source_id)
+  selection.undoNewest()
+  expect(selection.selected.value).toEqual([])
+  expect(selection.choices.value['sample-0']).toBeUndefined()
+})
+it('aborts the prior compare request when another pair is opened', async () => {
+  const { selection } = setup(catalog(2)); await selection.load()
+  const signals: AbortSignal[] = []
+  vi.stubGlobal('$fetch', vi.fn((_url, options) => { signals.push(options.signal); return new Promise(() => {}) }))
+  void selection.compare('a', 'b'); void selection.compare('b', 'a')
+  expect(signals[0]!.aborted).toBe(true)
+  expect(signals[1]!.aborted).toBe(false)
+  selection.cancel(); expect(signals[1]!.aborted).toBe(true)
+})
+it('undo restores explicit omissions as well as choices and selection', async () => {
+  const data = catalog(2)
+  data.units[0]!.divergent = true
+  data.units[0]!.sources[0]!.newest = true
+  const { selection } = setup(data)
+  await selection.load()
+  selection.select('sample-0', false)
+  const before = [...selection.omitted.value]
+  selection.selectNewest(); selection.undoNewest()
+  expect(selection.omitted.value).toEqual(before)
   expect(selection.selected.value).toEqual([])
 })

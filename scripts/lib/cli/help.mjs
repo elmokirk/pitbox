@@ -117,7 +117,7 @@ const HELP_DETAILS={
     'partial: installed in some declared targets; registry-only: no managed installation; ungoverned: not in the workspace.'
   ],
   scan:[
-    'pitbox scan <skill>|--all [--strict|--no-strict] [--json]',
+    'pitbox scan <skill>|--all [--strict|--no-strict] [--severity high|medium|low] [--sort severity|name|path] [--json]',
     'Print static findings and record current content hashes in private registry/scan-state.json. Source files stay untouched.',
     '--strict blocks high findings, exits non-zero and records no hashes when blocked. --no-strict overrides preferences.scan.strict (default false).',
     'Review findings before ingest, adopt, update or proposal approval; the scan is a tripwire, not a sandbox.'
@@ -277,6 +277,8 @@ const HELP_DETAILS={
 };
 
 export function printHelp(command,asJson=false){
+  const scanHelp='Scan output: --severity high|medium|low (default high; includes levels above), --sort severity|name|path. JSON reports suppressed counts; gates still inspect all findings.';
+  if(['scan','adopt','ingest-from','add','update','sync','sync-all','harness','library','pack'].includes(command)&&!HELP_DETAILS[command].some(line=>line.endsWith(scanHelp)))HELP_DETAILS[command].push(({'harness':'harness sync only: ', 'library':'library install only: ', 'pack':'pack export only: '}[command]||'')+scanHelp);
   const matches=([name])=>!command||name.split(/\s|\[/)[0]===command;
   const sections=Object.entries(HELP_SECTIONS)
     .map(([group,commands])=>({group,commands:commands.filter(matches)}))

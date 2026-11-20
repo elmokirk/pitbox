@@ -6,6 +6,9 @@ const { collapsed, toggle } = useSidebarState()
 const route = useRoute()
 const connectOpen = ref(false)
 const helpOpen = ref(false)
+let helpInvoker: HTMLElement | null = null
+function openHelp(event: MouseEvent) { helpInvoker = event.currentTarget as HTMLElement; helpOpen.value = true }
+watch(helpOpen, async open => { if (!open) { await nextTick(); helpInvoker?.focus() } })
 const mainId = useId()
 const { data: registry } = useLazyFetch<RegistryResponse>('/api/registry', { key: 'registry' })
 const workspace = computed(() => registry.value?.workspace || null)
@@ -18,7 +21,7 @@ const links = [
   { to: '/ingest', label: 'Inbox', icon: 'i-lucide-inbox' }
 ]
 const active = (to: string) => to === '/' ? route.path === '/' || route.path.startsWith('/skills/') : route.path === to
-const pageTitle = computed(() => route.path.startsWith('/audit/') ? String(route.params.name || 'Compare Skill') : route.path.startsWith('/skills/') ? 'Skill details' : links.find(link => active(link.to))?.label || 'Pitbox')
+const pageTitle = computed(() => route.path === '/skills/import' ? 'Bring installed Skills' : route.path.startsWith('/audit/') ? String(route.params.name || 'Compare Skill') : route.path.startsWith('/skills/') ? 'Skill details' : links.find(link => active(link.to))?.label || 'Pitbox')
 useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
 </script>
 
@@ -44,7 +47,7 @@ useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
         </UTooltip>
       </nav>
       <div class="sb-sidebar-footer">
-        <UTooltip text="Guide and status legend" :disabled="!collapsed"><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Guide and legend'" aria-label="Guide and status legend" @click="helpOpen = true" /></UTooltip>
+        <UTooltip text="Guide and status legend" :disabled="!collapsed"><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Guide and legend'" aria-label="Guide and status legend" @click="openHelp" /></UTooltip>
         <UTooltip text="Connect agents" :disabled="!collapsed"><UButton icon="i-lucide-plug" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Connect agents'" aria-label="Connect agents" @click="connectOpen = true" /></UTooltip>
         <small class="sb-sidebar-label">Local workspace · Private by default</small>
       </div>

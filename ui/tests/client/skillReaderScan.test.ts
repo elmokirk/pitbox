@@ -51,8 +51,8 @@ describe('SkillReaderContent scan section', () => {
       ]
     })
     expect(html).toContain('1 high finding, plus 1 medium')
-    expect(html.indexOf('high · shell-pipe')).toBeLessThan(html.indexOf('medium · executable-file'))
-    expect(html).toContain('medium · executable-file · skills/active/demo/scripts/setup.sh<')
+    expect(html).toContain('1 medium hidden')
+    expect(html).not.toContain('medium ? executable-file')
     expect(html).not.toContain('setup.sh:0')
   })
   it('renders one quiet line for a clean Skill', async () => {

@@ -66,7 +66,7 @@ export function useActionPlan(onSuccess?: () => Promise<void> | void) {
       plan.value = null
       progress.value = 'verifying'
       if (receipt.value.errors.length) feedback.failure('Apply changes', new Error(receipt.value.errors.map(item => (item as { message?: string }).message || 'Change incomplete').join('; ')))
-      else feedback.success('Changes applied', 'The confirmed change returned a receipt.')
+      else feedback.success(confirmed.intent.kind === 'adoptSelected' ? 'Skills added' : 'Changes applied', confirmed.intent.kind === 'adoptSelected' ? `${result.data?.adopted || 0} Skills added to your workspace.` : 'The confirmed change returned a receipt.')
       phase.value = 'finished'
       try { await onSuccess?.() }
       catch (cause) { feedback.failure('Refresh results', cause); error.value = `Action returned a receipt, but the view could not refresh: ${actionError(cause)}. Refresh to inspect current state.` }

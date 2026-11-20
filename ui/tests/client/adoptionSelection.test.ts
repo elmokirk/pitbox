@@ -4,17 +4,17 @@ import { renderToString } from '@vue/server-renderer'
 import { useAdoptionSelection } from '../../app/composables/useAdoptionSelection'
 import * as selectionApi from '../../app/composables/useAdoptionSelection'
 import { useActionPlan } from '../../app/composables/useActionPlan'
-import AdoptionSelectionDialog from '../../app/components/skills/AdoptionSelectionDialog.vue'
+import AdoptionSelectionDialog from '../../app/pages/skills/import.vue'
 import ActionPlanDialog from '../../app/components/actions/ActionPlanDialog.vue'
 
 const a = 'a'.repeat(64), b = 'b'.repeat(64), c = 'c'.repeat(64)
 function source(id: string, member?: string) {
-  return { source_id: id, path: `/private-fixture/${id}/demo`, sha256: id, harnesses: ['claude-code'], names: [{ name: 'demo', role: 'root' }, ...(member ? [{ name: member, role: 'member' }] : [])], conflicts: [], errors: [], scan_status: 'pending' }
+  return { newest: false, source_id: id, path: `/private-fixture/${id}/demo`, sha256: id, harnesses: ['claude-code'], names: [{ name: 'demo', role: 'root' }, ...(member ? [{ name: member, role: 'member' }] : [])], conflicts: [], errors: [], scan_status: 'pending' }
 }
 function catalog() {
   return { catalog_version: 1, complete: true, discovery_errors: [], units: [
-    { name: 'demo', divergent: true, sources: [source(a, 'shared-member'), source(b, 'shared-member')] },
-    { name: 'other', divergent: false, sources: [{ ...source(c, 'shared-member'), names: [{ name: 'other', role: 'root' }, { name: 'shared-member', role: 'member' }] }] }
+    { name: 'demo', state: 'content-differs', difference: 'Copy 2 changes content.', changed_files: [], changed_files_total: 0, divergent: true, sources: [source(a, 'shared-member'), source(b, 'shared-member')] },
+    { name: 'other', state: 'identical', difference: null, changed_files: [], changed_files_total: 0, divergent: false, sources: [{ ...source(c, 'shared-member'), names: [{ name: 'other', role: 'root' }, { name: 'shared-member', role: 'member' }] }] }
   ] }
 }
 beforeEach(() => {
@@ -115,8 +115,8 @@ it('renders whole bundle selection, pending scan, branded sources and no default
   app.component('UTooltip', { props: ['text'], setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
   const html = await renderToString(app)
   expect(html).toContain('Bring installed Skills')
-  expect(html).toContain('Not scanned yet')
-  expect(html).toContain('shared-member')
+  expect(html).toContain('Review')
+  expect(html).toContain('demo')
   expect(html).toContain('data-target-label')
   expect(html).toContain('i-simple-icons-claude')
   expect(html).not.toContain('/private-fixture/')
@@ -135,9 +135,10 @@ it('retains strict blocked findings and reports selected/adopted/deferred receip
   action.phase.value = 'finished'
   action.receipt.value = { actions: [{ type: 'adopt', target: 'demo', result: 'skills/in-progress/knowledge/demo' }], warnings: [], errors: [], data: { selected: 1, adopted: 1, deferred: 2 } }
   const html = await renderAction(action)
-  expect(html).toContain('1 selected'); expect(html).toContain('1 adopted'); expect(html).toContain('2 deferred')
+  expect(html).toContain('1 Added'); expect(html).not.toContain('0 Blocked')
   const defaultView = html.replace(/<details[\s\S]*?<\/details>/g, '')
-  expect(defaultView).toContain('Staged for review')
+  expect(defaultView).toContain('Show all 1 Skills')
+  expect(defaultView).toContain('1 Skills added.')
   expect(defaultView).not.toContain('skills/in-progress/knowledge/demo')
 })
 it('marks a lost apply receipt unknown, clears the plan and never automatically retries', async () => {

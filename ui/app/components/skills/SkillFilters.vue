@@ -1,14 +1,17 @@
 <script setup lang="ts">
 import type { SkillFacets } from '../../utils/skillFacets'
 import type { TagUsage } from '#shared/types/pitbox'
+import SourceFilter from './SourceFilter.vue'
 import FacetControls from './FacetControls.vue'
-const props = defineProps<{ facets: SkillFacets; areas: string[]; tags: TagUsage[]; harnesses: string[] }>()
+const props = defineProps<{ facets: SkillFacets; areas: string[]; tags: TagUsage[]; harnesses: string[]; sources?: string[] }>()
 const query = defineModel<string>('query', { required: true })
+const sourceQuery = defineModel<string>('sourceQuery', { default: '' })
 const emit = defineEmits<{ facets: [value: SkillFacets] }>()
-const count = computed(() => props.facets.areas.length + props.facets.tags.length + Number(!!props.facets.lifecycle) + Number(!!props.facets.installed) + Object.values(props.facets.columns || {}).reduce((sum, values) => sum + (values?.length || 0), 0))
+const count = computed(() => Number(!!sourceQuery.value) + props.facets.areas.length + props.facets.tags.length + Number(!!props.facets.lifecycle) + Number(!!props.facets.installed) + Object.values(props.facets.columns || {}).reduce((sum, values) => sum + (values?.length || 0), 0))
 function reset() {
   emit('facets', { areas: [], tags: [], lifecycle: '', installed: '', columns: {} })
   query.value = ''
+  sourceQuery.value = ''
 }
 </script>
 <template>
@@ -21,6 +24,7 @@ function reset() {
       <template #content>
         <div class="p-5 w-80 max-h-[75vh] overflow-auto">
           <FacetControls :facets="facets" :areas="areas" :tags="tags" :harnesses="harnesses" @change="emit('facets', $event)" />
+          <SourceFilter v-model="sourceQuery" :sources="sources" />
           <UButton v-if="count" class="mt-4" color="neutral" variant="link" label="Clear filters" @click="reset" />
         </div>
       </template>

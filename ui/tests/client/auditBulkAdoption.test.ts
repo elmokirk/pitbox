@@ -3,15 +3,13 @@ import { computed, createRenderer, h, nextTick, ref, shallowRef, ssrContextKey, 
 import Audit from '../../app/pages/audit/index.vue'
 import { clientComponent } from '../setup/clientComponent'
 
-vi.mock('../../app/components/skills/AdoptionSelectionDialog.vue', () => ({ default: {
-  props: ['open'], setup: (p: any) => () => h('section', { 'data-adoption-open': p.open }, 'Select conflict-free units')
-} }))
 vi.mock('../../app/components/installations/AuditMatrix.vue', () => ({ default: { setup: () => () => h('div') } }))
 vi.mock('../../app/components/installations/DoctorHealth.vue', () => ({ default: { setup: () => () => h('div') } }))
 afterEach(() => vi.unstubAllGlobals())
 
-it('opens the existing selection dialog from the foreign filter without applying or previewing', async () => {
-  const preview = vi.fn(), execute = vi.fn(), fetch = vi.fn()
+it('opens the import page from the foreign filter without applying or previewing', async () => {
+  const preview = vi.fn(), execute = vi.fn(), fetch = vi.fn(), navigate = vi.fn()
+  vi.stubGlobal('navigateTo', navigate)
   for (const [key, value] of Object.entries({ ref, shallowRef, computed, watch, useRoute: () => ({ query: {} }), $fetch: fetch })) vi.stubGlobal(key, value)
   vi.stubGlobal('useActionPlan', () => ({ phase: ref('idle'), plan: ref(null), receipt: ref(null), error: ref(''), preview, execute }))
   vi.stubGlobal('useLazyFetch', (url: string) => ({ data: ref(url === '/api/doctor' ? null : {
@@ -38,9 +36,9 @@ it('opens the existing selection dialog from the foreign filter without applying
   buttons.find(button => button.label === 'Not in workspace (1)').click();await nextTick()
   const bulk = buttons.find(button => button.label === 'Bring installed Skills…')
   expect(bulk).toBeDefined();expect(bulk.color).toBe('primary')
-  expect(nodes(root).some(node => node.props?.['data-hint'] === 'List filters do not carry over. The dialog starts with nothing selected.')).toBe(true)
+  expect(nodes(root).some(node => node.props?.['data-hint'] === 'List filters do not carry over. The page starts with nothing selected.')).toBe(true)
   bulk.click();await nextTick()
-  expect(nodes(root).some(node => node.props?.['data-adoption-open'] === true)).toBe(true)
+  expect(navigate).toHaveBeenCalledWith('/skills/import')
   expect(preview).not.toHaveBeenCalled();expect(execute).not.toHaveBeenCalled();expect(fetch).not.toHaveBeenCalled()
   app.unmount()
 })

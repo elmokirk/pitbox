@@ -1,3 +1,4 @@
+import {scanReport} from '../lib/scan-report.mjs';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import {root,report,fail,planReference,textPlanLines} from '../lib/cli/core.mjs';
@@ -27,9 +28,7 @@ export async function packExportCommand(name,args,opts){
   const result=buildPackExport(root,name,options);
   const planRef=planReference('pack export',{out,content:result.plan_ref});
   const data={pack:name,out,plan_ref:planRef,members:result.members,files:result.files.size};
-  const severity={high:0,medium:1,low:2};
-  const findings=result.warnings.filter(w=>w.type==='scan-finding').sort((a,b)=>severity[a.severity]-severity[b.severity]);
-  const lines=[...result.plan.map(item=>`PLAN ${item.type}: ${item.target}`),...findings.map(w=>`FINDING ${w.severity} ${w.rule} ${w.skill?`skills/${w.skill}`:'generated'}/${w.file}:${w.line} ${w.excerpt}`),...result.warnings.filter(w=>w.type!=='scan-finding').map(w=>`WARN ${w.message}`)];
+  const lines=[...result.plan.map(item=>`PLAN ${item.type}: ${item.target}`),...scanReport(result.warnings.filter(w=>w.type==='scan-finding').map(w=>({...w,skill:w.skill?`skills/${w.skill}`:'generated'})),opts).lines,...result.warnings.filter(w=>w.type!=='scan-finding').map(w=>`WARN ${w.message}`)];
   if(result.errors.length){
     report(opts,{command:'pack export',errors:result.errors,plan:result.plan,warnings:result.warnings,data},[...lines,...result.errors.map(error=>`BLOCK ${error.message}`)]);
     process.exitCode=1;return;

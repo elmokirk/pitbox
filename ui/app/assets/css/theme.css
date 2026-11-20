@@ -61,3 +61,10 @@
   --sb-warning: #e6c071;
   --sb-danger: #f6a59f;
 }
+
+/* Status badge text uses approved tokens on an opaque surface in both appearances. */
+.pitbox-status-badge { background-color: var(--sb-surface); }
+.pitbox-status-badge.text-success { color: var(--sb-success); }
+.pitbox-status-badge.text-warning { color: var(--sb-warning); }
+.pitbox-status-badge.text-error { color: var(--sb-danger); }
+.pitbox-status-badge.text-info, .pitbox-status-badge.text-neutral { color: var(--sb-ink); }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+function openImport() { return navigateTo('/skills/import') }
 import LoadingSkeleton from '../components/LoadingSkeleton.vue'
 import SkillLoadFailures from '../components/skills/SkillLoadFailures.vue'
 import UpdateCheckButton from '../components/skills/UpdateCheckButton.vue'
@@ -21,19 +22,23 @@ import { useSkillCatalog } from '../composables/useSkillCatalog'
 import { useSkillSelection } from '../composables/useSkillSelection'
 import { CATALOG_PAGE_SIZE, pageCount } from '../utils/view/paging'
 import AuditStatus from '../components/installations/AuditStatus.vue'
-import SourceFilter from '../components/skills/SourceFilter.vue'
-import AdoptionSelectionDialog from '../components/skills/AdoptionSelectionDialog.vue'
+import AgentTargetLabel from '../components/brand/AgentTargetLabel.vue'
+import { snapshotAge, snapshotMessage, installedAgentIds } from '../utils/snapshotSummary'
+import { skillSource } from '../utils/skillSource'
 
 const catalog = useSkillCatalog()
+const sources = computed(() => [...new Set(catalog.rows.value.map(row => skillSource(row).repository).filter((value): value is string => !!value))].sort())
+const installedAgents = computed(() => installedAgentIds(catalog.rows.value))
+const externalChanges = computed(() => snapshotMessage(catalog.auditState.value, catalog.auditRows.value || []))
+const updated = computed(() => snapshotAge(catalog.data.value?.generated))
 const updates = useUpdateCheck()
 const selection = useSkillSelection()
 const reviewBusy = ref(false)
 const action = useActionPlan(async () => { await refreshNuxtData(['registry', 'harness-audit']) })
 
 const auditOpen = ref(false)
-const adoptionOpen = ref(false)
 const inventoryMenu = [
-  { label: 'Bring installed Skills', icon: 'i-lucide-download', onSelect: () => { adoptionOpen.value = true } },
+  { label: 'Bring installed Skills', icon: 'i-lucide-download', onSelect: () => { void openImport() } },
   { label: 'Refresh inventory', icon: 'i-lucide-refresh-cw', onSelect: () => catalog.refresh() },
   { label: 'Find duplicate candidates', icon: 'i-lucide-copy', onSelect: () => { auditOpen.value = true } }
 ]
@@ -86,22 +91,26 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
         <UButton to="/ingest" icon="i-lucide-plus" label="Add skill" />
       </div>
     </div>
-    <FirstRunPanel :skills="catalog.data.value?.skills" :audit="catalog.auditRows.value || undefined" :workspace="catalog.data.value?.workspace?.name" @adopt="adoptionOpen = true" />
-    <AdoptionSelectionDialog v-if="adoptionOpen" v-model:open="adoptionOpen" @adopted="catalog.refresh()" />
+    <FirstRunPanel :skills="catalog.data.value?.skills" :audit="catalog.auditRows.value || undefined" :workspace="catalog.data.value?.workspace?.name" @adopt="openImport()" />
     <SkillLoadFailures :failures="catalog.data.value?.load_failures" />
     <SkillFilters
       v-model:query="catalog.query.value"
+      v-model:source-query="catalog.sourceQuery.value"
+      :sources="sources"
       :facets="catalog.facets"
       :areas="catalog.areas.value"
       :tags="catalog.tags.value"
       :harnesses="catalog.harnesses.value"
       @facets="updateFacets"
     />
-    <SourceFilter v-if="catalog.data.value" v-model="catalog.sourceQuery.value" />
     <div class="inventory-meta">
       <span>
-        {{ catalog.result.value.total }} {{ catalog.result.value.total === 1 ? 'skill' : 'skills' }}<span v-if="catalog.harnesses.value.length"> · {{ catalog.harnesses.value.length }} {{ catalog.harnesses.value.length === 1 ? 'tool' : 'tools' }}</span>
+        {{ catalog.result.value.total }} {{ catalog.result.value.total === 1 ? 'skill' : 'skills' }}<UPopover>
+          <button type="button" class="ml-1 underline decoration-dotted">· installed in {{ installedAgents.length }} {{ installedAgents.length === 1 ? 'agent' : 'agents' }}</button>
+          <template #content><div class="p-3 flex flex-col gap-2"><AgentTargetLabel v-for="agent in installedAgents" :key="agent" :target="agent" /></div></template>
+        </UPopover>
       </span>
+      <span class="inline-flex items-center gap-2">Updated {{ updated }} ·
       <UTooltip :text="`Snapshot: ${catalog.data.value?.generated || 'loading'}. Refresh checks external changes.`">
         <UButton
           color="neutral"
@@ -110,12 +119,13 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
           icon="i-lucide-refresh-cw"
           :loading="catalog.refreshing.value"
           :disabled="catalog.pending.value"
-          :label="catalog.data.value?.stale ? 'Refresh snapshot' : 'Refresh'"
+          label="Refresh"
           @click="catalog.refresh()"
         />
       </UTooltip>
+      </span>
     </div>
-    <p v-if="catalog.data.value?.stale" role="status" class="sb-notice mb-4">Older snapshot. Refresh to check changes made outside Pitbox, including Skills added from a terminal.</p>
+    <UAlert v-if="catalog.auditState.value === 'error' || externalChanges" :color="catalog.auditState.value === 'error' ? 'error' : 'warning'" variant="subtle" :title="externalChanges" class="my-4"><template #actions><UButton v-if="catalog.auditState.value !== 'error'" to="/audit" color="warning" variant="link" label="Review Installations" /></template></UAlert>
     <UAlert
       v-if="catalog.error.value || catalog.refreshError.value || catalog.searchError.value"
       color="error"
@@ -131,7 +141,7 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected: 
         <USelect v-model="groupBy" :items="[{ label: 'No grouping', value: 'none' }, { label: 'Group by Library', value: 'library' }, { label: 'Group by Status', value: 'lifecycle' }]" aria-label="Group Skills" />
         <div class="ml-auto"><ColumnsMenu /></div>
       </div>
-      <div v-if="catalog.auditState.value !== 'ready'" class="sb-notice mb-3" role="status">
+      <div v-if="['loading', 'refreshing', 'busy', 'unknown', 'stale'].includes(catalog.auditState.value)" class="sb-notice mb-3" role="status">
         <AuditStatus :state="catalog.auditState.value" :previous="!!catalog.auditRows.value" />
         <p v-if="catalog.auditState.value === 'busy'">Another Pitbox operation is using the workspace. Retry the installation check shortly.</p>
         <p v-else-if="catalog.auditState.value === 'error'">Installation verification is unavailable. Refresh to retry. Previous results are not current verification.</p>

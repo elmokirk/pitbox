@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StatusBadge from '../StatusBadge.vue'
 import LoadingSkeleton from '../LoadingSkeleton.vue'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { onBeforeRouteLeave } from 'vue-router'
@@ -86,7 +87,7 @@ const source = computed(() => skillSource({ name: props.name, origin: data.value
       </section>
       <dl class="meta reader-context">
         <dt>Last changed</dt><dd>{{ (data.updated || data.added)?.slice(0, 10) || 'Not recorded' }} by {{ data.updated_by || 'unknown (before v0.1)' }}<span v-if="data.updated_by?.startsWith('mcp:')"> (reported by the client)</span></dd>
-        <dt>Available in</dt><dd class="flex flex-wrap gap-3"><template v-if="availableIn"><InstallStateLabel v-for="chip in availableIn" :key="chip.harness" :chip="chip" /></template><template v-else><AgentTargetLabel v-for="tool in fallbackAgents" :key="tool" :target="tool" /></template><span v-if="!(availableIn || fallbackAgents).length">No agents yet</span></dd>
+        <dt>Available in</dt><dd class="flex flex-wrap gap-3"><template v-if="availableIn"><InstallStateLabel v-for="chip in availableIn" :key="chip.harness" :chip="chip" /></template><template v-else><AgentTargetLabel v-for="tool in fallbackAgents" :key="tool" :target="tool" /></template><StatusBadge v-if="!(availableIn || fallbackAgents).length">No agents yet</StatusBadge></dd>
         <dt>Area</dt><dd>{{ data.category || 'Not set' }}</dd>
         <dt>Tags</dt><dd class="flex flex-wrap items-center gap-2"><UBadge v-for="tag in data.labels || []" :key="tag" color="neutral" variant="outline">{{ tag }}</UBadge><span v-if="!data.labels?.length">None</span><UButton aria-label="Edit tags" icon="i-lucide-pencil" color="neutral" variant="ghost" size="sm" @click="tagsOpen = true" /></dd>
         <dt>In Packs</dt><dd><NuxtLink v-for="pack in memberships" :key="pack.name" :to="{ path: '/packs', query: { pack: pack.name } }" class="mr-3 underline">{{ pack.name }}</NuxtLink><span v-if="!memberships.length">None</span></dd>

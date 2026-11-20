@@ -134,7 +134,7 @@ function sameBytes(a,b){
 const normalizedFileHash=entry=>hashTree(path.dirname(entry.abs),{content:lfContent,include:(_,file)=>file===entry.abs,skip:entry=>entry.isDirectory()});
 
 // Compare two sides; a is the workspace copy, b the other copy. Both sides are read-only.
-export function compareSides(a,b,{outputLimit=DIFF_OUTPUT_LIMIT,maxHunkLines=DIFF_MAX_HUNK_LINES}={}){
+export function compareSides(a,b,{outputLimit=DIFF_OUTPUT_LIMIT,maxHunkLines=DIFF_MAX_HUNK_LINES,summaryOnly=false}={}){
   const names=[...new Set([...a.files.keys(),...b.files.keys()])].sort();
   const files=[];
   let budget=Math.max(0,outputLimit-128*1024);
@@ -161,6 +161,14 @@ export function compareSides(a,b,{outputLimit=DIFF_OUTPUT_LIMIT,maxHunkLines=DIF
         entry.binary=true;
         entry.lines_added=null;entry.lines_removed=null;
         entry.note=((fa?.size||0)>DIFF_TEXT_LIMIT||(fb?.size||0)>DIFF_TEXT_LIMIT)?'file over 256 KiB; listed without hunks':'binary file; listed without hunks';
+      }else if(summaryOnly){
+        const left=splitLines(textA),right=splitLines(textB);
+        let prefix=0,suffix=0;
+        while(prefix<left.length&&prefix<right.length&&left[prefix]===right[prefix])prefix++;
+        while(suffix<left.length-prefix&&suffix<right.length-prefix&&left[left.length-1-suffix]===right[right.length-1-suffix])suffix++;
+        entry.lines_added=right.length-prefix-suffix;
+        entry.lines_removed=left.length-prefix-suffix;
+        totalChangedLines+=entry.lines_added+entry.lines_removed;
       }else if(splitLines(textA).length>DIFF_LINE_LIMIT||splitLines(textB).length>DIFF_LINE_LIMIT){
         entry.lines_added=null;entry.lines_removed=null;
         entry.note='over 2000 lines on one side; listed without hunks';

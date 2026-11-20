@@ -46,3 +46,10 @@ describe('bounded copy diff',()=>{
     expect(diff.files[0]).toMatchObject({lines_added:500,lines_removed:500,hunks_truncated:true});
   });
 });
+
+it('summarizes long replacements linearly without hunks',()=>{
+ const a=inMemorySide(new Map([['long.md',Buffer.from('old\n'.repeat(20000))]]));
+ const b=inMemorySide(new Map([['long.md',Buffer.from('new\n'.repeat(20000))]]));
+ const result=compareSides(a,b,{summaryOnly:true,maxHunkLines:0});
+ expect(result.files[0]).toMatchObject({status:'changed',lines_added:20000,lines_removed:20000});
+});

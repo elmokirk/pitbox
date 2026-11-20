@@ -277,6 +277,14 @@ See [Quickstart](../getting-started/quickstart.md), [CLI commands](../reference/
 and [Security scan](../guide/security-scan.md) for selection, confirmation and
 scan requirements.
 
+### Import comparison changes or lower findings appear missing
+
+Reload the import catalog when comparison says a source changed. Source fingerprints are checked again even when a comparison is cached. The server retains catalog summaries for three seconds and at most 64 pair comparisons. Leaving the comparison cancels pending CLI work.
+
+Use **Show Medium and Low** to reveal lower findings in the app. API scan responses include all severities; the display filter does not alter strict checks, content receipts or plan references. In the terminal, use `pitbox scan --all --severity low --sort severity --json`.
+
+See [Adoption selection](../reference/adoption-selection.md), [Security scan](../guide/security-scan.md), and [Local UI](use-the-local-ui.md).
+
 ## Maintainers: concurrent reads and writes
 
 An explicit `pitbox sync your-skill --target pi --yes --expect PLAN_REF` holds the existing installation and workspace locks from its first canonical read through plan validation and copying. A competing action can still cause an immediate busy refusal before that read. Wait for it to finish, preview again, then apply the fresh plan reference. Interactive selection and confirmation do not hold these locks while waiting for your answer; sync revalidates the plan before copying.
@@ -367,3 +375,13 @@ different identifier. `omitted` counts all entries excluded by those limits;
 counts still cover the complete selection. The error message shows up to three
 existing names and a remainder count. The existing successful-result field
 `data.collisions` continues to count conflicting name occurrences.
+
+## Installed copies look identical in Compare
+
+Refresh with `pitbox adopt --all --catalog --json`. CRLF/LF differences now report `line-endings-only` and need no choice. A stale source ID or plan reference requires a fresh catalog and preview, including after line-ending edits. See [Adoption selection](../reference/adoption-selection.md).
+
+### Cancelling local import checks
+
+Cancelling a comparison terminates its hash and diff worker, including comparisons without a base copy. Queued comparisons are removed immediately. A shared catalog discovery continues while another caller still needs it; the last departing caller cancels its CLI process. CLI deadlines include queue time. Heavy adoption operations have two slots; other CLI operations have four. Each lane permits 32 waiting requests; overflow returns HTTP 503, "Pitbox is busy, try again". Cancellation settles the response immediately; the process slot remains occupied until close, or until the three-second forced-kill deadline. Cancellation does not undo completed writes.
+
+Invalid or unavailable comparison selections and folder/name mismatches return 422: inspect the server explanation and choose a valid copy. Only a verified fingerprint mismatch returns 409 with the reload-catalog hint.

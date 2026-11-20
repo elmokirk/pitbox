@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StatusBadge from '../StatusBadge.vue'
 import type { RegistryResponse } from '#shared/types/pitbox'
 import LifecycleBadge from '../LifecycleBadge.vue'
 // Reviewed Pack members with version, status and description, so similar names and stale versions stand out.
@@ -14,7 +15,7 @@ const rows = computed(() => props.names.map(name => ({ name, skill: data.value?.
         <tr v-for="row in rows" :key="row.name">
           <td class="break-words font-medium">{{ row.name }}</td>
           <td>{{ row.skill?.version || '-' }}</td>
-          <td><LifecycleBadge v-if="row.skill" :lifecycle="row.skill.lifecycle" /><span v-else class="text-muted">Not in workspace</span></td>
+          <td><LifecycleBadge v-if="row.skill" :lifecycle="row.skill.lifecycle" /><StatusBadge v-else color="info" icon="i-lucide-folder-input">Not in workspace</StatusBadge></td>
           <td class="text-muted">{{ row.skill?.description || '' }}</td>
         </tr>
       </tbody>

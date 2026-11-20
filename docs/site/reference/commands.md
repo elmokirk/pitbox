@@ -226,3 +226,35 @@ New Skills brought in with `ingest-from`, `add` or any `adopt` form require a no
 Selecting a name with `--skill` collapses byte-identical source copies before applying `--rename`. If any copied file differs, choose one of the listed source folders or its GitHub folder URL. The selected Skill still has the usual file limit.
 
 `pack update` compares the proposed member set and description with the current Pack. Reordering members or repeating the same fields returns an unchanged reason with no `Next:` command, store write or operation receipt. A changed member set or description retains the usual reviewed apply.
+
+Adoption catalogs (`pitbox adopt --all --catalog --json`) classify copies by content, ignoring line endings and timestamps for conflicts. See [Adoption selection](adoption-selection.md) for additive version 1 fields and selection rules.
+
+## Reading scan findings
+
+Scan, adopt, ingest-from (and add), update, sync, sync-all, harness sync,
+library install and pack export show high findings by default. Use
+`--severity medium` for medium and high, or `--severity low` for every finding.
+`--sort severity|name|path` controls stable ordering (default severity, then name).
+The summary counts every level and explicitly identifies hidden findings.
+
+```sh
+pitbox scan --all --severity medium --sort name
+pitbox scan your-skill --severity low --json
+```
+
+JSON retains its existing structure and adds `suppressed: {medium, low}` and
+`severity_filter` at the envelope level; finding arrays contain only visible
+levels. Scan summaries still count all levels. Display filters never change
+strict blocking, content hash receipts or reviewed plan references. Receipts
+store content hashes, not finding excerpts. Plain output is used outside a
+terminal and when `NO_COLOR` is set.
+
+Troubleshooting: an unknown severity or sort exits with an error. Choose one of
+the values above. A hidden medium finding still affects the content hash; rescan
+after changing its file. `--strict` continues to block high findings.
+
+See [Commands](../reference/commands.md), [JSON contract](../reference/json-contract.md)
+and [Troubleshooting](../how-to/troubleshoot.md).
+
+
+In the local UI, scan review starts with High findings. Medium and Low findings remain behind a counted Show control. The severity selector remembers your choice for the browser session; CLI flags do not change this preference.

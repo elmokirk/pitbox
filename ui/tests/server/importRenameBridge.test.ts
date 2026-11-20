@@ -60,7 +60,7 @@ it('binds selection and full target name through preview/apply and retains upstr
   body = { intent, plan_ref: plan.plan_ref };await owner.track(execute(event))
   expect(JSON.parse(fs.readFileSync(path.join(root, 'receipt'), 'utf8'))).toMatchObject({ name: intent.rename, upstream_name: intent.skill, origin_url: intent.source })
   const calls = fs.readFileSync(path.join(root, 'calls'), 'utf8').trim().split('\n').map(line => JSON.parse(line))
-  expect(calls[0]).toEqual(['ingest-from', intent.source, '--skill', intent.skill, '--rename', intent.rename, '--require-plan', '--json'])
+  expect(calls[0]).toEqual(['ingest-from', intent.source, '--skill', intent.skill, '--rename', intent.rename, '--require-plan', '--json', '--severity', 'low'])
   expect(calls[3]).toContain('--yes')
 })
 it('rejects hostile, unknown, empty and non-string optional fields before spawning', async () => {
@@ -126,3 +126,47 @@ it('cancels an owned child before removing its fixture', async () => {
     await closed
   }
 })
+
+it('kills an aborted CLI child and bounds active processes to two', async () => {
+ fs.writeFileSync(path.join(root,'import-cli.mjs'), `
+ import fs from 'node:fs';import path from 'node:path';
+ const dir=process.env.PITBOX_ROOT;fs.appendFileSync(path.join(dir,'started'),process.pid+'\\n');
+ setInterval(()=>{},1000);
+ `)
+ const { runSkillctl }=await import('../../server/utils/pitbox')
+ const controllers=Array.from({length:3},()=>new AbortController())
+ const pending=controllers.map(c=>runSkillctl(['adopt','--all','--catalog','--json'],10000,false,c.signal).catch(e=>e))
+ await vi.waitFor(()=>expect(fs.readFileSync(path.join(root,'started'),'utf8').trim().split('\n')).toHaveLength(2))
+ controllers[2].abort();controllers[0].abort();controllers[1].abort()
+ const results=await Promise.all(pending)
+ expect(results.every(r=>r.statusCode===499)).toBe(true)
+ expect(fs.readFileSync(path.join(root,'started'),'utf8').trim().split('\n')).toHaveLength(2)
+},15000)
+
+it('shares catalog discovery while cancelling only an abandoned subscriber', async () => {
+ fs.writeFileSync(path.join(root,'import-cli.mjs'), `
+ import fs from 'node:fs';import path from 'node:path';
+ fs.appendFileSync(path.join(process.env.PITBOX_ROOT,'started'),'start\\n');
+ setTimeout(()=>console.log(JSON.stringify({schema_version:1,command:'adopt --all',ok:true,plan:[],actions:[],warnings:[],errors:[],data:{catalog_version:1,complete:true,discovery_errors:[],units:[]}})),200);
+ `)
+ const { adoptionCatalog }=await import('../../server/utils/adoption')
+ const controller=new AbortController()
+ const abandoned=adoptionCatalog(controller.signal).catch(error=>error)
+ const retained=adoptionCatalog()
+ controller.abort()
+ expect((await abandoned).statusCode).toBe(499)
+ expect((await retained).units).toEqual([])
+ expect(fs.readFileSync(path.join(root,'started'),'utf8')).toBe('start\n')
+},15000)
+
+it('starts fresh discovery for a joiner after all previous subscribers cancel', async () => {
+ fs.writeFileSync(path.join(root,'import-cli.mjs'), `setTimeout(()=>console.log(JSON.stringify({schema_version:1,command:'adopt --all',ok:true,plan:[],actions:[],warnings:[],errors:[],data:{catalog_version:1,complete:true,discovery_errors:[{code:'invalid-frontmatter',message:'/private/source is broken'}],units:[]}})),50)`)
+ const {adoptionCatalog}=await import('../../server/utils/adoption')
+ const controller=new AbortController()
+ const cancelled=adoptionCatalog(controller.signal).catch(error=>error)
+ controller.abort()
+ const fresh=adoptionCatalog()
+ expect((await cancelled).statusCode).toBe(499)
+ const result=await fresh
+ expect(result.discovery_errors[0]).toEqual({code:'invalid-frontmatter',message:'Inspection incomplete; repair the source or leave this unit out.'})
+},15000)

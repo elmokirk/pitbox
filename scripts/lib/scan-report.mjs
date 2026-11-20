@@ -1,0 +1,60 @@
+const levels=['high','medium','low'];
+export function scanOptions(opts={}){
+ const severity=opts.severity??'high',sort=opts.sort??'severity';
+ for(const [flag,value,allowed] of [['severity',severity,levels],['sort',sort,['severity','name','path']]])if(!allowed.includes(value))throw Object.assign(new Error(`--${flag} must be ${allowed.join('|')}; received ${value}`),{exitCode:1});
+ return {severity,sort};
+}
+let cliOptions=null;
+export function resetScanDisplay(){cliOptions=null;}
+export function configureScanDisplay(opts){cliOptions=scanOptions(opts);}
+export function cliScanDisplay(value){return cliOptions?scanDisplay(value,cliOptions):value;}
+const text=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
+const compare=(a,b)=>a<b?-1:a>b?1:0;
+export function scanReport(all,opts={}, {isTTY=process.stdout.isTTY,env=process.env}={}){
+ const {severity,sort}=scanOptions(opts),rank=level=>levels.indexOf(level);
+ const counts=Object.fromEntries(levels.map(level=>[level,all.filter(f=>f.severity===level).length]));
+ const suppressed={medium:rank(severity)<1?counts.medium:0,low:rank(severity)<2?counts.low:0};
+ const findings=all.filter(f=>rank(f.severity)<=rank(severity)).sort((a,b)=>{
+ const name=compare(a.skill||'',b.skill||''),file=compare(a.file,b.file)||a.line-b.line;
+ return (sort==='severity'?rank(a.severity)-rank(b.severity)||name:sort==='name'?name:file||name)||file||compare(a.rule,b.rule)||compare(a.excerpt,b.excerpt);
+ });
+ const colour=(s,level)=>isTTY&&!Object.hasOwn(env,'NO_COLOR')?`\x1b[${{high:31,medium:33,low:2}[level]}m${s}\x1b[0m`:s;
+ const affected=new Set(all.map(f=>f.skill)).size;
+ const lines=['Summary',levels.map(level=>`${level[0].toUpperCase()+level.slice(1)}: ${counts[level]}${suppressed[level]?' hidden':''}`).join(' · ')+` · ${affected} Skills affected · showing ${severity} and above`,''];
+ for(const level of levels){
+ const visible=findings.filter(f=>f.severity===level);if(!visible.length)continue;
+ lines.push(`${level[0].toUpperCase()+level.slice(1)} findings`);
+ for(const name of [...new Set(visible.map(f=>f.skill||'generated'))]){
+ lines.push(text(name));
+ for(const f of visible.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(f.excerpt).slice(0,100)}`,level));
+ }lines.push('');
+ }
+ if(suppressed.medium||suppressed.low)lines.push(`${suppressed.medium} medium and ${suppressed.low} low findings hidden. Show with --severity ${suppressed.medium?'medium':'low'}.`,'');
+ return {findings,suppressed,severity_filter:severity,lines};
+}
+// Copy only at the output boundary: gates, plan references and hash receipts keep the original data.
+export function scanDisplay(value,opts){
+ const warnings=value.warnings?.filter(f=>f.type==='scan-finding')||[];
+ let first=[];
+ const find=node=>{if(!node||typeof node!=='object')return;if(Array.isArray(node.findings)&&!first.length)first=node.findings;for(const v of Object.values(node))if(v!==node.findings)find(v);};find(value);
+ const report=scanReport(warnings.length?warnings:first,opts);
+ const copy=node=>{
+ if(Array.isArray(node))return node.map(copy);
+ if(!node||typeof node!=='object')return node;
+ return Object.fromEntries(Object.entries(node).map(([key,v])=>{
+ if(key==='findings'&&Array.isArray(v))return [key,scanReport(v,opts).findings.map(copy)];
+ if(key==='warnings'&&Array.isArray(v))return [key,[...scanReport(v.filter(f=>f.type==='scan-finding'),opts).findings,...v.filter(f=>f.type!=='scan-finding')].map(copy)];
+ return [key,copy(v)];
+ }));
+ };
+ return {...copy(value),suppressed:report.suppressed,severity_filter:report.severity_filter};
+}
+
+
+export function scanSectionsFirst(lines){
+ const start=lines.indexOf('Summary');
+ if(start<=0)return lines;
+ let end=start+3;
+ while(end<lines.length&&!/^(?:PLAN |Next: |Version: |source: |WARN |ERROR |RECORDED |PASS )/.test(lines[end]))end++;
+ return [...lines.slice(start,end),'',...lines.slice(0,start),...lines.slice(end)];
+}

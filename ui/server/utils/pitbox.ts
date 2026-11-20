@@ -1,3 +1,5 @@
+import { compareWorker } from './compare-worker'
+import { acquireLane } from './cli-lanes'
 import { spawn } from 'node:child_process'
 import { assertExternalWorkspace } from '../../../scripts/lib/workspace-boundary.mjs'
 import { promises as fs } from 'node:fs'
@@ -11,7 +13,7 @@ import type { ActionIntent, RegistrySkill, SkillScan, TagUsage, SkillLoadFailure
 import { normalizeLabels, tagVocabulary } from '../../../scripts/lib/labels.mjs'
 import { isSkillName, MAX_UPLOAD, PLAN_REF_RE, STAGED_NAME_RE } from '#shared/constants'
 import { installTargets, isInstallTargetId } from '../../../scripts/lib/harness-paths.mjs'
-import { assertUnlinkedPath, compareSides, directorySide } from '../../../scripts/lib/copy-diff.mjs'
+import { assertUnlinkedPath } from '../../../scripts/lib/copy-diff.mjs'
 import { scanSkillBundle } from '../../../scripts/lib/skill-scan.mjs'
 import { parse as parseYaml } from 'yaml'
 import { bundleRelativePath } from '../../../scripts/lib/skill-files.mjs'
@@ -85,33 +87,68 @@ function isEnvelope(value: unknown, command: string): value is CliEnvelope {
 }
 
 // Only internal, fixed route builders call this; browser input is never an argv array.
-export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlockedScan = false) {
+export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlockedScan = false, signal?: AbortSignal) {
   if (!WORKSPACE) throw bad(503, 'Workspace missing; start with pitbox ui from your workspace')
   assertExternalWorkspace(WORKSPACE, PACKAGE_ROOT)
   const operation = args[0]
   if (!operation) throw bad(500, 'Missing CLI operation')
   const command = operation + (['registry', 'harness', 'requests', 'pack', 'provenance'].includes(operation) ? ` ${args[1]}` : '')
   if (!ALLOWED_OPERATIONS.has(command) || !args.includes('--json')) throw bad(500, 'Unsupported CLI operation')
+  if (['adopt', 'ingest-from', 'update', 'sync', 'sync-all'].includes(command)) args = [...args.filter((arg, index) => arg !== '--severity' && args[index - 1] !== '--severity'), '--severity', 'low']
+  const externalSignal = signal
+  const controller = new AbortController()
+  const forwardAbort = () => controller.abort(bad(499, 'Comparison cancelled'))
+  signal?.addEventListener('abort', forwardAbort, { once: true })
+  if (signal?.aborted) forwardAbort()
+  const deadline = setTimeout(() => controller.abort(bad(504, 'CLI timed out; refresh current state before retrying')), timeoutMs)
+  signal = controller.signal
+  let release: (() => void) | undefined
+  let spawned = false
+  try {
+  release = await acquireLane(operation === 'adopt' ? 'heavy' : 'light', signal)
   return await new Promise<CliEnvelope>((resolve, reject) => {
     const chunks: Buffer[] = []
     let outBytes = 0, errBytes = 0, finished = false
     const child = spawn(process.execPath, [cli, ...args], { cwd: WORKSPACE, env: { ...process.env, PITBOX_ROOT: WORKSPACE, PITBOX_ACTOR: 'pitbox-ui', PITBOX_UI_BRIDGE: '1' }, shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    spawned = true
+    let killDeadline: ReturnType<typeof setTimeout> | undefined
     const finish = (error?: Error, result?: CliEnvelope) => {
       if (finished) return
       finished = true
-      clearTimeout(timer)
+      clearTimeout(deadline)
+      signal?.removeEventListener('abort', abort)
       if (error) reject(error)
       else resolve(result!)
     }
-    const timer = setTimeout(() => { child.kill(); finish(bad(504, 'CLI timed out; refresh current state before retrying')) }, timeoutMs)
+    let stopping = false
+    let quarantineDeadline: ReturnType<typeof setTimeout> | undefined
+    const stop = (error: Error) => {
+      if (stopping) return
+      stopping = true
+      chunks.length = 0
+      child.kill()
+      killDeadline = setTimeout(() => {
+        child.kill('SIGKILL')
+        quarantineDeadline = setTimeout(() => console.error('Pitbox CLI slot quarantined: child has not closed after termination'), 1000)
+      }, 3000)
+      finish(error)
+    }
+    const abort = () => stop(signal!.reason)
+    signal?.addEventListener('abort', abort, { once: true })
+    if (signal?.aborted) queueMicrotask(abort)
+
     child.stdout.on('data', (buf: Buffer) => {
+      if (finished) return
       outBytes += buf.length
+      if (outBytes > 4 * 1024 * 1024) { stop(bad(502, 'CLI output limit exceeded')); return }
       chunks.push(buf)
-      if (outBytes > 4 * 1024 * 1024) { child.kill(); finish(bad(502, 'CLI output limit exceeded')) }
     })
-    child.stderr.on('data', (buf: Buffer) => { errBytes += buf.length; if (errBytes > 256 * 1024) { child.kill(); finish(bad(502, 'CLI diagnostic limit exceeded')) } })
+    child.stderr.on('data', (buf: Buffer) => { if (finished) return; errBytes += buf.length; if (errBytes > 256 * 1024) { stop(bad(502, 'CLI diagnostic limit exceeded')) } })
     child.on('error', () => finish(bad(503, 'CLI unavailable')))
     child.on('close', code => {
+      clearTimeout(killDeadline)
+      clearTimeout(quarantineDeadline)
+      release?.()
       if (finished) return
       let payload: unknown
       try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { finish(bad(502, 'Invalid CLI response')); return }
@@ -142,6 +179,7 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
       finish(undefined, payload)
     })
   })
+  } finally { clearTimeout(deadline); externalSignal?.removeEventListener('abort', forwardAbort); if (!spawned) release?.() }
 }
 
 export function localOnly(event: H3Event, write = false, jsonLimit = 64 * 1024) {
@@ -330,9 +368,9 @@ async function fullAudit(refresh: boolean, current = false) {
   return view
 }
 
-export async function audit(refresh = false, name?: string) {
+export async function audit(refresh = false, name?: string, signal?: AbortSignal) {
   if (name) {
-    const response = await runSkillctl(['harness', 'audit', '--skill', name, '--json'])
+    const response = await runSkillctl(['harness', 'audit', '--skill', name, '--json'], 60000, false, signal)
     if (!Array.isArray(response.data?.skills) || !Array.isArray(response.data?.install_targets)) throw bad(502, 'Install target audit unavailable')
     return { ...auditView(response.data!), stale: false }
   }
@@ -558,20 +596,20 @@ async function auditedPath(row: { realpaths?: string[] } | undefined, value: unk
   if (!real || path.resolve(real) !== path.resolve(value)) throw bad(400, 'Choose an audited realpath')
   return real
 }
-export async function readCopyDiff(input: Record<string, unknown>) {
+export async function readCopyDiff(input: Record<string, unknown>, signal?: AbortSignal) {
   const name = queryValue(input.name, 'Skill name')
   if (!exact(input, ['name'], ['target', 'path', 'base']) || Boolean(input.target) === Boolean(input.path) || input.target !== undefined && !knownTarget(input.target)) throw bad(400, 'Choose a known target or an audited path')
-  const row = (await audit(true, name)).skills.find((skill: { name: string }) => skill.name === name)
+  const row = (await audit(true, name, signal)).skills.find((skill: { name: string }) => skill.name === name)
   if (input.base !== undefined) {
     if (input.path === undefined || row?.registry?.lifecycle) throw bad(400, 'Two-copy comparison requires an ungoverned Skill')
     const base = await auditedPath(row, input.base), compared = await auditedPath(row, input.path)
-    return { skill: name, workspace: { path: base }, compared: { path: compared }, ...compareSides(directorySide(base), directorySide(compared)) }
+    return { skill: name, workspace: { path: base }, compared: { path: compared }, ...await compareWorker([{ path: compared, sha256: null }, { path: base, sha256: null }], undefined, signal) }
   }
   if (input.path !== undefined) {
     const compared = await auditedPath(row, input.path)
-    if (!row?.registry?.lifecycle) return { skill: name, workspace: { path: null }, compared: { path: compared }, ...compareSides({ files: new Map(), truncated: false }, directorySide(compared)) }
+    if (!row?.registry?.lifecycle) return { skill: name, workspace: { path: null }, compared: { path: compared }, ...await compareWorker([{ path: compared, sha256: null }], undefined, signal) }
   }
-  const result = await runSkillctl(['diff', name, ...(input.target ? ['--target', input.target as string] : ['--path', input.path as string]), '--json'])
+  const result = await runSkillctl(['diff', name, ...(input.target ? ['--target', input.target as string] : ['--path', input.path as string]), '--json'], 60000, false, signal)
   if (!result.data?.files || result.data.skill !== name) throw bad(502, 'Invalid diff response')
   return result.data
 }

@@ -4,6 +4,8 @@ Run `npm run test:stress` from the checkout. No network, real installer, server 
 
 | Scenario | Feature | Commands | Data size | Budget | Status | Phase |
 | --- | --- | --- | --- | --- | --- | --- |
+| adopt-catalog-400 | Content classification | `adopt --all --catalog --json` | 400 units, 800 copies; 25% content conflicts, including 2,000-line files | 30 s including fixture; warn unless PITBOX_STRESS_ENFORCE=1 | `adopt-catalog.stress.mjs`; catalog E2E step | B1 |
+| scan-display-400 | Finding display | `scan --all --json` | 400 Skills, mixed severities | 60 s; warn unless PITBOX_STRESS_ENFORCE=1 | `scan-display.stress.mjs` | C1 |
 | adopt-selection-8 | Early conflict catalog and explicit selected adoption | `adopt --all --catalog`, `--sources` preview/apply, stale replay refusal, `validate`, `registry check` | 8 selected roots, one divergent alternate, one invalid unit, oversized root/member names and one registry-member collision; invalid source IDs stay null, valid neighbors preview/apply strictly and source/canonical hashes stay unchanged | none (report only); bounded small fixture | automated in `adopt-selection.stress.mjs`; two-unit E2E in `adopt-selection.e2e.mjs` | Owner feedback 2026-11-07 |
 | diff-targets-12 | Explicit comparison targets | `diff --target` for all six install targets, each with a distinct copied file | 1 Skill, 2 rounds per target; workspace and installed bundle hashes unchanged | none (report only) | automated; install-then-diff also covered by `harness-matrix.e2e.mjs` | Final release hardening |
 | add-install-recovery-5 | Final add/install recovery | Early failure before copy plus late NEW-target partial copy / missing reference / exit 1; ordinary sync preview reports conflict, its reviewed apply refuses without mutation; fresh `--replace-divergent` plan repairs with its own reference and a verified partial-copy backup | Exactly 5 cycles (2 early, then 3 late) beside 25 installed Skills; full input/canonical/installed bundle hashes (including references), all 25 neighboring bundles in every target retained | none (report only) | automated; shared with root `add-journey.test.mjs` and `add-recovery.e2e.mjs`, which each cover both cases | R1 |
@@ -197,3 +199,6 @@ The full E2E run passed 31 tests; the complete stress run passed 11 tests in
 185.95 s without budget warnings. UI checks passed 329 tests, lint, typecheck
 and build. These are isolated fixture results; live and owner checks remain
 separate. Offline npm audit reports do not replace a current online audit.
+
+
+Catalog content coverage also pins Copy 2 additions relative to Copy 1 (+2/-0), shared with the adoption E2E journey.

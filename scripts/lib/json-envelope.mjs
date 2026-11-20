@@ -1,3 +1,4 @@
+import {cliScanDisplay} from './scan-report.mjs';
 /**
  * @typedef {Object} PlanItem What WILL happen (dry-run preview item).
  * @property {string} type
@@ -103,7 +104,7 @@ export function envelope({
  * @param {EmitterStream} [opts.stream=process.stdout]
  */
 export function emit(env, { stream = process.stdout } = {}) {
-  const json = JSON.stringify(env, null, 2);
+  const json = JSON.stringify(cliScanDisplay(env), null, 2);
   if (stream === process.stdout) {
     console.log(json);
   } else {

@@ -124,8 +124,8 @@ Identical installed copies become one candidate. For different copies, compare t
 Scan findings appear in the preview. After reviewing a hand edit, `pitbox scan <skill>` clears its changed-content warning; it does not approve the edit for you.
 Adopted Skills have no known upstream source. Update checks skip them until you [record a verified source](docs/site/reference/adoption-selection.md#record-a-verified-upstream-source).
 
-For a larger collection, use [batch or selected adoption](docs/site/reference/adoption-selection.md).
-The UI's **Bring installed Skills…** dialog lets you select whole units and compare differing copies before confirming.
+For a larger collection, use [batch or selected adoption](docs/site/reference/adoption-selection.md). Installed-copy content classification ignores line endings and timestamps for conflicts.
+The UI's **Bring installed Skills…** page (`/skills/import`) lets you Review whole units, Resolve content differences and Confirm the strict plan. High findings can be left out before checking again; results offer View Skills and Import more.
 If a Skill cannot load, [fix the named file and refresh](docs/site/how-to/troubleshoot.md#skill-missing-from-the-app).
 
 ## Sync and manage
@@ -167,7 +167,7 @@ Read [Workspaces: one or many](docs/site/guide/workspaces.md) for discovery orde
 ## Safety model and limits
 
 Every Skill is scanned on ingest, adopt and update, and before sync.
-Strict mode shows each blocking finding with file and line, then stops.
+Strict mode shows each blocking finding with file and line, then stops. Read [grouped scan findings](docs/site/how-to/read-scan-findings.md): high by default, explicit hidden counts, severity and sort options.
 The scan is a tripwire, not a review; read a source before you ingest it.
 It cannot prove a Skill is safe or useful. Skills run with your agent's permissions.
 

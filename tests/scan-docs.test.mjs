@@ -16,6 +16,8 @@ describe('security scan documentation',()=>{
   it('distinguishes scan strict help from sync strict help',()=>{
     const help=command=>spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url)),command,'--help'],{cwd:fileURLToPath(new URL('..',import.meta.url)),encoding:'utf8'});
     const scan=help('scan'),sync=help('sync');
+    expect(scan.stdout.replace(/\s+/g,' ')).toContain('[--severity high|medium|low] [--sort severity|name|path]');
+    for(const [group,sub] of [['harness','sync'],['library','install'],['pack','export']])expect(help(group).stdout).toContain(`${group} ${sub} only: Scan output:`);
     expect(scan.status).toBe(0);expect(sync.status).toBe(0);
     expect(scan.stdout.replace(/\s+/g,' ')).toMatch(/--strict blocks high findings.*records no hashes/);
     expect(scan.stdout).not.toContain('stale scan receipts before sync');

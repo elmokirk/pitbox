@@ -19,8 +19,8 @@ function dismiss() {
 </script>
 <template>
   <section v-if="count" class="sb-notice mb-4" aria-label="First run">
-    <p>Pitbox found {{ count }} Skills installed in your agents.</p>
-    <div class="flex gap-3 mt-3"><UButton label="Bring them in as staged Skills" @click="emit('adopt')" /><button ref="later" type="button" class="underline focus-visible:outline-2" @click="dismiss">Later</button></div>
+    <p>Bring installed Skills into your workspace.</p>
+    <div class="flex gap-3 mt-3"><UButton label="Bring installed Skills" @click="emit('adopt')" /><button ref="later" type="button" class="underline focus-visible:outline-2" @click="dismiss">Later</button></div>
     <p class="text-sm mt-2">Installed files stay untouched. You can also bring them in later from Installations.</p>
   </section>
 </template>

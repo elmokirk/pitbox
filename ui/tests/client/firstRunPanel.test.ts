@@ -23,7 +23,7 @@ async function render(dismissed: boolean) {
 
 it('offers staged adoption and focuses Later by default', async () => {
   const { html, bringIn, onAdopt } = await render(false)
-  expect(html).toContain('Pitbox found 1 Skills installed in your agents.')
+  expect(html).toContain('Bring installed Skills into your workspace.')
   expect(html).toContain('Installed files stay untouched')
   expect(html).toContain('Later')
   expect(focus).toHaveBeenCalled()
@@ -33,6 +33,6 @@ it('offers staged adoption and focuses Later by default', async () => {
 
 it('honors the remembered Later dismissal', async () => {
   const { html } = await render(true)
-  expect(html).not.toContain('Bring them in as staged Skills')
+  expect(html).not.toContain('Bring installed Skills')
   expect(focus).not.toHaveBeenCalled()
 })

@@ -9,6 +9,7 @@ export interface AdoptionConflict {
   units?: string[]
 }
 export interface AdoptionSource {
+  newest: boolean
   source_id: string | null
   path: string
   sha256: string | null
@@ -18,7 +19,7 @@ export interface AdoptionSource {
   errors: Array<{ code: string; message: string }>
   scan_status: 'pending'
 }
-export interface AdoptionUnit { name: string; divergent: boolean; sources: AdoptionSource[] }
+export interface AdoptionUnit { name: string; state: 'identical' | 'line-endings-only' | 'content-differs'; difference: string | null; changed_files: Array<{ path: string; kind: 'changed' | 'added' | 'removed' }>; changed_files_total: number; divergent: boolean; sources: AdoptionSource[] }
 export interface AdoptionCatalog {
   catalog_version: 1
   selection_limit?: number

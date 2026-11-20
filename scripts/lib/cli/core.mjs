@@ -1,3 +1,4 @@
+import {scanSectionsFirst} from '../scan-report.mjs';
 import {readBoundedFile} from '../hashing.mjs';
 import {resolveActor} from '../actor.mjs';
 // Shared CLI bootstrap: workspace root, limits and the error helper used by every command module.
@@ -170,7 +171,7 @@ export async function previewOrConfirm(opts,preview,question,lines=[]){
   }
   if(opts.json)return 'apply';
   const reviewLines=textPlanLines(preview,lines,{applied:opts.yes});
-  for(const line of reviewLines)console.log(line);
+  for(const line of scanSectionsFirst(reviewLines))console.log(line);
   if(reviewLines.at(-1)===windowsCommandUnavailable)return 'preview';
   if(!opts.yes&&!process.stdin.isTTY&&preview.data?.plan_ref)return 'preview';
   return await confirm(question)?'apply':'cancelled';
@@ -179,7 +180,7 @@ export async function previewOrConfirm(opts,preview,question,lines=[]){
 // Final outcome: the envelope under --json, otherwise the human-readable lines.
 export function report(opts,result,lines){
   if(opts.json)emit(envelope(result));
-  else for(const line of [lines].flat())console.log(line);
+  else for(const line of scanSectionsFirst([lines].flat()))console.log(line);
 }
 
 // JSON failure envelope that sets a failing exit code without throwing.

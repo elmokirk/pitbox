@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdoptionResultTable from '../skills/AdoptionResultTable.vue'
 import PackMemberReview from '../packs/PackMemberReview.vue'
 import { ref, watch, onMounted, onUnmounted, resolveComponent } from 'vue'
 import LoadingSkeleton from '../LoadingSkeleton.vue'
@@ -149,23 +150,18 @@ function members(entry: unknown) {
       <div v-else>
       <UAlert v-if="error" color="error" variant="subtle" title="Action needs attention" :description="error" />
       <ImportReview v-if="intent?.kind === 'ingest' && phase !== 'finished'" :intent="intent" :conflicts="action.conflicts?.value || plan?.conflicts" :busy="phase === 'executing' || phase === 'previewing'" :reviewable="!plan" @change="action.reviseImport($event)" @preview="action.preview($event)" />
-      <div v-if="receipt && intent?.kind === 'adoptSelected'" class="sb-notice mb-3">
-        <UBadge color="info">{{ receipt.data?.selected }} selected</UBadge>
-        <UBadge color="success" class="ml-2">{{ receipt.data?.adopted }} adopted</UBadge>
-        <UBadge color="neutral" class="ml-2">{{ receipt.data?.deferred }} deferred</UBadge>
-        <p class="mt-2">Counts describe whole units, including bundles.</p>
-        <p v-for="item in (receipt.data?.skipped as Array<{ name: string; reason: string }>) || []" :key="item.name">{{ item.name }}: deferred ({{ item.reason }})</p>
-      </div>
+      <AdoptionResultTable v-if="receipt && intent?.kind === 'adoptSelected'" :receipt="receipt" />
       <LoadingSkeleton v-if="phase === 'previewing' && !plan" label="Preparing the review" :rows="5" />
       <div v-if="plan" class="review-list">
-        <div v-if="plan.adoption" class="sb-notice">
+        <AdoptionResultTable v-if="intent?.kind === 'adoptSelected'" :plan="plan" />
+        <div v-if="plan.adoption && intent?.kind !== 'adoptSelected'" class="sb-notice">
           <p>{{ plan.adoption.adoptable }} Skills will be brought in as staged Skills. Installed files stay untouched.</p>
           <p v-for="item in plan.adoption.skipped" :key="item.name">{{ item.name }}: {{ item.reason === 'already-governed' ? 'Already in your workspace' : item.reason === 'divergent-copies' ? 'Installed copies differ; choose one in Installations' : item.reason }}</p>
           <p v-if="plan.adoption.remaining">{{ plan.adoption.remaining }} more Skills remain for a later batch.</p>
         </div>
         <SkillScanBlock v-for="(item, index) in reviewScans" :key="index" :scan="item.scan" :name="item.name" />
         <details v-if="plan.requested_mode || plan.invocation?.length" class="text-sm text-muted"><summary>Installation details</summary><p v-if="plan.requested_mode">Requested mode: {{ plan.requested_mode }}</p><p v-if="plan.invocation?.length">Will run: <code class="block text-xs break-all">{{ plan.invocation.join(' ') }}</code></p></details>
-        <article v-for="(entry, i) in planRows" :key="i" class="review-item">
+        <article v-for="(entry, i) in (intent?.kind === 'adoptSelected' ? [] : planRows)" :key="i" class="review-item">
           <template v-if="plan.intent.kind === 'edit' || plan.intent.kind === 'editDescription'">
             <div v-if="field(entry, 'from_version') || field(entry, 'to_version') || field(entry, 'lifecycle')" class="flex flex-wrap items-center gap-2">
               <p v-if="field(entry, 'from_version') && field(entry, 'to_version')">Version {{ field(entry, 'from_version') }} to {{ field(entry, 'to_version') }}</p>
@@ -188,7 +184,7 @@ function members(entry: unknown) {
         <p v-if="keptInstalled" role="status">Workspace updated and scanned. The other installed copies are now older. <NuxtLink :to="'/skills/' + keptInstalled + '?manage=1'">Manage in agents</NuxtLink></p>
         <p v-if="activated && activationScan" role="status">Activated with {{ activationScan.high }} high finding{{ activationScan.high === 1 ? '' : 's' }} <template v-for="(count, level) in activationScan" :key="level"><UBadge v-if="count" :color="severityColor(level)">{{ count }} {{ level }}</UBadge></template></p>
         <p role="status" class="text-sm text-muted">{{ resultRows.length }} {{ resultRows.length === 1 ? 'result' : 'results' }} · {{ receipt.errors.length }} {{ receipt.errors.length === 1 ? 'error' : 'errors' }} · {{ receipt.warnings.length }} {{ receipt.warnings.length === 1 ? 'warning' : 'warnings' }}</p>
-        <article v-for="(result, i) in resultRows" :key="i" class="review-item"><div class="flex items-center justify-between gap-3"><strong class="break-all"><AgentTargetText :text="label(result)" /></strong><LifecycleBadge v-if="intent?.kind === 'adoptSelected' && field(result, 'type') === 'adopt'" lifecycle="in-progress" /><UBadge v-else color="neutral">{{ lifecycleLabel(String(field(result, 'result') || 'Result')) }}</UBadge></div><p v-if="field(result, 'reason') || field(result, 'error')" class="mt-2 text-sm text-error">{{ field(result, 'reason') || field(result, 'error') }}</p><details class="mt-3 text-xs text-muted"><summary>Complete result</summary><pre class="sb-code mt-2">{{ JSON.stringify(result, null, 2) }}</pre></details></article>
+        <article v-for="(result, i) in (intent?.kind === 'adoptSelected' ? [] : resultRows)" :key="i" class="review-item"><div class="flex items-center justify-between gap-3"><strong class="break-all"><AgentTargetText :text="label(result)" /></strong><LifecycleBadge v-if="intent?.kind === 'adoptSelected' && field(result, 'type') === 'adopt'" lifecycle="in-progress" /><UBadge v-else color="neutral">{{ lifecycleLabel(String(field(result, 'result') || 'Result')) }}</UBadge></div><p v-if="field(result, 'reason') || field(result, 'error')" class="mt-2 text-sm text-error">{{ field(result, 'reason') || field(result, 'error') }}</p><details class="mt-3 text-xs text-muted"><summary>Complete result</summary><pre class="sb-code mt-2">{{ JSON.stringify(result, null, 2) }}</pre></details></article>
         <UAlert v-for="(item, i) in receipt.errors" :key="`error-${i}`" color="error" variant="subtle" title="Not completed" :description="String(field(item, 'message') || JSON.stringify(item))" />
         <div v-for="(item, i) in receipt.warnings" :key="`warning-${i}`" class="sb-notice">
           <UBadge color="warning">Warning</UBadge>

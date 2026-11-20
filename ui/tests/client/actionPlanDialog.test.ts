@@ -157,7 +157,7 @@ it('shows coloured scan findings in ingest and request approval reviews', async 
   ] }
   for (const intent of [{ kind: 'ingest', source: 'ingest/raw/demo.skill' }, { kind: 'requestDecision', id: 'example', decision: 'approve' }]) {
     const html = await render({ phase: 'ready', plan: { ...plan, intent, plan: [{ target: 'demo', scan }] } as ActionPreview, receipt: null, error: '' })
-    for (const text of ['1 medium', '1 low', 'Review script', 'Review link', 'medium \u00b7 script', 'low \u00b7 link']) expect(html).toContain(text)
+    for (const text of ['1 medium', '1 low', '1 medium, 1 low hidden']) expect(html).toContain(text)
   }
 })
 
@@ -177,7 +177,7 @@ it('embedded edit review shows diff and scan once, and its result offers install
   const ready = await render({ phase: 'ready', plan: { ...plan, intent, plan: [{ from_version: '1.0.0', to_version: '1.0.1', lifecycle: 'active', scan, diff: { files: [{ path: 'SKILL.md', status: 'changed', hunks: ['+ changed text'] }] } }] }, receipt: null, error: '', embedded: true } as any)
   expect(ready).toContain('Version 1.0.0 to 1.0.1')
   expect(ready).toContain('changed text')
-  expect(ready.match(/Inspect changed link/g)).toHaveLength(2) // Visible finding and raw plan details.
+  expect(ready.match(/Inspect changed link/g)).toHaveLength(1) // Lower finding stays hidden; raw plan details remain available.
   expect(ready).toContain('Back')
   expect(ready).not.toContain('dismissible=')
   const result = await render({ phase: 'finished', plan: null, receipt: { actions: [], warnings: [], errors: [], data: { installed_targets: ['pi'] } }, context: { intent }, error: '', embedded: true } as any)

@@ -64,7 +64,7 @@ Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review cha
 - [Supported agents and install folders](reference/harnesses.md): Six contract-tested global destinations, shared readers and integration limits.
 - [MCP tools](reference/mcp-tools.md): nine tools for registry reads and reviewed agent requests. MCP is the Model Context Protocol used by agents to call local tools.
 - [Settings](reference/settings.md): check defaults and supported preferences.
-- [Bring existing Skills into Pitbox](reference/adoption-selection.md): inspect the catalog and choose exact copies to adopt.
+- [Bring existing Skills into Pitbox](reference/adoption-selection.md): inspect the catalog and choose exact copies to adopt. Content classification ignores line endings and timestamps for conflicts.
 - [Compare Skill copies](reference/diff.md): read file differences before replacing a copy.
 - [Edit a Skill](reference/edit.md): review a text or description edit and its version bump.
 - [Authors and duplicate audit](reference/duplicate-audit.md): review exact-content matches and source evidence.
@@ -77,3 +77,8 @@ Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review cha
 - [Release to npm](how-to/release-to-npm.md): prepare and verify a release with explicit publication approval.
 
 The [feature map](../product/FEATURE-MAPPING.md) lists CLI, MCP and app support. The [layer contract](../product/LAYER-CONTRACT.md) explains which product and workspace files may be shared.
+
+Read [grouped scan findings](how-to/read-scan-findings.md): high by default, explicit hidden counts, severity and sort options.
+
+
+Bring installed Skills… opens `/skills/import`: Review the searchable table, Resolve content differences, then Confirm the strict plan. Select all ready keeps whole bundles; Select newest asks for confirmation and uses only the catalog hint for content conflicts. Installed files stay untouched. High findings can be left out before checking again; results offer View Skills and Import more.

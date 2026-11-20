@@ -123,7 +123,7 @@ it('maps every severity and renders coloured summary and finding badges', async 
   const app = createSSRApp(SkillScanBlock, { name: 'demo', scan: { summary: { high: 1, medium: 1, low: 1 }, findings: ['high', 'medium', 'low'].map(severity => ({ severity, rule: 'example', file: 'SKILL.md', line: 1, message: 'Review this' })) } })
   app.component('UBadge', { props: ['color'], setup(p: any, { slots }: any) { colors.push(p.color); return () => h('span', slots.default()) } })
   await renderToString(app)
-  expect(colors).toEqual(['error', 'warning', 'info', 'error', 'warning', 'info'])
+  expect(colors).toEqual(['error', 'warning', 'info', 'error'])
   const review = source('components/actions/ActionPlanDialog.vue')
   expect(review).toContain('reviewScans')
   expect(review).toContain('severityColor')

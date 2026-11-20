@@ -57,3 +57,31 @@ export function selectedAdoptionJourney(f,{count=2}={}){
   expect(f.attempt([...args,'--yes','--expect',preview.data.plan_ref]).status).toBe(1);
   expect(f.run(['validate']).errors).toEqual([]);expect(f.run(['registry','check']).errors).toEqual([]);
 }
+
+export function catalogContentJourney(f,{count=2}={}){
+  for(let i=0;i<count;i++){
+    const name=`catalog-${i}`,a=f.install(name),b=f.install(name,{harness:'.claude'});
+    const text=fs.readFileSync(path.join(a,'SKILL.md'),'utf8').replaceAll('\r\n','\n');
+    fs.writeFileSync(path.join(a,'SKILL.md'),text);
+    fs.writeFileSync(path.join(b,'SKILL.md'),i%2?text:text.replaceAll('\n','\r\n'));
+    if(i%4===3){
+      const lines=i%8===3?2000:3;
+      fs.writeFileSync(path.join(a,'notes.txt'),('original line\n').repeat(lines));
+      fs.writeFileSync(path.join(b,'notes.txt'),('conflict line\n').repeat(lines));
+    }
+    fs.utimesSync(path.join(a,'SKILL.md'),1,1);
+  }
+  const catalog=f.run(['adopt','--all','--catalog']).data;
+  expect(catalog.units).toHaveLength(count);
+  for(const unit of catalog.units){
+    if(Number(unit.name.split('-').at(-1))%4===3){expect(unit.state).toBe('content-differs');expect(unit.changed_files.length).toBeGreaterThan(0);continue;}
+    expect(unit.divergent).toBe(false);
+    expect(['identical','line-endings-only']).toContain(unit.state);
+    expect(unit.changed_files).toEqual([]);
+  }
+  const copies=catalog.units[0].sources;
+  fs.appendFileSync(path.join(copies[1].path,'SKILL.md'),'first addition\nsecond addition\n');
+  const changed=f.run(['adopt','--all','--catalog']).data.units[0];
+  expect(changed.difference).toContain('Copy 2 changes SKILL.md (+2/-0 lines)');
+  return catalog;
+}

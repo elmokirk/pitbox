@@ -120,7 +120,8 @@ describe('init adoption review',()=>{
     const preview=run(args);
     expect(preview.stdout).toContain('PLAN adopt: foo');
     expect(preview.stdout).toContain('SKIP bar: divergent-copies');
-    expect(preview.stdout).toContain('SCAN foo:');
+    expect(preview.stdout).toContain('Summary');
+    expect(preview.stdout).toContain('High: 0');
     expect(fs.existsSync(target)).toBe(false);
     const json=JSON.parse(run([...args,'--json']).stdout);
     expect(json.plan.filter(item=>item.type==='adopt').map(item=>item.target)).toEqual(['foo']);

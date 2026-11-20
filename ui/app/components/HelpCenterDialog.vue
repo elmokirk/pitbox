@@ -13,7 +13,7 @@ function jump(id: string) { document.getElementById(sectionId(id))?.scrollIntoVi
 const capitalise = (text: string) => text[0]!.toUpperCase() + text.slice(1)
 </script>
 <template>
-  <UModal v-model:open="open" title="Guide and status legend" description="How Pitbox organises your Skills, what each status means and what you can change." :ui="{ content: 'sm:max-w-5xl' }">
+  <UModal v-model:open="open" title="Guide and status legend" description="How Pitbox organises your Skills, what each status means and what you can change." :ui="{ content: 'sm:max-w-5xl', body: 'overflow-hidden' }">
     <template #body>
       <UTabs v-model="tab" :items="HELP_TABS" variant="link" :ui="{ list: 'flex-wrap' }">
         <template #content="{ item }">
@@ -21,7 +21,7 @@ const capitalise = (text: string) => text[0]!.toUpperCase() + text.slice(1)
             <nav class="help-nav" :aria-label="`${item.label} sections`">
               <UButton v-for="section in item.sections" :key="section.id" :label="section.title" color="neutral" variant="ghost" size="sm" class="justify-start" @click="jump(section.id)" />
             </nav>
-            <div class="help-sections" tabindex="0" :aria-label="item.label">
+            <div class="help-sections" style="height: min(62vh, 640px); overflow: auto" tabindex="0" :aria-label="item.label">
               <section v-for="section in item.sections" :id="sectionId(section.id)" :key="section.id" class="help-section">
                 <h3>{{ section.title }}</h3>
                 <p v-for="(paragraph, index) in section.body || []" :key="index">{{ paragraph }}</p>
@@ -49,7 +49,7 @@ const capitalise = (text: string) => text[0]!.toUpperCase() + text.slice(1)
 <style scoped>
 .help-layout { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 24px; margin-top: 16px; }
 .help-nav { display: flex; flex-direction: column; gap: 2px; position: sticky; top: 0; align-self: start; }
-.help-sections { max-height: min(62vh, 640px); overflow: auto; padding-right: 8px; }
+.help-sections { height: min(62vh, 640px); overflow: auto; padding-right: 8px; }
 .help-section { padding-bottom: 20px; margin-bottom: 20px; border-bottom: 1px solid var(--sb-line); scroll-margin-top: 4px; }
 .help-section:last-child { border-bottom: 0; }
 .help-section h3 { font-weight: 600; margin-bottom: 8px; }

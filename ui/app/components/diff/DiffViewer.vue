@@ -2,6 +2,10 @@
 import type { CopyDiff } from '#shared/types/pitbox'
 import { diffRows } from '../../utils/diffRows'
 const props = defineProps<{ diff: CopyDiff; oldLabel?: string; newLabel?: string }>()
+function friendlyLines(header: string) {
+  const match = /\+(\d+)(?:,(\d+))?/.exec(header)
+  return match ? `Lines ${match[1]}-${Number(match[1]) + Math.max(1, Number(match[2] || 1)) - 1}` : 'Changed lines'
+}
 const selected = ref('')
 const files = computed(() => props.diff.files.slice(0, 512))
 const current = computed(() => files.value.find(file => file.path === selected.value) || files.value.find(file => file.status !== 'same') || files.value[0])
@@ -23,7 +27,7 @@ const rows = computed(() => diffRows(current.value?.hunks || []))
         <div v-if="rows.lines.length" class="diff-scroll" tabindex="0" aria-label="Side-by-side diff">
           <table><thead><tr><th colspan="2">{{ oldLabel || 'Workspace' }}</th><th colspan="2">{{ newLabel || 'Compared copy' }}</th></tr></thead>
             <tbody><tr v-for="(row, index) in rows.lines" :key="index">
-              <td v-if="row.context" colspan="4" class="diff-context">{{ row.context }} / Unchanged context collapsed</td>
+              <td v-if="row.context" colspan="4" class="diff-context" :title="row.context">{{ friendlyLines(row.context) }}</td>
               <template v-else><td class="line-number" :class="row.removed ? 'diff-removed' : ''">{{ row.oldNumber }}</td><td :class="row.removed ? 'diff-removed' : ''"><pre>{{ row.oldText }}</pre></td><td class="line-number" :class="row.added ? 'diff-added' : ''">{{ row.newNumber }}</td><td :class="row.added ? 'diff-added' : ''"><pre>{{ row.newText }}</pre></td></template>
             </tr></tbody>
           </table>
