@@ -70,7 +70,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     expect((await api.actionArgs({ kind: 'ingest', source: 'https://github.com/example/repo', skill: 'media-use' })).args).toEqual(['ingest-from', 'https://github.com/example/repo', '--skill', 'media-use'])
     for (const skill of ['--yes', '../demo', 'Bad Name', 1]) await expect(api.actionArgs({ kind: 'ingest', source: 'https://github.com/example/repo', skill })).rejects.toMatchObject({ statusCode: 400 })
   })
-  it('explains missing staged files and pasted local paths without a staging directory error', async () => {
+  it('explains missing uploaded files and pasted local paths without a staging directory error', async () => {
     await rm(path.join(root, 'ingest/raw'), { recursive: true })
     try {
       await expect(api.rawSource('ingest/raw/missing.zip')).rejects.toThrow('Staged file unavailable')
@@ -227,7 +227,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     vi.stubGlobal('readBody', async () => ({ intent, extra: true }))
     await expect(preview(event)).rejects.toMatchObject({ statusCode: 400 })
   })
-  it('lists staged files even when one vanishes between readdir and stat', async () => {
+  it('lists uploaded files even when one vanishes between readdir and stat', async () => {
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
     vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => ({ host: '127.0.0.1:3690' })[key as 'host'])
     await writeFile(path.join(root, 'ingest/raw/gone.zip'), 'x')
@@ -248,7 +248,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     await writeFile(path.join(dir, 'skill.yaml'), `name: demo\nprovenance_meta:\n  origin_url: ${JSON.stringify(path.join(root, 'ingest/raw/demo.zip'))}\n`)
     try {
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'active', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
-      expect(await api.importedUploads([{ name: 'demo', lifecycle: 'in-progress', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
+      expect(await api.importedUploads([{ name: 'demo', lifecycle: 'inbox', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
       await expect(api.actionArgs({ kind: 'ingest', source: 'ingest/raw/demo.zip' })).rejects.toThrow('Already in your workspace as demo')
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'deprecated', path: 'skills/active/demo' }])).toEqual({})
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'active', path: '../../private' }])).toEqual({})

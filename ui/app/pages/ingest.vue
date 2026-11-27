@@ -4,6 +4,7 @@ import SkillLoadFailures from '../components/skills/SkillLoadFailures.vue'
 import type { RegistryResponse, RawItem, RequestsResponse, ActionIntent } from '#shared/types/pitbox'
 import { useDecidedRequests } from '../composables/useDecidedRequests'
 import { useInboxRetry } from '../composables/useInboxRetry'
+import { isInboxRoot } from '../utils/view/skillPath'
 import SourceIntake from '../components/inbox/SourceIntake.vue'
 import RequestQueue from '../components/inbox/RequestQueue.vue'
 import ManageAgentsDialog from '../components/skills/ManageAgentsDialog.vue'
@@ -24,13 +25,14 @@ function followUp(intent: ActionIntent) {
   if (intent.kind === 'manageInstall' && !intent.targets.length) { followUpNames.value = intent.names; followUpOpen.value = true }
   else void action.preview(intent)
 }
-const candidates = computed(() => (registry.value?.skills || []).filter(s => s.lifecycle === 'in-progress'))
+const candidates = computed(() => (registry.value?.skills || []).filter(s => s.lifecycle === 'inbox'))
+const reviewCount = computed(() => candidates.value.filter(isInboxRoot).length)
 const { refreshing, retry, retryable, updated } = useInboxRetry([refreshIntake, refreshRequests, refreshRegistry], [intakeError, requestsError, registryError])
 </script>
 
 <template>
   <div class="inbox">
-    <div class="sb-toolbar mb-5"><p class="text-sm text-muted grow">Add sources, review candidates and respond to your agents.</p><UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="retryable ? 'Retry inbox' : 'Refresh inbox'" :loading="refreshing" :disabled="refreshing" @click="retry" /></div>
+    <div class="sb-toolbar mb-5"><p class="text-sm text-muted grow">Add sources, review candidates and respond to your agents.</p><UButton v-if="registry && !registryPending && !registryError" to="/?lifecycle=inbox&amp;group=library&amp;review=1" color="neutral" variant="outline" :label="'To review ' + reviewCount" /><UButton color="neutral" variant="outline" icon="i-lucide-refresh-cw" :label="retryable ? 'Retry inbox' : 'Refresh inbox'" :loading="refreshing" :disabled="refreshing" @click="retry" /></div>
     <p v-if="retryable" role="alert">Some inbox data is unavailable. {{ intakeError?.message || requestsError?.message || registryError?.message }}. Refresh after checking the CLI.</p>
     <p v-if="updated && !refreshing && !retryable" role="status" class="text-sm text-muted mb-4">Updated just now</p>
     <SkillLoadFailures :failures="registry?.load_failures" />

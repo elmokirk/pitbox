@@ -1,5 +1,4 @@
-import fs from 'node:fs';
-import {textSha256} from './hashing.mjs';
+import {hashFile,sha256} from './hashing.mjs';
 import YAML from 'yaml';
 import {atomicWriteFile} from './concurrency.mjs';
 import {resolveActor} from './actor.mjs';
@@ -8,9 +7,10 @@ export function stampManifest(next,actor=resolveActor(),at=new Date().toISOStrin
   return {...next,provenance_meta:{...next.provenance_meta,updated_at:at,updated_by:actor}};
 }
 export function assertManifestCurrent(record){
-  const current=fs.readFileSync(record.manifestPath||`${record.dir}/skill.yaml`,'utf8');
-  const expected=record.manifestSha256||textSha256(record.manifestText);
-  if(textSha256(current)!==expected)throw new Error('Skill changed meanwhile; preview again');
+  const current=hashFile(record.manifestPath||`${record.dir}/skill.yaml`);
+  if(current!==sha256(record.manifestText))throw Object.assign(new Error('Skill changed meanwhile; preview again'),{
+    code:'plan-stale',hint:'Reload the Skill and preview the action again.'
+  });
 }
 // Callers hold their command lock. destination supports a prepared bundle swap;
 // lifecycle-only writes deliberately preserve attribution.

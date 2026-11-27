@@ -3,7 +3,9 @@ import { acquireLane } from './cli-lanes'
 import { spawn } from 'node:child_process'
 import { assertExternalWorkspace } from '../../../scripts/lib/workspace-boundary.mjs'
 import { promises as fs } from 'node:fs'
-import { homedir } from 'node:os'
+import { uiError } from './uiError'
+import { rejectedSkillItem, selectionDiagnostic } from '../../../scripts/lib/batch-receipt.mjs'
+import { redact } from '../../../scripts/lib/redact.mjs'
 import path from 'node:path'
 import { resolveWorkspace } from '../../../scripts/lib/workspace-root.mjs'
 import { fileURLToPath } from 'node:url'
@@ -20,7 +22,33 @@ import { bundleRelativePath } from '../../../scripts/lib/skill-files.mjs'
 import { importConflicts, type ImportConflicts } from '#shared/importConflicts'
 import { validSourceIds } from '#shared/types/adoption'
 
-const bad = (statusCode: number, statusMessage: string, errors?: Array<{ message: string; code?: string }>, conflicts?: ImportConflicts) => createError({ statusCode, statusMessage, ...(errors ? { data: { errors, ...(conflicts ? { conflicts } : {}) } } : {}) })
+type CliDiagnostic = { message: string; code?: string; hint?: string; skill?: string }
+const retryHint = 'Retry the request. If it still fails, run pitbox doctor.'
+
+function publicCliDiagnostic({ code = 'failed', message, skill }: CliDiagnostic) {
+  if (code === 'workspace-busy') return {
+    code, message: 'Another Pitbox operation is using the workspace.',
+    hint: 'Wait for it to finish, then retry.'
+  }
+  if (code === 'plan-stale') return {
+    code, ...(skill ? { skill } : {}),
+    message: skill ? 'This Skill changed after you reviewed it.' : 'The reviewed changes are out of date.',
+    hint: 'Review the changes again before applying them.'
+  }
+  for (const valid of [true, false]) {
+    const diagnostic = selectionDiagnostic(valid)
+    if (code === diagnostic.code && message === diagnostic.message) return diagnostic
+  }
+  if (/^Unknown skill: /i.test(message)) return { code, message: 'Unknown skill: [input redacted]. Run pitbox search <query>.', hint: 'Choose a Skill found by the search and retry.' }
+  if (message.startsWith('Plan changed or --expect missing; request a fresh preview')) return { code, message: 'Plan changed or --expect missing; request a fresh preview.', hint: 'Review the new preview before applying it.' }
+  if (message.endsWith(' cannot be activated from its current state.')) return { code, message: 'The selected Skill cannot be activated from its current state.', hint: 'Choose an Inbox or Off Skill and preview its activation.' }
+  return { code, message: 'The CLI rejected the operation.', hint: retryHint }
+}
+
+function bad(statusCode: number, statusMessage: string, errors?: CliDiagnostic[], conflicts?: ImportConflicts, items?: unknown[]) {
+  return uiError(statusCode, 'request-failed', statusMessage, retryHint,
+    errors ? { errors: errors.map(publicCliDiagnostic), conflicts, items } : undefined, errors ? { errors } : undefined)
+}
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idPattern = /^[a-z0-9][a-z0-9-]{0,127}$/
 const names = (v: unknown) => Array.isArray(v) && v.length > 0 && v.length <= 100 && v.every(isSkillName) && new Set(v).size === v.length
@@ -38,13 +66,13 @@ function packageRoot() {
 }
 export const PACKAGE_ROOT = packageRoot()
 const cli = path.join(PACKAGE_ROOT, 'scripts', 'skillctl.mjs')
-export function adoptionSelectionArgs(sourceIds: string[]): string[] {
-  return ['adopt', '--all', '--sources', sourceIds.join(','), '--strict']
+export function adoptionSelectionArgs(sourceIds: string[], acceptFindings = false): string[] {
+  return ['adopt', '--all', '--sources', sourceIds.join(','), '--strict', ...(acceptFindings ? ['--accept-findings'] : [])]
 }
 // Budget the complete confirmation command before preview, including quotes and NUL.
 export function adoptionSelectionLimit(cliPath = cli, executable = process.execPath, platform = process.platform): number {
   if (platform !== 'win32') return 500
-  const command = [executable, cliPath, ...adoptionSelectionArgs([]), '--require-plan', '--expect', '0'.repeat(64), '--yes', '--json']
+  const command = [executable, cliPath, ...adoptionSelectionArgs([], true), '--require-plan', '--expect', '0'.repeat(64), '--yes', '--json']
   // Quoting every token conservatively covers Node's quoting of these fixed args
   // and Windows file paths (which cannot contain quotes or end in a backslash).
   const fixed = command.reduce((length, token) => length + token.length + 2, 0) + command.length - 1 + 1
@@ -62,14 +90,8 @@ export const PATHS = {
 }
 
 const ALLOWED_OPERATIONS = new Set(['doctor','edit','registry report', 'harness audit', 'search', 'trigger-audit', 'duplicate-audit', 'requests list', 'requests show', 'requests approve', 'requests deny', 'pack list', 'pack show', 'pack create', 'pack update', 'pack delete', 'provenance set', 'sync', 'sync-all', 'deactivate', 'deactivate-selected', 'activate', 'ingest-from', 'adopt', 'update', 'skill-files', 'skill-file', 'diff'])
-// CLI messages are forwarded to the browser; keep machine-specific prefixes out of them.
-function redactPaths(text: string) {
-  const slashed = (dir: string) => dir.replaceAll('\\', '/')
-  return [WORKSPACE, slashed(WORKSPACE)].reduce((out, dir) => out.replaceAll(dir, '<workspace>'), text)
-    .replaceAll(homedir(), '~').replaceAll(slashed(homedir()), '~')
-}
+const redactPaths = (text: string, workspaceLabel = '<workspace>') => String(redact(text, { root: WORKSPACE, workspaceLabel, homeLabel: '~' }))
 
-// The envelope every pitbox command prints with --json; `data` is validated by each route.
 export type CliEnvelope = {
   schema_version: 1
   command: string
@@ -84,6 +106,24 @@ export type CliEnvelope = {
 function isEnvelope(value: unknown, command: string): value is CliEnvelope {
   return object(value) && value.schema_version === 1 && typeof value.command === 'string' && (value.command === command || value.command.startsWith(command + ' ')) && typeof value.ok === 'boolean'
     && Array.isArray(value.plan) && Array.isArray(value.actions) && Array.isArray(value.errors) && Array.isArray(value.warnings)
+}
+
+const batchOperations = new Set(['sync', 'activate', 'adopt', 'deactivate-selected', 'ingest-from', 'sync-all', 'update'])
+const intakeRefusalCodes = new Set(['scan-limit', 'invalid-name'])
+const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
+function validBatchItems(value: unknown) {
+  return Array.isArray(value) && value.every(item => {
+    if (!object(item) || !['succeeded', 'skipped', 'failed'].includes(item.status)) return false
+    if (item.skill === undefined && item.source === undefined) return false
+    if (item.skill !== undefined && !isSkillName(item.skill) || item.source !== undefined && !nonempty(item.source)
+      || item.target !== undefined && !isSkillName(item.target)) return false
+    if (item.status === 'succeeded') return item.error === undefined
+    const error = item.error
+    return object(error) && typeof error.code === 'string' && /^[a-z0-9-]{1,80}$/i.test(error.code)
+      && nonempty(error.message) && nonempty(error.hint)
+      && (error.skill === undefined || error.skill === item.skill)
+      && (error.source === undefined || error.source === item.source)
+  })
 }
 
 // Only internal, fixed route builders call this; browser input is never an argv array.
@@ -154,44 +194,85 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
       try { payload = JSON.parse(Buffer.concat(chunks).toString('utf8')) } catch { finish(bad(502, 'Invalid CLI response')); return }
       // CLI usage errors report only the top-level command; surface their messages instead of hiding them.
       if (!isEnvelope(payload, command) && !(isEnvelope(payload, operation) && !payload.ok)) { finish(bad(502, 'Unexpected CLI response')); return }
+      let items: Array<Record<string, any>> | undefined
+      if (batchOperations.has(command) && payload.data && Object.hasOwn(payload.data, 'items')) {
+        if (!validBatchItems(payload.data.items)) { finish(bad(502, 'Malformed batch receipt')); return }
+        items = payload.data.items = redact(payload.data.items, { root: WORKSPACE, hideUrls: true })
+      }
       if (code !== 0 || !payload.ok) {
         // Adoption catalog/strict preview failures are read-only evidence, never apply receipts.
         if (command === 'adopt' && !args.includes('--yes') && args.includes('--all') && payload.errors.length) {
           if (args.includes('--catalog') && payload.data?.catalog_version === 1 && payload.data.complete === false && payload.errors.every((error: any) => error.code === 'discovery-incomplete')) { finish(undefined, payload); return }
           if (allowBlockedScan && args.includes('--sources') && args.includes('--strict') && PLAN_REF_RE.test(payload.data?.plan_ref || '') && payload.errors.every((error: any) => /^scan-/.test(error.code || ''))) { finish(undefined, payload); return }
         }
+        if (command === 'ingest-from' && payload.errors.length &&
+          payload.errors.every(error => object(error) && intakeRefusalCodes.has(error.code)) &&
+          items?.some(item => item.status === 'failed' && intakeRefusalCodes.has(item.error.code))) {
+          const eligible = args.includes('--yes')
+            ? items.some(item => item.status === 'succeeded') && payload.actions.some(row => object(row) && row.type === 'stage')
+            : PLAN_REF_RE.test(payload.data?.plan_ref || '') && payload.plan.some(row => object(row) && row.type === 'stage')
+          if (eligible) { finish(undefined, payload); return }
+          const diagnostics = items.filter(item => intakeRefusalCodes.has(item.error?.code)).map(item => item.error)
+          const { code, message, hint } = diagnostics[0]
+          finish(uiError(422, code, message, hint, { items, errors: diagnostics })); return
+        }
         // Doctor failures are findings to display, not a failed UI transport.
         if (command === 'doctor' && Array.isArray(payload.data?.checks) && payload.data.checks.every((check: any) => object(check) && ['pass', 'info', 'warn', 'fail'].includes(check.status) && ['id', 'message', 'hint'].every(key => typeof check[key] === 'string'))) { finish(undefined, payload); return }
         // A checked batch can contain useful rows beside failed sources. Never relax apply errors without a receipt.
         if (allowBlockedScan && command === 'update' && args.includes('--all') && args.includes('--check') && !args.includes('--yes') && typeof payload.data?.plan_ref === 'string' && PLAN_REF_RE.test(payload.data.plan_ref)) { finish(undefined, payload); return }
-        if (command === 'update' && args.includes('--all') && args.includes('--yes') && payload.actions.length) { finish(undefined, payload); return }
+        if (command === 'update' && args.includes('--yes') && payload.actions.length && (args.includes('--all') || validBatchItems(payload.data?.items))) { finish(undefined, payload); return }
         // Read-only request review must show the findings which block approval.
         if (allowBlockedScan && ['requests approve', 'edit'].includes(command) && !args.includes('--yes') && payload.errors.length && payload.errors.every((error: any) => /^scan-/.test(error.code || ''))) { finish(undefined, payload); return }
         if (['sync-all', 'deactivate-selected'].includes(command) && args.includes('--yes') && payload.actions.length) { finish(undefined, payload); return }
-        const errors = payload.errors.slice(0, 10).map((error: unknown) => ({
-          ...(object(error) && typeof error.code === 'string' && /^[a-z0-9-]{1,80}$/.test(error.code) ? { code: error.code } : {}),
-          message: object(error) && typeof error.message === 'string' ? redactPaths(error.message).slice(0, 1200) : 'CLI rejected the operation'
-        }))
-        if (errors.some(error => error.code === 'workspace-busy')) { finish(bad(503, 'Another Pitbox operation is using the workspace. Retry the check shortly.', errors)); return }
+        if (command === 'activate' && args.includes('--yes') && typeof payload.data?.run_id === 'string' && Array.isArray(payload.data?.items) && payload.data.items.length) { finish(undefined, payload); return }
+        const errors = payload.errors.slice(0, 10).map((error: unknown) => {
+          const detail = object(error) ? error : {}
+          const hint = typeof detail.hint === 'string'
+            ? redactPaths(detail.hint.replace(/<[^<>]*>|[<>]/g, ''), 'workspace').replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 1200)
+            : ''
+          return {
+            ...(typeof detail.code === 'string' && /^[a-z0-9-]{1,80}$/.test(detail.code) ? { code: detail.code } : {}),
+            ...(detail.code === 'plan-stale' && isSkillName(detail.skill) ? { skill: detail.skill } : {}),
+            message: typeof detail.message === 'string' ? redactPaths(detail.message).slice(0, 1200) : 'CLI rejected the operation',
+            ...(hint ? { hint } : {})
+          }
+        })
+        if (errors.some(error => error.code === 'workspace-busy')) {
+          const diagnostic = publicCliDiagnostic({ code: 'workspace-busy', message: '' })
+          finish(uiError(503, diagnostic.code, diagnostic.message, diagnostic.hint, { errors: [diagnostic] })); return
+        }
+        if (items?.length && items.every((item: any) => item.status === 'failed' && ['invalid-name', 'tool-failed'].includes(item.error.code))) {
+          if (!args.includes('--yes') && PLAN_REF_RE.test(payload.data?.plan_ref || '') && payload.plan.length) {
+            finish(undefined, payload); return
+          }
+          const message = 'CLI rejected the operation; check the selected Skills.'
+          finish(uiError(422, 'request-failed', message, retryHint, { errors: errors.map(publicCliDiagnostic), items })); return
+        }
         const conflicts = command === 'ingest-from' && errors.some(error => ['all-collided', 'strict-collision', 'invalid-name'].includes(error.code || '')) ? importConflicts(payload.data?.conflicts) : undefined
-        finish(bad(/plan changed|changed meanwhile|revision|already decided|already approved|already denied/i.test(JSON.stringify(payload.errors)) ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors, conflicts)); return
+        const stale = errors.some(error => error.code === 'plan-stale')
+        const conflict = stale || /plan changed|changed meanwhile|revision|already decided|already approved|already denied/i.test(JSON.stringify(payload.errors))
+        finish(bad(conflict ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors, conflicts, stale ? items : undefined)); return
       }
-      finish(undefined, payload)
+      finish(undefined, command === 'requests list' || command === 'requests show' ? { ...payload, data: redact(payload.data, { root: WORKSPACE }) } : payload)
     })
   })
   } finally { clearTimeout(deadline); externalSignal?.removeEventListener('abort', forwardAbort); if (!spawned) release?.() }
 }
 
+function denyLocalRequest(code: string, message: string, hint: string): never {
+  throw uiError(403, code, message, hint)
+}
+
 export function localOnly(event: H3Event, write = false, jsonLimit = 64 * 1024) {
   const host = getRequestHeader(event, 'host') || ''
   const address = event.node.req.socket?.remoteAddress
-  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) || (address && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address))) throw bad(403, 'Local access only')
+  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) || (address && !['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(address))) denyLocalRequest('local-access-only', 'Local access only', 'Open Pitbox in a browser on this device.')
   const site = getRequestHeader(event, 'sec-fetch-site')
-  if (site && !['same-origin', 'none'].includes(site)) throw bad(403, 'Same-origin request required')
+  if (site && !['same-origin', 'none'].includes(site)) denyLocalRequest('same-origin-required', 'Same-origin request required', 'Retry from the Pitbox page already open in your browser.')
   if (write) {
     const origin = getRequestHeader(event, 'origin')
     const content = getRequestHeader(event, 'content-type') || ''
-    if (origin !== `http://${host}`) throw bad(403, 'Same-origin request required')
+    if (origin !== `http://${host}`) denyLocalRequest('same-origin-required', 'Same-origin request required', 'Retry from the Pitbox page already open in your browser.')
     if (!/^(application\/json|multipart\/form-data)(?:;|$)/i.test(content)) throw bad(415, 'Unsupported content type')
     const rawLength = getRequestHeader(event, 'content-length')
     const length = Number(rawLength)
@@ -229,12 +310,10 @@ type Snapshot<T> = { value?: T; pending?: Promise<T>; dirty?: boolean; epoch: nu
 // Each server builds every needed projection once before trusting saved reports.
 const registrySnapshot: Snapshot<RegistryView> = { epoch: 0, dirty: true }
 const auditSnapshot: Snapshot<Record<string, any>> = { epoch: 0, dirty: true }
-// Both full projections take the same exclusive CLI lock. Order only these
-// rebuilds in this server; external operations retain their normal Busy refusal.
-let projectionQueue: Promise<unknown> = Promise.resolve()
-function orderedProjection<T>(load: () => Promise<T>): Promise<T> {
-  const next = projectionQueue.then(load)
-  projectionQueue = next.catch(() => {})
+let workspaceQueue: Promise<unknown> = Promise.resolve()
+export function orderedWorkspaceOperation<T>(load: () => Promise<T>): Promise<T> {
+  const next = workspaceQueue.then(load)
+  workspaceQueue = next.catch(() => {})
   return next
 }
 
@@ -266,7 +345,7 @@ async function snapshot<T>(state: Snapshot<T>, refresh: boolean, file: string, l
       }
       state.dirty = true
       try {
-        const value = await orderedProjection(async () => state.epoch === epoch ? load() : undefined)
+        const value = await orderedWorkspaceOperation(async () => state.epoch === epoch ? load() : undefined)
         if (state.epoch !== epoch) continue
         if (value === undefined || !usable(value)) throw bad(502, 'Fresh CLI projection unavailable')
         // Leave the disk version unset: a concurrent publication must be read.
@@ -299,7 +378,11 @@ type RegistryView = { generated: string; skills: RegistrySkill[]; load_failures:
 
 function registryView(data: Record<string, any>): RegistryView {
   const tag_vocabulary = tagVocabulary(data.skills)
-  const skills = data.skills.map((skill: RegistrySkill) => ({ ...skill, labels: normalizeLabels(skill.labels || [], tag_vocabulary) }))
+  const skills = data.skills.map((stored: RegistrySkill & { upstream_path?: unknown }): RegistrySkill => {
+    const skill = { ...stored, labels: normalizeLabels(stored.labels || [], tag_vocabulary) }
+    delete skill.upstream_path
+    return skill
+  })
   return { generated: data.generated, skills, load_failures: data.load_failures || { total: 0, items: [], truncated: false }, tag_vocabulary, workspace: { name: workspaceName(), skillCount: skills.length } }
 }
 
@@ -379,7 +462,7 @@ export async function audit(refresh = false, name?: string, signal?: AbortSignal
 }
 
 export async function skillText(skill: RegistrySkill) {
-  if (!isSkillName(skill.name) || typeof skill.path !== 'string' || !/^skills\/(active|in-progress|deprecated)\//.test(skill.path) || skill.path.split('/').some(p => p === '..' || p === '.')) throw bad(404, 'Skill source unavailable')
+  if (!isSkillName(skill.name) || typeof skill.path !== 'string' || !/^skills\/(active|inbox|deprecated)\//.test(skill.path) || skill.path.split('/').some(p => p === '..' || p === '.')) throw bad(404, 'Skill source unavailable')
   const root = await fs.realpath(WORKSPACE)
   const file = path.resolve(root, skill.path, 'SKILL.md')
   const real = await fs.realpath(file).catch(() => '')
@@ -395,7 +478,7 @@ export async function skillText(skill: RegistrySkill) {
 const MAX_DETAIL_FINDINGS = 50
 export async function skillScan(skill: RegistrySkill): Promise<SkillScan> {
   try {
-    if (!isSkillName(skill.name) || typeof skill.path !== 'string' || !/^skills\/(active|in-progress|deprecated)\//.test(skill.path) || skill.path.split('/').some(p => p === '..' || p === '.')) return { error: 'Skill source unavailable' }
+    if (!isSkillName(skill.name) || typeof skill.path !== 'string' || !/^skills\/(active|inbox|deprecated)\//.test(skill.path) || skill.path.split('/').some(p => p === '..' || p === '.')) return { error: 'Skill source unavailable' }
     const root = await fs.realpath(WORKSPACE)
     const dir = path.resolve(root, skill.path)
     const real = await fs.realpath(dir).catch(() => '')
@@ -471,7 +554,7 @@ export async function importedUploads(skills: RegistrySkill[]) {
   const imported: Record<string, string[]> = {}
   const root = await fs.realpath(WORKSPACE)
   for (const skill of skills) {
-    if (!['active', 'in-progress'].includes(skill.lifecycle || '') || !skill.path || !/^skills\/(active|in-progress)\//.test(skill.path) || skill.path.split('/').some(part => part === '..' || part === '.')) continue
+    if (!['active', 'inbox'].includes(skill.lifecycle || '') || !skill.path || !/^skills\/(active|inbox)\//.test(skill.path) || skill.path.split('/').some(part => part === '..' || part === '.')) continue
     const file = path.resolve(root, skill.path, 'skill.yaml')
     const real = await fs.realpath(file).catch(() => '')
     const stat = await fs.lstat(file).catch(() => null)
@@ -487,7 +570,6 @@ export async function importedUploads(skills: RegistrySkill[]) {
   return imported
 }
 
-// Tags per Skill for `provenance set --labels-map`; the CLI re-validates every tag.
 function validLabelsMap(value: unknown): value is Record<string, string[]> {
   if (!object(value)) return false
   const entries = Object.entries(value)
@@ -496,7 +578,8 @@ function validLabelsMap(value: unknown): value is Record<string, string[]> {
 
 export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent; args: string[]; legacy: boolean }> {
   if (!object(input) || typeof input.kind !== 'string') throw bad(400, 'Invalid action intent')
-  const i = input, kind = i.kind
+  let i = input
+  const kind = i.kind
   if (kind === 'edit' || kind === 'editDescription') {
     const value = kind === 'edit' ? i.content : i.description
     // eslint-disable-next-line no-control-regex -- Reject binary control bytes at the edit boundary.
@@ -509,35 +592,47 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
     try { file = bundleRelativePath(i.file) } catch { throw bad(400, 'Invalid bundle-relative file path') }
     return { intent: { kind: 'edit', name: i.name, file, content: value }, args: ['edit', i.name, '--file', file], legacy: true }
   }
+  const selectedNames: unknown[] | null = ['sync', 'deactivate', 'manageInstall', 'manageRemove'].includes(kind) &&
+    Array.isArray(i.names) && i.names.length > 0 && i.names.length <= 100 ? i.names : null
+  const validNames = selectedNames?.filter(isSkillName) || []
+  const usableSelection = selectedNames !== null && new Set(validNames).size === validNames.length
+  if (usableSelection && selectedNames.length !== validNames.length) {
+    if (selectedNames.length === 1) {
+      const diagnostic = selectionDiagnostic(false)
+      throw uiError(422, diagnostic.code, diagnostic.message, diagnostic.hint, { items: [rejectedSkillItem(selectedNames[0], isSkillName)] })
+    }
+    i = { ...i, names: selectedNames.map(name => isSkillName(name) ? name : '.') }
+  }
   let args: string[], legacy = false
-  if (['manageInstall', 'manageRemove'].includes(kind) && exact(i, ['kind', 'names', 'targets'], kind === 'manageInstall' ? ['activateFirst'] : []) && (i.activateFirst === undefined || i.activateFirst === true) && names(i.names) && names(i.targets) && i.targets.every((target: string) => ['claude-code', 'agents', 'codex', 'pi', 'opencode', 'cursor', 'github-copilot'].includes(target))) {
+  if (['manageInstall', 'manageRemove'].includes(kind) && exact(i, ['kind', 'names', 'targets'], kind === 'manageInstall' ? ['activateFirst'] : []) && (i.activateFirst === undefined || i.activateFirst === true) && usableSelection && names(i.targets) && i.targets.every((target: string) => ['claude-code', 'agents', 'codex', 'pi', 'opencode', 'cursor', 'github-copilot'].includes(target))) {
     args = [kind === 'manageInstall' ? 'sync-all' : 'deactivate-selected', '--skills', i.names.join(','), kind === 'manageInstall' ? '--target' : '--harness', i.targets.join(',')]
   } else if (kind === 'adoptAll' && exact(i, ['kind'])) { args = ['adopt', '--all']; legacy = true }
-  else if (kind === 'adoptSelected' && exact(i, ['kind', 'sourceIds']) && validSourceIds(i.sourceIds)) {
+  else if (kind === 'adoptSelected' && exact(i, ['kind', 'sourceIds'], ['acceptFindings']) && validSourceIds(i.sourceIds) && (i.acceptFindings === undefined || typeof i.acceptFindings === 'boolean')) {
     const limit = adoptionSelectionLimit()
     if (i.sourceIds.length > limit) throw bad(400, `Select at most ${limit} units for this installation; choose a smaller batch before review, then reload the catalog for the next batch.`)
-    args = adoptionSelectionArgs(i.sourceIds); legacy = true
+    args = adoptionSelectionArgs(i.sourceIds, i.acceptFindings === true); legacy = true
   }
   else if (kind === 'updateAll' && exact(i, ['kind'])) { args = ['update', '--all'] }
-  else if (kind === 'sync' && exact(i, ['kind', 'names', 'targets']) && names(i.names) && names(i.targets) && i.targets.length <= 20) {
-    // Use the selected-batch CLI for multiple names or targets; no simulated batch loop.
+  else if (kind === 'sync' && exact(i, ['kind', 'names', 'targets']) && usableSelection && names(i.targets) && i.targets.length <= 20) {
     if (i.names.length === 1 && i.targets.length === 1) { args = ['sync', i.names[0], '--target', i.targets[0]]; legacy = true }
     else args = ['sync-all', '--skills', i.names.join(','), '--target', i.targets.join(',')]
   } else if (kind === 'replaceDivergent' && exact(i, ['kind', 'name', 'target']) && isSkillName(i.name) && knownTarget(i.target)) {
     args = ['sync', i.name, '--target', i.target, '--replace-divergent']; legacy = true
-  } else if (kind === 'deactivate' && exact(i, ['kind', 'names']) && names(i.names)) {
+  } else if (kind === 'deactivate' && exact(i, ['kind', 'names']) && usableSelection) {
     if (i.names.length === 1) { args = ['deactivate', i.names[0]]; legacy = true }
     else args = ['deactivate-selected', '--skills', i.names.join(',')]
    } else if (kind === 'unsync' && exact(i, ['kind', 'name', 'target']) && isSkillName(i.name) && isSkillName(i.target)) { args = ['deactivate', i.name, '--harness', i.target]; legacy = true }
    else if (kind === 'activate' && exact(i, ['kind', 'name']) && isSkillName(i.name)) args = ['activate', i.name]
+   else if (kind === 'activateBatch' && exact(i, ['kind', 'names']) && names(i.names)) args = ['activate', ...i.names]
+   else if (kind === 'activateBatch' && exact(i, ['kind', 'library']) && isSkillName(i.library)) args = ['activate', '--library', i.library]
   else if (kind === 'editLabels' && exact(i, ['kind', 'labels']) && validLabelsMap(i.labels)) args = ['provenance', 'set', '--labels-map', JSON.stringify(i.labels)]
-  else if (kind === 'ingest' && exact(i, ['kind', 'source'], ['skill', 'rename']) && typeof i.source === 'string' && (i.skill === undefined || isSkillName(i.skill)) && (i.rename === undefined || isSkillName(i.rename))) {
+  else if (kind === 'ingest' && exact(i, ['kind', 'source'], ['skill', 'rename', 'acceptFindings']) && (i.acceptFindings === undefined || typeof i.acceptFindings === 'boolean') && typeof i.source === 'string' && (i.skill === undefined || isSkillName(i.skill)) && (i.rename === undefined || isSkillName(i.rename))) {
     const source = await rawSource(i.source)
     if (!/^https:/i.test(source) && !i.skill && !i.rename) {
       const imported = (await importedUploads((await registry()).skills))[path.basename(source)]
       if (imported?.length) throw bad(422, `Already in your workspace as ${imported.join(', ')}. Open the Skill instead of importing again.`)
     }
-    args = ['ingest-from', source, ...(i.skill ? ['--skill', i.skill] : []), ...(i.rename ? ['--rename', i.rename] : [])]; legacy = true
+    args = ['ingest-from', source, ...(i.skill ? ['--skill', i.skill] : []), ...(i.rename ? ['--rename', i.rename] : []), ...(i.acceptFindings ? ['--accept-findings'] : [])]; legacy = true
   }
   else if (kind === 'keepInstalled' && exact(i, ['kind', 'name', 'path']) && isSkillName(i.name)) {
     const row = (await audit(true)).skills.find((skill: { name: string }) => skill.name === i.name)
@@ -550,7 +645,6 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
     if (i.path !== undefined) {
       const row = (await audit(true)).skills.find((skill: { name: string }) => skill.name === i.name)
       if (typeof i.path !== 'string' || row?.status !== 'ungoverned' || !row.realpaths?.includes(i.path)) throw bad(400, 'Choose a currently audited installation path')
-      // The CLI accepts either an installed name or --path, never both.
       args = ['adopt', '--path', i.path]
     }
   }
@@ -614,11 +708,11 @@ export async function readCopyDiff(input: Record<string, unknown>, signal?: Abor
   return result.data
 }
 
-export function scanForView(scan: any): SkillScan | undefined {
+export function scanForView(scan: any, limit = MAX_DETAIL_FINDINGS): SkillScan | undefined {
   if (!object(scan) || !object(scan.summary) || !Array.isArray(scan.findings)) return undefined
   return {
     summary: { high: scan.summary.high || 0, medium: scan.summary.medium || 0, low: scan.summary.low || 0 },
-    findings: scan.findings.slice(0, 50).map((finding: any) => ({ severity: finding.severity, rule: finding.rule, file: finding.file, line: finding.line, message: redactPaths(String(finding.message || finding.excerpt || '')).slice(0, 400) })),
-    truncated: scan.findings.length > 50
+    findings: scan.findings.slice(0, limit).map((finding: any) => ({ severity: finding.severity, rule: finding.rule, file: finding.file, line: finding.line, message: redactPaths(String(finding.message || finding.excerpt || '')).slice(0, 400) })),
+    truncated: scan.findings.length > limit
   }
 }

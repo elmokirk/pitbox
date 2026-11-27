@@ -1,4 +1,3 @@
-// Read-only audits: trigger-audit, duplicate-audit, audit report and search.
 import fs from 'node:fs';
 import path from 'node:path';
 import {buildAuditReport,renderAuditHtml} from '../lib/audit-report.mjs';
@@ -102,7 +101,7 @@ export function searchCommand(queryTokens,opts){
   const k=Math.max(1,parseInt(String(opts.k||'5'),10)||5);
   // Ranking uses manifests and descriptions, never bundle content fingerprints.
   const rs=loadWorkspace(root,{withBundleHashes:false}).filter(r=>r.manifest?.name);
-  let corpus=rs.filter(r=>r.manifest.lifecycle==='active'||opts.all&&['in-progress','deprecated'].includes(r.manifest.lifecycle));
+  let corpus=rs.filter(r=>r.manifest.lifecycle==='active'||opts.all&&['inbox','deprecated'].includes(r.manifest.lifecycle));
   if(opts.library)corpus=corpus.filter(r=>r.manifest.library===opts.library);
   if(opts.layer)corpus=corpus.filter(r=>(r.manifest.provenance_meta?.layer||'internal')===opts.layer);
   const docs=corpus.map(r=>{
@@ -110,7 +109,7 @@ export function searchCommand(queryTokens,opts){
     const desc=parseSkillLoose(r.skillText)?.frontmatter?.description;
     const d=typeof desc==='string'?desc:(m.description||'');
     const labels=Array.isArray(m.provenance_meta?.labels)?m.provenance_meta.labels:Array.isArray(m.labels)?m.labels:[];
-    return {name:m.name,version:m.version,lifecycle:m.lifecycle,library:m.library,desc:d,labels};
+    return {name:m.name,version:m.version,lifecycle:m.lifecycle,enabled:m.enabled,library:m.library,desc:d,labels};
   });
   const scored=rankBM25(docs,query,k);
   if(!/[\p{L}\p{N}]/u.test(query))fail('Empty query.');
@@ -120,7 +119,7 @@ export function searchCommand(queryTokens,opts){
     .map(s=>({name:s.name,lifecycle:'ungoverned',installed_in:s.harnesses}));
   if(opts.json){
     const results=scored.map(d=>({
-      name:d.name,version:String(d.version),lifecycle:d.lifecycle,library:d.library,description:d.desc,score:Number(d.score.toFixed(4))
+      name:d.name,version:String(d.version),lifecycle:d.lifecycle,...(d.enabled!==undefined?{enabled:d.enabled}:{}),library:d.library,description:d.desc,score:Number(d.score.toFixed(4))
     }));
     const message='Installed skills are not searchable as governed skills. Use adopt to bring them into the registry.';
     const warnings=installed.length?[{type:'installed-ungoverned',message}]:[];
@@ -140,7 +139,7 @@ export function searchCommand(queryTokens,opts){
   }
   console.log(`${'NAME'.padEnd(34)} ${'VERSION'.padEnd(8)} ${'LIFECYCLE'.padEnd(11)} ${'LIBRARY'.padEnd(13)} ${'SCORE'.padEnd(7)} DESCRIPTION`);
   for(const d of scored){
-    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${d.lifecycle.padEnd(11)} ${String(d.library||'-').padEnd(13)}`;
+    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${(d.lifecycle==='active'&&d.enabled===false?'Off':d.lifecycle).padEnd(11)} ${String(d.library||'-').padEnd(13)}`;
     console.log(`${columns} ${d.score.toFixed(2).padEnd(7)} ${d.desc.slice(0,80)}`);
   }
   if(installed.length){

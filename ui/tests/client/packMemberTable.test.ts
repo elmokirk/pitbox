@@ -7,7 +7,7 @@ it('member table checkbox emits selection', async () => {
   vi.stubGlobal('ref', ref)
   const checks: Record<string, any> = {}
   const selected = vi.fn()
-  const app = createSSRApp(PackMemberTable, { skills: [{ name: 'demo', lifecycle: 'in-progress', description: 'Review code' }], modelValue: [], 'onUpdate:modelValue': selected })
+  const app = createSSRApp(PackMemberTable, { skills: [{ name: 'demo', lifecycle: 'inbox', description: 'Review code' }], modelValue: [], 'onUpdate:modelValue': selected })
   app.component('UInput', defineComponent({ setup: () => () => h('input') }))
   app.component('UTooltip', defineComponent({ setup: (_, { slots }) => () => slots.default?.() }))
   app.component('UBadge', defineComponent({ props: ['color'], setup: (props, { slots }) => () => h('span', { 'data-color': props.color }, slots.default?.()) }))
@@ -15,7 +15,7 @@ it('member table checkbox emits selection', async () => {
   try {
     const html = await renderToString(app)
     expect(html).toContain('<span data-color="info"')
-    expect(html).toContain('Staged for review')
+    expect(html).toContain('Inbox')
     expect(html).toContain('Review code')
     expect(html.indexOf('type="checkbox"', html.indexOf('<tbody>'))).toBeLessThan(html.indexOf('demo</td>'))
     checks.demo['onUpdate:modelValue'](true)

@@ -1,4 +1,7 @@
 export function columnLabel(column: string) {
+  if (column === 'author') return 'Declared author'
+  if (column === 'source_owner') return 'Verified owner'
+  if (column === 'source_date') return 'Source date'
   if (column === 'lifecycle') return 'Status'
   if (column === 'labels') return 'Tags'
   if (column === 'updated_by') return 'Updated by'

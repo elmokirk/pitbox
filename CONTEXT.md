@@ -28,7 +28,7 @@ An installable bundle: a root Skill whose `SKILL.md` routes to member Skills, in
 An origin group of Skills without a router, for example all Skills ingested from one repository. Families help filtering and provenance; they never install as a unit.
 
 ### Lifecycle
-`in-progress` (staged, never installed) → `active` (can be synced) → `deprecated`. `ingest-from` stages Skills as `in-progress`; `activate` promotes a reviewed Skill. Deactivating a Skill removes its installations and keeps it in the registry.
+`inbox` (staged, never installed) → `active` (can be synced) → `deprecated`. `ingest-from` stages Skills as `inbox`; `activate` promotes a reviewed Skill. Deactivating a Skill removes its installations and keeps it in the registry.
 
 ### Provenance
 Where a Skill came from: `layer` (`internal`, `external`, `official`), `origin` (for example `github`, `zip`, `directory`, `harness-adoption`), `origin_url`, `origin_ref` (commit) and `ingested_at`, all in `skill.yaml`.

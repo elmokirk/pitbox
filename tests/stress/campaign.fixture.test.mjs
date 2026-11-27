@@ -63,7 +63,7 @@ it('small command diagnostic verifies reviewed operations without running the ti
     expect((await campaignCli(f,[...args,'--yes','--expect',preview.data.plan_ref])).ok).toBe(false);
     expect(bundleSnapshot(f)).toEqual(committed);
     await reviewed(['deactivate','generated-0001']);
-    expect(bundleSnapshot(f)['generated-0001'].lifecycle).toBe('in-progress');
+    expect(bundleSnapshot(f)['generated-0001'].lifecycle).toBe('inbox');
     await reviewed(['activate','generated-0001']);
     await reviewed(['sync','generated-0003','--target','claude-code']);
     expect(hashTree(path.join(f.home,'.claude/skills/generated-0003'))).toBe(hashTree(path.join(f.root,'skills/active/meta/generated-0003')));

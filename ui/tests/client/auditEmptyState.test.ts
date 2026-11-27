@@ -16,7 +16,7 @@ async function render(status = 'registry-only', present: string[] = [], pending 
 
 it('explains a fresh Needs attention view and points to Install', async () => {
   const html = await render()
-  expect(html).toContain('Nothing is installed in your tools yet')
+  expect(html).toContain('Nothing is installed in your agents yet')
   expect(html).toContain('Manage in agents')
   expect(html).toContain('row menu')
   expect(html).toContain('to="/"')

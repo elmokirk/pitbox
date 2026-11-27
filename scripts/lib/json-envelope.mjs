@@ -42,6 +42,11 @@ import {cliScanDisplay} from './scan-report.mjs';
  */
 
 const SCHEMA_VERSION = 1;
+let cliOutput = value=>value;
+
+export function configureCliOutput(format){
+  cliOutput=format;
+}
 
 /**
  * @param {Object} [fields]
@@ -104,7 +109,7 @@ export function envelope({
  * @param {EmitterStream} [opts.stream=process.stdout]
  */
 export function emit(env, { stream = process.stdout } = {}) {
-  const json = JSON.stringify(cliScanDisplay(env), null, 2);
+  const json = JSON.stringify(cliOutput(cliScanDisplay(env)), null, 2);
   if (stream === process.stdout) {
     console.log(json);
   } else {

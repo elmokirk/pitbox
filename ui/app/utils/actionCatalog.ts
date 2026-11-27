@@ -1,6 +1,5 @@
 import type { ActionIntent } from '#shared/types/pitbox'
 
-/** Minimal Skill shape every action may rely on: existence by name plus lifecycle state. */
 export type SkillActionSkill = { name: string; lifecycle?: string | null }
 
 export type SkillActionAvailability = { enabled: boolean; reason?: string }
@@ -26,7 +25,6 @@ export type SkillAction = {
   trigger: (ctx: SkillActionContext) => void
 }
 
-/** Names from the selection that no longer exist in the loaded catalog rows. */
 export function missingFromRegistry(selected: string[], skills: SkillActionSkill[]) {
   const known = new Set(skills.map(skill => skill.name))
   return selected.filter(name => !known.has(name))
@@ -59,22 +57,12 @@ const install: SkillAction = {
   trigger: ctx => ctx.installOpen([...ctx.selected]),
 }
 
-/**
- * Single source of truth for every selection-level action in the UI.
- *
- * Every entry is self-describing: the menu renders icon, bold title, muted
- * description, capabilities and the availability reason without further wiring.
- *
- * Future Skillify/benchmark/improvement actions require a tested CLI/API contract
- * first. Then add a scoped host callback to SkillActionContext and one catalog
- * entry. Never disguise an unsupported operation as an ingest source string.
- */
 const activateSelected: SkillAction = {
   id: 'activateSelected', icon: 'i-lucide-play', title: 'Activate selected',
-  description: 'Review and activate staged Skills. Already active Skills are ignored.',
+  description: 'Review and activate Skills in Inbox. Already active Skills are ignored.',
   availability: (selected, skills) => {
     const base = availabilityForSelection(1, selected, skills)
-    return !base.enabled ? base : selected.some(name => skills.some(skill => skill.name === name && skill.lifecycle === 'in-progress')) ? { enabled: true } : { enabled: false, reason: 'Select at least one staged Skill' }
+    return !base.enabled ? base : selected.some(name => skills.some(skill => skill.name === name && skill.lifecycle === 'inbox')) ? { enabled: true } : { enabled: false, reason: 'Select at least one Skill in Inbox' }
   },
   trigger: ctx => ctx.activateSelected?.([...ctx.selected]),
 }

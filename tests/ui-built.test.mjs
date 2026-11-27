@@ -70,10 +70,17 @@ describe.skipIf(!built)('built local UI',()=>{
     };
     const rejected=await action({kind:'activate',name:'sample-skill'});
     expect(rejected.status).toBe(422);
-    expect(JSON.stringify(rejected.body)).toContain('Only an existing governed in-progress Skill');
+    expect(rejected.body.data.errors).toMatchObject([{code:'failed',message:expect.stringContaining('cannot be activated'),hint:expect.stringContaining('Inbox or Off')}]);
+    expect(JSON.stringify(rejected.body)).not.toContain('sample-skill');
     const unknown=await action({kind:'sync',names:['nope'],targets:['codex']});
     expect(unknown.status).toBe(422);
-    expect(JSON.stringify(unknown.body)).toContain('Unknown skill: nope');
+    expect(unknown.body.data.errors[0]).toMatchObject({code: 'tool-failed', message: 'No registered Skill matches name.'});
+    expect(unknown.body.data.items[0]).toMatchObject({skill: 'nope', status: 'failed'});
+    const identities=new Set(unknown.body.data.items.flatMap(item=>[item,item.error]));
+    const diagnostics=JSON.stringify(unknown.body,function(key,value){
+      return identities.has(this)&&key==='skill'&&value==='nope'?undefined:value;
+    });
+    expect(diagnostics).not.toContain('nope');
     const removal={kind:'deactivate',names:['sample-skill']};
     const preview=await action(removal);
     expect(preview.status,JSON.stringify(preview.body)).toBe(200);
@@ -88,6 +95,7 @@ describe.skipIf(!built)('built local UI',()=>{
     expect((await action(activation,next.body.plan_ref)).status).toBe(200);
     const manifest=fs.readFileSync(path.join(workspace,'skills/active/meta/sample-skill/skill.yaml'),'utf8');
     expect(manifest).toContain('lifecycle: active');
+    expect(manifest).toContain('enabled: true');
     expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
   },30000);
 

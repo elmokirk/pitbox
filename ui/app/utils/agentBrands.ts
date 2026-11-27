@@ -1,4 +1,3 @@
-// Single source of truth for agent harness brand presentation.
 // Asset provenance and fallback policy: docs/site/reference/agent-brand-assets.md.
 export interface AgentBrand {
   description?: string
@@ -34,7 +33,6 @@ export function brandFor(harnessId: string): AgentBrand {
   return Object.hasOwn(agentBrands, id) ? agentBrands[id]! : fallbackBrand(id)
 }
 
-// CLI labels stay unchanged. Only the UI resolves their path/name variants.
 export const targetPaths: Record<string, string> = {
   agents: '~/.agents/skills', 'claude-code': '~/.claude/skills', pi: '~/.pi/agent/skills',
   opencode: '~/.config/opencode/skills', cursor: '~/.cursor/skills', 'github-copilot': '~/.copilot/skills'

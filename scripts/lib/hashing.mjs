@@ -11,9 +11,14 @@ export function lfBytes(bytes){
   return bytes.includes(0) ? bytes : Buffer.from(bytes.toString('latin1').replaceAll('\r\n', '\n'), 'latin1');
 }
 
-// sha256 of a text file's content, line-ending neutral.
 export function textSha256(text){
   return sha256(lfBytes(Buffer.from(text)));
+}
+
+export const skipSkillCopyEntry=entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc');
+
+function scanLimit(limitReason,detail){
+  return Object.assign(new Error(detail),{code:'scan-limit',limitReason});
 }
 
 // Calls visit(absolutePath, dirent) for every non-directory entry below dir.
@@ -27,10 +32,16 @@ export function walkFiles(dir, visit, {skip = () => false, maxDepth = Infinity, 
       if(skip(entry)) continue;
       const full = path.join(current, entry.name);
       if(entry.isDirectory()){
-        if(depth >= maxDepth) throw Object.assign(new Error(`directory depth limit (${maxDepth}) exceeded at ${path.relative(dir, full).replaceAll(path.sep, '/') || full}`), {code: 'scan-limit'});
+        if(depth >= maxDepth){
+          const reason=`directory depth limit (${maxDepth}) exceeded`;
+          throw scanLimit(reason,`${reason} at ${path.relative(dir, full).replaceAll(path.sep, '/') || full}`);
+        }
         walk(full, depth + 1);
       }else{
-        if(entry.isFile() && ++files > maxFiles) throw Object.assign(new Error(`file limit (${maxFiles}) exceeded at ${path.relative(dir, full).replaceAll(path.sep, '/') || full}`), {code: 'scan-limit'});
+        if(entry.isFile() && ++files > maxFiles){
+          const reason=`file limit (${maxFiles}) exceeded`;
+          throw scanLimit(reason,`${reason} at ${path.relative(dir, full).replaceAll(path.sep, '/') || full}`);
+        }
         visit(full, entry);
       }
     }
@@ -87,7 +98,7 @@ function hashTreeSnapshot(dir, {include = () => true, content = rawContent, cont
       hash.update(bytes);
     }else{
       if(transform !== rawContent && transform !== lfContent)throw new Error(`${rel}: content transform exceeds 1 MiB; cannot hash with bounded memory`);
-      const plan = streamLength(file, size);
+      const plan = transform === rawContent ? {length: size, raw: true} : streamLength(file, size);
       length = plan.length; raw = plan.raw;
       hash.update(Buffer.from(`${rel}\0${length}\0`));
       streamBytes(file, size, raw, hash);
@@ -99,7 +110,16 @@ function hashTreeSnapshot(dir, {include = () => true, content = rawContent, cont
   return hash.digest('hex');
 }
 
-// Reuse the bounded streaming reader for exact source fingerprints and ordinary-file diffs.
+export function hashFileEntries(entries){
+  const hash=crypto.createHash('sha256');
+  for(const [name,bytes] of [...entries].sort(([a],[b])=>Buffer.compare(Buffer.from(a),Buffer.from(b)))){
+    hash.update(`${name}\0${bytes.length}\0`);
+    hash.update(bytes);
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
 export function hashFile(file){
   const hash = crypto.createHash('sha256');
   streamBytes(file, fs.statSync(file).size, true, hash);
@@ -107,11 +127,11 @@ export function hashFile(file){
 }
 
 export function readBoundedFile(file, encoding = 'utf8', base = process.cwd()){
-  if(fs.statSync(file).size > HASH_MEMORY_LIMIT)throw Object.assign(new Error(`${path.relative(base,file).replaceAll(path.sep,'/')}: ${path.basename(file)} over 1 MiB; metadata cannot be normalized`), {code: 'scan-limit'});
+  if(fs.statSync(file).size > HASH_MEMORY_LIMIT)throw scanLimit('metadata file size limit (1 MiB) exceeded',
+    `${path.relative(base,file).replaceAll(path.sep,'/')}: ${path.basename(file)} over 1 MiB; metadata cannot be normalized`);
   return fs.readFileSync(file, encoding);
 }
 
-// Pass 1 of the streamed path: NUL detection and CRLF pair count decide the hashed length.
 function streamLength(file, size){
   const fd = fs.openSync(file, 'r');
   try{
@@ -129,7 +149,6 @@ function streamLength(file, size){
   }finally{ fs.closeSync(fd); }
 }
 
-// Pass 2: emit raw bytes, or CRLF pairs folded to LF exactly like lfBytes, one chunk at a time.
 function streamBytes(file, size, raw, hash){
   const fd = fs.openSync(file, 'r');
   try{

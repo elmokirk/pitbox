@@ -46,9 +46,9 @@ describe('local frontend CLI prerequisites',()=>{
     const root=createWorkspaceFixture();
     try{
       const src=path.join(root,'skills','active','meta','sample-skill');
-      const staged=path.join(root,'skills','in-progress','meta','sample-skill');
+      const staged=path.join(root,'skills','inbox','meta','sample-skill');
       fs.mkdirSync(path.dirname(staged),{recursive:true});fs.renameSync(src,staged);
-      const manifest=path.join(staged,'skill.yaml');fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: in-progress'));
+      const manifest=path.join(staged,'skill.yaml');fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: inbox'));
       const plan=run(root,'activate','sample-skill');expect(plan.status).toBe(0);
       fs.appendFileSync(manifest,'\n# changed');
       expect(run(root,'activate','sample-skill','--expect',plan.body.data.plan_ref,'--yes').status).not.toBe(0);
@@ -125,7 +125,7 @@ describe('local frontend CLI prerequisites',()=>{
       expect(second.status,JSON.stringify(second.body)).toBe(0);
       expect(second.body.data.pending).toBe(0);
       expect(second.body.actions.map(item=>item.name)).toEqual(['sample-skill','sample-helper']);
-      expect(fs.readFileSync(path.join(root,'skills','active','meta','sample-helper','skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+      expect(fs.readFileSync(path.join(root,'skills','active','meta','sample-helper','skill.yaml'),'utf8')).toContain('enabled: false');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });
   it('reports a blocked selected deactivation without changing the blocked skill',()=>{

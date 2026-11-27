@@ -1,8 +1,8 @@
 import type { RegistrySkill } from '#shared/types/pitbox'
 import { isLibraryRoot } from '../utils/skillFacets'
 
-export function useSkillSelection() {
-  const names = useState<string[]>('selected-skills', () => [])
+export function useSkillSelection(scope: 'skills' | 'inbox' = 'skills') {
+  const names = useState<string[]>(scope === 'inbox' ? 'selected-inbox-skills' : 'selected-skills', () => [])
   function toggle(skill: RegistrySkill, rows: RegistrySkill[]) {
     if (names.value.includes(skill.name)) {
       names.value = names.value.filter(n => n !== skill.name)

@@ -43,7 +43,7 @@ Use `--no-open` on a machine without a desktop, or when you want to open the pri
 
 After changing files in a terminal, choose **Refresh** on Skills. Reloading the browser tab may still show cached results. If another Pitbox command is running, wait for it to finish and refresh again.
 
-Refresh updates the registry and installation audit without changing Skills or installed copies. **Updated just now** appears only after the checks and displayed reads succeed. **Updated <relative time> · Refresh** quietly shows the snapshot age. A warning appears when installed copies changed or the installation check failed; age alone does not detect file changes. A failed refresh keeps its error visible.
+Skills shows one loading state on entry and during **Refresh** while it loads the registry, installation audit and Pack memberships. Refresh leaves Skills and installed copies intact. **Skills refreshed** stays visible until dismissed. The snapshot age is shown beside **Refresh**. If the check finds changed copies or cannot finish, read the on-screen message before trying again.
 
 See [Troubleshooting](./troubleshoot.md), [Sync Skills](./sync-skills.md) and [Commands](../reference/commands.md).
 
@@ -53,17 +53,17 @@ See [Troubleshooting](./troubleshoot.md), [Sync Skills](./sync-skills.md) and [C
 
 ### Find and select Skills
 
-On **Skills**, search and read a Skill's Markdown, text and image files. Filter or sort by Status, Author, Library, Version or Installations. Filters in different columns combine; multiple checked values within one column match any of those values. Clear search and filters resets them.
+On **Skills**, search and read a Skill's Markdown, text and image files. Filter or sort by **Status**, **Declared author**, **Library** or **Installations**. Use **Columns** to show **Version** and customize the table. **Verified owner**, **Prefix**, and **Source date** show recorded [source provenance](../reference/source-provenance.md). Filters in different columns combine; multiple checked values within one column match any of those values. Clear search and filters resets them. If no Skills match, choose **Clear filters** to restore the inventory and return focus to **Search skills**.
 
 Group by Status or Library to organize the list. The header checkbox selects every Skill matching the current filters across pages and groups. Clearing it preserves selections outside the filter. The selection bar shows the total selected count; **Actions** opens the reviewed actions for that selection.
 
-Status labels are Active, Staged for review and Retired. Staged means waiting for review. Choose **Activate this Skill** to review activation separately; it does not install the Skill. Turn off returns it to Staged for review and keeps its source. Retired is a manual state and does not prove installed copies were removed.
+Status labels include Active, Inbox, Off and Retired. Inbox means waiting for review. Choose **Activate this Skill** to review activation separately; it does not install the Skill. To turn a Skill off, open **Turn off in all agents**, review the destinations, then choose **Turn off 1 Skill**. Use **Cancel** or Esc to leave before confirming. The source stays in the workspace, and the Skill shows Off after verified removal. Retired is a manual state and does not prove installed copies were removed.
 
 ### Compare installations
 
 On **Installations**, inspect agent copies and changed files. **Not in workspace**, then **Bring installed Skills…**, opens [installed-source selection](../reference/adoption-selection.md#select-sources-in-the-app). The import page shows the full catalog, independent of page filters, and starts with nothing selected. Choose **Select all ready**, inspect exclusions and differing copies, then review and confirm. The batch limit is 500 whole units, possibly lower on Windows.
 
-General agents is the shared folder read by Codex, Cursor, GitHub Copilot, OpenCode and Pi. Missing active Skills offer Install; staged Skills offer Review activation first. For changed content, compare both copies in [Resolve](#installations-and-resolve) before choosing which to keep.
+General agents is the shared folder read by Codex, Cursor, GitHub Copilot, OpenCode and Pi. Missing copies of Skills that are Active and enabled offer Install. Skills in Inbox offer Review activation first. For changed content, compare both copies in [Resolve](#installations-and-resolve) before choosing which to keep.
 
 ### Review imports and requests
 
@@ -87,13 +87,13 @@ Use **Turn off in all agents** to remove reviewed copies while keeping workspace
 
 ## Update Skills from their sources
 
-On **Skills**, choose **Check for updates**, then **Check sources**. The check needs network access and fetches the GitHub sources of active and staged Skills without changing workspace Skills or installed copies. It never starts automatically. Local-folder and ZIP imports have no supported upstream origin for this batch.
+On **Skills**, choose **Check for updates**, then **Check sources**. The spinner appears immediately and stays visible until Pitbox shows the result or an error. The check needs network access and fetches the GitHub sources of Active and Inbox Skills without changing workspace Skills or installed copies. It never starts automatically. Local-folder and ZIP imports have no supported upstream origin for this batch.
 
 Review each Skill's current version, added/changed/removed file counts, scan findings and installed copies to back up and re-sync. **Update N Skills** applies the whole batch with the checked plan reference and the same rules as the [CLI batch update](../reference/update-all.md). The receipt stays visible while the registry and installation audit refresh. Update counts and **Update available** chips last only for this app session; a new check replaces them.
 
 ### Troubleshooting source checks
 
-Clone errors appear per source beside the successful checks and block the batch until resolved. High scan findings also block the entire batch; the UI offers no override. Review the finding and the displayed CLI commands with `--allow-findings "<reason>"` if appropriate. A changed source or workspace requires a fresh check and approval. Checks and updates have a five-minute server deadline; on a slow network or many repositories use the CLI and refresh the inventory before retrying a timed-out update. See [Security scan](../guide/security-scan.md), [Installation backups](install-targets.md#backups-before-overwriting-copies) and [Troubleshooting](troubleshoot.md).
+Clone errors appear beside successful source checks. High findings keep the batch in review in the app. To apply eligible updates from a mixed review, use the checked CLI plan in [Update all](../reference/update-all.md). Review the finding and use `--allow-findings "<reason>"` in the CLI if appropriate. A changed source or workspace requires a fresh check and approval. Checks and updates have a five-minute server deadline; on a slow network or many repositories use the CLI and refresh the inventory before retrying a timed-out update. See [Security scan](../guide/security-scan.md), [Installation backups](install-targets.md#backups-before-overwriting-copies) and [Troubleshooting](troubleshoot.md).
 
 ## Connect another agent
 
@@ -112,7 +112,7 @@ pnpm dlx skills add example/repository --skill your-skill
 bunx skills add example/repository --skill your-skill
 ```
 
-Pitbox parses these as data and shows the resolved source and optional Skill below the field. It never runs the pasted command. Choose Review import, inspect the downloaded source and scan, then confirm the plan. For local ZIP or .skill archives use Or upload a file instead. A missing staged file asks you to upload it again.
+Pitbox parses these as data and shows the resolved source and optional Skill below the field. It never runs the pasted command. Choose Review import, inspect the downloaded source and scan, then confirm the plan. For local ZIP or .skill archives use Or upload a file instead. A missing uploaded file asks you to upload it again.
 
 Expand **Advanced** for the optional **Skill to import** and **Target name** fields, stacked below the source link. Their information buttons explain each choice. Advanced starts closed and opens when a field has a value or validation error. Use these fields to select one original unit and give it a full workspace name. Names use lowercase letters and digits separated by single hyphens, at most 128 characters. The review dialog can change these choices and request a new preview, including for uploaded archives. Workspace conflict links name and open existing Skills; a root rename cannot fix member collisions. On Skills, **Filters → Origin** filters loaded rows by recorded repository, ZIP archive or local copy, and **Columns → Source** makes that origin visible. See [Choose an import name and find its source](import-with-a-target-name.md) for examples and limits.
 
@@ -122,9 +122,9 @@ The upload drop area shows the selected file's name and human-readable size befo
 
 ## Action feedback and Packs
 
-Failed actions keep their inline error and also show an error toast at the bottom right with the server message. A confirmed write shows a success toast when its receipt has no errors. Partial results remain errors. The review footer shows the current phase and elapsed seconds. Import previews have one honest phase, Downloading, unpacking and scanning the source, because the CLI does not send live progress events. During a write Close remains visible and disabled. Once a receipt arrives, Verifying the result covers the inventory refresh, then Done appears.
+Failed actions keep their inline error and also show an error toast at the bottom right with the server message. For a batch, the summary shows success when every item completes. Mixed results show which Skills need attention and what you can do next. The review footer shows the current phase and elapsed seconds. Import previews have one honest phase, Downloading, unpacking and scanning the source, because the CLI does not send live progress events. During a write Close remains visible and disabled. Update results stay visible while the Skills list refreshes.
 
-New Pack and Edit Pack keep Pack name and Description on separate full-width rows. An untouched name has no error state. After saving, Install this Pack in agents opens Choose harnesses with the Pack members selected. Export as repository reveals a copyable CLI preview command:
+New Pack and Edit Pack keep Pack name and Description on separate full-width rows. An untouched name has no error state. After saving, Install this Pack in agents opens Choose agents with the Pack members selected. Export as repository reveals a copyable CLI preview command:
 
 ```text
 pitbox pack export your-pack --repo <owner>/<name> --out <folder>
@@ -136,7 +136,7 @@ Agent requests can be reviewed with unanswered optional questions. Blank answers
 
 ## Installations and Resolve
 
-Installations shows one row per Skill and one status per available target folder: green In sync, yellow Missing / partly installed, blue Not in workspace and red Changed outside Pitbox / conflict. A muted dash means not installed for a staged or retired Skill. General agents is the shared folder read by Codex, Cursor, GitHub Copilot, OpenCode and Pi; its header explains those readers.
+Installations shows one row per Skill and one status per available target folder: green In sync, yellow Missing / partly installed, blue Not in workspace and red Changed outside Pitbox / conflict. A muted dash means not installed for a Skill in Inbox or Retired. General agents is the shared folder read by Codex, Cursor, GitHub Copilot, OpenCode and Pi; its header explains those readers.
 
 Search by name, select a target, then use the coloured status menu with counts. Counts follow the search and selected target; each Skill counts once under its worst state. Click Skill or target column headings to sort. Only the column headings stick inside the scrollable table. Skill names open their details. Manage in agents links to the Skill's agent management entry. Resolve and Bring into workspace open the copy review.
 
@@ -152,7 +152,7 @@ Keeping this edit preserves the Skill's upstream source tracking, including its 
 
 In Inbox, choose Agent requests, then Review. Read who requested the change, why, and any questions. A file proposal shows the shared file diff, followed by scan findings ordered by severity. The scan also remains visible when high findings block approval. High findings require revision or the separately reviewed CLI override; the UI never bypasses the scan gate.
 
-Choose Apply these files, inspect the plan with its exact destination and lifecycle, then confirm. A new Skill is staged. An existing Skill is updated in place and keeps its lifecycle, as stated in the CLI plan. After success a toast confirms the change. If installed copies exist, a notice links to Installations to review their older contents. Approval of lifecycle and sync requests records the decision and explains the separate next command; it does not execute that command.
+Choose Apply these files, inspect the plan with its exact destination and lifecycle, then confirm. A new Skill goes to Inbox. An existing Skill is updated in place and keeps its lifecycle, as stated in the CLI plan. After success a toast confirms the change. If installed copies exist, a notice links to Installations to review their older contents. Approval of lifecycle and sync requests records the decision and explains the separate next command; it does not execute that command.
 
 ### Troubleshooting copy and request reviews
 
@@ -163,9 +163,9 @@ Choose Apply these files, inspect the plan with its exact destination and lifecy
 
 ## Manage Skills in agents
 
-Select Skills, then choose **Actions > Manage in agents**. A Skill row menu, its detail Install button and a Pack row open the same **Choose harnesses** table. Pack members appear beneath a Pack heading; its checkbox toggles all eligible members in that column. General agents names its five readers in the header tooltip: Codex, Cursor, GitHub Copilot, OpenCode and Pi.
+Select Skills, then choose **Actions > Manage in agents**. A Skill row menu, its detail Install button and a Pack row open the same **Choose agents** table. Pack members appear beneath a Pack heading; its checkbox toggles all eligible members in that column. General agents names its five readers in the header tooltip: Codex, Cursor, GitHub Copilot, OpenCode and Pi.
 
-Rows are Skills and columns are available install folders, with their exact paths. Checked means installed now. Change individual checkboxes; the live summary shows `+N installs, -M removals` per folder. For a staged or retired Skill, an existing checked cell can be unticked to remove its verified copy without changing lifecycle. Eligible empty cells for staged Skills can be checked: the combined review activates them before installing. Empty cells for retired Skills are disabled because they are not available for activation. Undeclared targets and changed, broken or invalid copies are disabled; resolve copy problems in Installations. Linked folders are disabled and name the canonical target to manage instead.
+Rows are Skills and columns are available install folders, with their exact paths. Checked means installed now. Change individual checkboxes; the live summary shows `+N installs, -M removals` per folder. For a Skill in Inbox or Retired, an existing checked cell can be unticked to remove its verified copy without changing lifecycle. Eligible empty cells for Skills in Inbox can be checked: the combined review activates them before installing. Empty cells for retired Skills are disabled because they are not available for activation. Undeclared targets and changed, broken or invalid copies are disabled; resolve copy problems in Installations. Linked folders are disabled and name the canonical target to manage instead.
 
 **Review changes** previews only changed cells. One dialog shows Activations (with scan findings), Removals and Installations, their exact CLI plans, shared-folder effects and double-visibility warnings. **Confirm** applies activations first, then removals, then installations, each with its own reviewed plan reference. If an operation fails, subsequent operations do not run. Results and errors remain in the dialog and also appear as a toast. Refresh and create a fresh review after partial failure. Removing a target installation keeps the Skill's lifecycle unchanged.
 
@@ -173,9 +173,9 @@ For command-line equivalents, see [Choose install folders](install-targets.md).
 
 ## First run
 
-If your workspace is empty or contains only the example `pitbox` Skill, and an audit finds installed Skills outside the workspace, the Skills page offers **Bring them in as staged Skills** and **Later**. Later receives initial focus and remembers dismissal in this browser. Installations continues to list those Skills.
+If your workspace is empty or contains only the example `pitbox` Skill, and an audit finds installed Skills outside the workspace, the Skills page offers **Bring installed Skills** and **Later**. Later receives initial focus and remembers dismissal in this browser. Installations continues to list those Skills.
 
-Bring them in opens the same **Bring installed Skills** import page as the inventory action. Nothing starts selected. Choose whole units, compare differing copies and exclude conflicts, then review the strict scan and confirm one batch. Installed files stay untouched. See [Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app). Review and activate staged Skills before choosing install folders.
+Bring installed Skills opens the same **Bring installed Skills** import page as the inventory action. Nothing starts selected. Choose whole units, compare differing copies and exclude conflicts, then review the strict scan and confirm one batch. Installed files stay untouched. See [Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app). Review and activate Skills from Inbox before choosing install folders.
 
 See [Create a workspace](../getting-started/create-a-workspace.md) for terminal onboarding and batch limits.
 
@@ -193,7 +193,7 @@ Leaving a dirty editor, closing its Skill dialog or navigating to another page a
 
 See [Edit reference](../reference/edit.md), [Security scan](../guide/security-scan.md) and [JSON contract](../reference/json-contract.md) for limits and failure handling.
 
-A deactivated bundle can be reactivated in its existing `skills/active/` folder after reviewing a fresh activation plan. Its nested members may already be active or be in-progress; active members keep their files and lifecycle. Installation remains a separate reviewed action. Deactivation previews mark empty destinations as `already-absent`, in both the CLI and the UI.
+A deactivated bundle can be reactivated in its existing `skills/active/` folder after reviewing a fresh activation plan. Reactivation sets the root to `enabled: true`. Nested members keep their previous settings. Installation remains a separate reviewed action. Deactivation previews mark empty destinations as `already-absent`, in both the CLI and the UI.
 
 Empty Inbox tabs explain how to add a source or connect an agent. An empty installation filter offers Clear filters; candidate searches offer Clear search and Add a source.
 
@@ -206,9 +206,9 @@ On phones, the installation search takes a full row and filters wrap below it. I
 ## Troubleshooting
 
 - **A local path was pasted as a source:** use Or upload a file for ZIP or .skill archives. The link field accepts supported links, repository shorthand and the commands shown above.
-- **Staged file unavailable:** upload the archive again, then review its import.
+- If you see `Staged file unavailable`, upload the archive again, then review its import.
 - **Upload or archive limit:** choose one ZIP or .skill file below 10 MiB. The server's 10 MiB request cap includes multipart overhead, so a file just below that size can still need reducing. Split archives over 2,000 entries or 50 MiB of extracted file content. Unsafe paths and symlink entries must be removed from the source archive before a new review.
-- **Staged file already exists (409):** uploads never overwrite an archive with the same filename in `ingest/raw`. Open **Staged files** and choose **Review import** for the existing archive. If you need to upload different contents, rename the local ZIP or .skill file and select it again. Refreshing the Inbox or reloading the page does not remove an existing staged file. Uploading only stages the archive; import and activation still require review.
+- **Upload filename already exists (409).** Uploads never overwrite an archive with the same filename in `ingest/raw`. Open **Uploaded files** and choose **Review import** for the existing archive. If you need to upload different contents, rename the local ZIP or .skill file and select it again. Refreshing the Inbox or reloading the page does not remove an existing upload. Uploading stores the archive in `ingest/raw`. Review the import and activation separately.
 - **Request questions:** blank answers are optional; enter an answer if needed, then request a fresh review.
 
 - **No workspace found:** run `pitbox init <path>`, enter that directory, or set `PITBOX_ROOT` to an existing workspace.
@@ -217,7 +217,7 @@ On phones, the installation search takes a full row and filters wrap below it. I
 - **Browser did not open:** open the printed URL manually. The server can still be running.
 - **403 response:** use the printed HTTP URL directly. Embedding the app in another site, cross-site API calls and writes without a matching Origin are refused.
 - **Built UI missing in a source checkout:** use Node 22.20+ for the build, run `npm ci --prefix ui`, then `npm run build --prefix ui`. Installed release packages already include the output.
-- **Nothing installed yet:** open Skills and choose **Manage in agents** to review your first installation. Checking a staged or deactivated Skill activates it before installing in the same review. Use **Activate this Skill** to review activation separately.
+- **Nothing installed yet:** open Skills and choose **Manage in agents** to review your first installation. Checking an Inbox Skill activates it before installing in the same review. For an Off Skill, first review `pitbox activate your-skill`.
 - **Agent changes stopped:** inspect the receipts; remaining operations did not run. Refresh the audit and review again.
 - **Changed outside Pitbox:** follow the cell link to Installations and resolve the copy before changing its checkbox.
 - **Plan changed:** refresh the affected view and request a fresh preview before confirming.
@@ -238,6 +238,4 @@ The Skills summary reads **N skills · installed in M agents**. Open the agent c
 
 Scan findings show High by default, grouped by Skill and file. Severity badges include text and icons. Choose Medium and above or All to include more findings; the selection is remembered for this browser session. A counted Show control reveals the hidden remainder. Long excerpts are limited to three lines; hover for the complete message. The Skills banner counts Skills with differing copies once and links to Installations. A failed installation check instead asks you to refresh.
 
-Bring installed Skills… opens `/skills/import`: Review the searchable table, Resolve content differences, then Confirm the strict plan. Select all ready keeps whole bundles; Select newest asks for confirmation and uses only the catalog hint for content conflicts. Installed files stay untouched.
-
-Import review shows full difference text over two lines, a separate Resolve action, and plain blocked-source reasons. Copy N line counts describe that copy relative to Copy 1. Confirm initially shows left out, blocked and High-finding rows; Show all Skills reveals the complete batch. The counted Show Medium and Low button includes lower findings. Zero-count severity badges are omitted.
+**Bring installed Skills…** opens the searchable import table. Resolve differing copies where needed. Installed files stay untouched. Choose **Review selected Skills** to see the confirmation. Open **Review findings**, filter by Skill or severity, and use the remaining count to show more findings. Select **Leave out** to remove a whole Skill from the selection. **Accept High findings** adds the reviewed Skills to the Inbox and records acceptance for those bytes. Activation is a separate action. The result offers **View Inbox** and **Import more**. If a copy changes during review, choose **Reload catalog** and review it again. See [Import review](../reference/adoption-selection.md#review-findings-before-adding-to-inbox).

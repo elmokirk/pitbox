@@ -1,4 +1,3 @@
-// export product: copy the allowlisted product layer (L1) into a fresh directory, then leak-scan it.
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
@@ -103,7 +102,6 @@ function trackedFiles(source){
   return run.stdout.split('\0').filter(Boolean).filter(rel=>fs.existsSync(path.join(source,rel))&&fs.statSync(path.join(source,rel)).isFile());
 }
 
-// Returns [{rel (path in the export), src (path in the source)}], sorted by export path.
 export function selectFiles(source,list){
   const tracked=trackedFiles(source);
   const include=list.include.map(g=>[g,globRegex(g)]);
@@ -118,7 +116,6 @@ export function selectFiles(source,list){
   return {entries:entries.sort((a,b)=>a.rel<b.rel?-1:a.rel>b.rel?1:0),unmatched};
 }
 
-// Scans files ({rel,abs}) for L2 paths, home paths, e-mail addresses, secrets and deny terms.
 export function leakScan(entries,{denyTerms=[],scanAllow=[],allowSkillPaths=false,emailAllow=[],productAttribution=false}={}){
   const errors=[],warnings=[];
   const allow=scanAllow.map(globRegex);

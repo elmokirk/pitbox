@@ -42,9 +42,9 @@ it('MCP reads reflect CLI sync, removal, edit and lifecycle changes without writ
   expect(detail.updated).toBe(status.skills[0].updated);
   expect(status.skills[0]).toMatchObject({version:detail.version,updated_by:detail.updated_by});
   f.apply(['deactivate',name]);
-  expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'in-progress',path:`skills/active/meta/${name}`,source:'live',stale:false});
+  expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'active',enabled:false,path:`skills/active/meta/${name}`,source:'live',stale:false});
   f.apply(['activate',name]);
-  expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'active',path:`skills/active/meta/${name}`,source:'live',stale:false});
+  expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'active',enabled:true,path:`skills/active/meta/${name}`,source:'live',stale:false});
   const before=snapshot(f.base);
   read(f,'registry_status');read(f,'skill_detail',{name});
   expect(read(f,'drift_report')).toMatchObject({stale:true,error:'harness-audit-missing'});

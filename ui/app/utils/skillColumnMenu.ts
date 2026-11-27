@@ -7,8 +7,8 @@ export type SkillSort = { column: FilterColumn; direction: 'asc' | 'desc' }
 export function skillColumnValues(skill: RegistrySkill, column: FilterColumn): string[] {
   if (column === 'installations') return skill.installed_in?.length ? skill.installed_in : ['None']
   if (column === 'packs') return skill.packs?.length ? skill.packs : ['None']
-  // ISO dates sort chronologically as text; the day is enough to filter by.
   if (column === 'added' || column === 'updated') return [skill[column]?.slice(0, 10) || '-']
+  if (column === 'author') return [skill.declared_author || '-']
   return [String(skill[column] || (column === 'library' ? 'Standalone' : '-'))]
 }
 export function columnValues(rows: RegistrySkill[], column: FilterColumn) {
@@ -23,6 +23,6 @@ export function sortSkills(rows: RegistrySkill[], sort: SkillSort | null) {
 }
 export function skillSections(rows: RegistrySkill[], group: '' | 'library' | 'lifecycle') {
   if (!group) return [{ name: '', skills: rows }]
-  const keys = group === 'lifecycle' ? ['active', 'in-progress', 'deprecated'] : columnValues(rows, 'library')
+  const keys = group === 'lifecycle' ? ['active', 'inbox', 'deprecated'] : columnValues(rows, 'library')
   return keys.map(key => ({ name: group === 'lifecycle' ? lifecycleLabel(key) : key, skills: rows.filter(row => skillColumnValues(row, group).includes(key)) })).filter(section => section.skills.length)
 }

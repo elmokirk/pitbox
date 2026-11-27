@@ -23,7 +23,7 @@ it('opens with a centered product panel and links the current hero film',()=>{
   expect(definition).toMatch(/(?:compare|track).*installed copies/i);
   expect(definition).toMatch(/cannot prove.*safe.*useful/i);
   const overview=section(text,'What is Pitbox?');
-  for(const term of ['command-line tool','browser app','MCP','Model Context Protocol','agent integration a harness'])expect(overview).toContain(term);
+  for(const term of ['command-line tool','browser app','MCP','Model Context Protocol','`pitbox harness`'])expect(overview).toContain(term);
   expect(overview).not.toMatch(/workspace|two or more coding agents/);
   expect(text.indexOf('two or more coding agents')).toBeLessThan(text.indexOf('img.shields.io'));
   expect(intro).toContain('A Skill is a folder');
@@ -108,8 +108,8 @@ it('lists exactly the stable commands reported by help',()=>{
 
 it('keeps source-folder, shared-target and retired-state limits explicit',()=>{
   const text=read('README.md');
-  expect(text).toContain('marks it staged again');
-  expect(text).toContain('source folder stays where it is, even under `skills/active/`');
+  expect(text).toContain('marks the Skill **Off**');
+  expect(text).toContain('Its source stays under `skills/active/`');
   expect(text).toContain('Retired is a separate manual lifecycle state');
   expect(text).toContain('it does not prove installed copies were removed');
   expect(text).toContain('Codex, Cursor, GitHub Copilot, OpenCode and Pi together');
@@ -202,15 +202,19 @@ it('keeps troubleshooting actions before maintainer implementation contracts',()
   expect(text).toContain('At most 20 conflict items and 20 collision warnings');
 });
 
-it('qualifies Git setup and mirrors the planned agent expansion',()=>{
+it('qualifies Git setup and keeps the README and docs index launch claims current', () => {
   expect(read('docs/site/guide/workspaces.md')).toContain('when Git is available');
   expect(read('docs/site/how-to/new-machine.md')).not.toContain('ready in minutes');
-  for(const text of [section(read('README.md'),'Roadmap'),read('docs/site/roadmap.md')]){
-    expect(text).toContain('broader inventory, more agents and safer management across workspaces');
-    expect(text).toContain('Skill Lab');
-    expect(text).toContain('v0.1');
-  }
-  expect(read('README.md').trimEnd().split('\n').length).toBeLessThanOrEqual(210);
+  const readme = read('README.md');
+  const index = read('docs/site/index.md');
+  expect(section(readme, 'Roadmap')).toContain([
+    '- Next (v0.1.1) plans a Skill Switch column, an update badge and faster loading.',
+    '- Later (v0.2) plans Pi and Cursor Connect, project inventory, settings in the app and verified host-side opt-out. A `pitbox bootstrap` command depends on user testing.'
+  ].join('\n'));
+  expect(readme).toContain('The eight MCP tools let agents search, read Skill details, propose Skill edits and request installations.');
+  expect(index).toContain('eight tools for registry reads and reviewed agent requests');
+  expect(index).toContain('Open **To review** from the Inbox to find bundles you can activate.');
+  expect(readme.trimEnd().split('\n').length).toBeLessThanOrEqual(210);
 });
 
 it('presents the first release by product area with current unreleased fixes',()=>{

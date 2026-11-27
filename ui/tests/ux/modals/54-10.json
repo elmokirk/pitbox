@@ -1,0 +1,9 @@
+[
+  {
+    "route": "/",
+    "trigger": "Connect agents",
+    "title": "Connect your agent",
+    "primary": "Check local server",
+    "cancel": "Cancel"
+  }
+]

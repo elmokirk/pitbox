@@ -1,17 +1,18 @@
-// pitbox harness audit | harness sync: observe installed copies and align them with the registry.
+import {batchError,batchItem} from '../lib/batch-receipt.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {DISABLED_PREFIX,confirm,defaultTargets,fail,isLegacyInstallId,isUnusableInstall,nowIso,parseSkillLoose,records,registryHarnesses,report,requireValidWorkspace,root,skillsCliSpec} from '../lib/cli/core.mjs';
+import {DISABLED_PREFIX,checkPlanReference,confirm,defaultTargets,fail,isLegacyInstallId,isUnusableInstall,nowIso,parseSkillLoose,planReference,records,registryHarnesses,report,requireValidWorkspace,root,skillsCliSpec,textPlanLines} from '../lib/cli/core.mjs';
 import {HARNESS_PATHS,installationScopes,installTargets,installTargetInfo,isOwnTarget,storageGroups,directoryIdentity,harnessAuditDirs,harnessReadDirs,harnessSyncZones,legacyHarnessDirs,scanHarnessInstallations,scanHarnessSkills,scanTargetInstallations,zoneFolderOf,syncVisibility,visibilityLine,visibleHarnesses} from '../lib/harness-paths.mjs';
+import {skipSkillCopyEntry} from '../lib/hashing.mjs';
 import {observeInstalledSkill} from '../lib/install-observation.mjs';
 import {detectDrift,installationState,installedSkillProbe,renamedAwayCandidate} from '../lib/drift.mjs';
-import {loadWorkspace,normalizedBundleHash,validateWorkspace} from '../lib/workspace.mjs';
+import {loadWorkspace,normalizedBundleHash,offBundleMember,validateWorkspace} from '../lib/workspace.mjs';
 import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {listMemberDirs} from './ingest.mjs';
-import {assertSyncEligible,syncSkillToHarnesses} from './sync.mjs';
-import {inspectSkill,scanBlocked,scanFields,scanReview} from '../lib/scan-state.mjs';
+import {assertSyncEligible,syncDestinationIdentities,syncSkillToHarnesses} from './sync.mjs';
+import {exactScanHash,inspectSkill,scanBlocked,scanFields,scanReview} from '../lib/scan-state.mjs';
 import {backupPlan} from '../lib/target-install.mjs';
 import {compareSides,directorySide} from '../lib/copy-diff.mjs';
 import {INSTALL_STATE_LABELS} from '../lib/install-state-labels.mjs';
@@ -40,7 +41,6 @@ export function observedTargetInstall(target,name){
   const zone=installTargetInfo(target==='codex'?'agents':target)?.destination;
   return zone?observeInstalledSkill(zone,name):'unverified';
 }
-// Shared by update selection and refusal guidance; physical aliases are deduplicated by the scanner.
 export function divergentHarnessCopies(record){
   const expected=normalizedBundleHash(record.dir);
   return scanHarnessSkills().filter(copy=>copy.name===record.manifest.name&&normalizedBundleHash(copy.dir)!==expected);
@@ -86,7 +86,9 @@ function assessDirectInstall(skillRecord,target,installations){
   if(isUnusableInstall(existing.kind))return {target,action:'skip',divergent:existing.kind==='invalid',reason:`${existing.kind} installation; preview a replacement with backup: pitbox sync ${name} --target ${target} --replace-divergent. Repair or move linked or unreadable folders out of the harness folder yourself before retrying pitbox sync ${name} --target ${target}.`};
   try{
     const probe=installedSkillProbe(fs.readFileSync(path.join(existing.realpath,'SKILL.md'),'utf8'));
-    const drift=detectDrift({installedVersion:probe.version,registryVersion:String(skillRecord.manifest.version),installedSkillSha:normalizedBundleHash(existing.realpath),registrySkillSha:normalizedBundleHash(skillRecord.dir)});
+    const hashOptions={skip:isOwnTarget(target)?undefined:skipSkillCopyEntry};
+    const drift=detectDrift({installedVersion:probe.version,registryVersion:String(skillRecord.manifest.version),
+      installedSkillSha:normalizedBundleHash(existing.realpath,hashOptions),registrySkillSha:normalizedBundleHash(skillRecord.dir,hashOptions)});
     if(!drift)return {target,action:'already-installed'};
     if(drift?.direction==='behind'&&drift.kind==='version')return {target,action:'refresh'};
     return {target,action:'skip',divergent:true,reason:installConflictGuidance(skillRecord,[target],installations,`pitbox sync ${name} --target ${(target==='codex'?'agents':target)} --yes`)};
@@ -97,16 +99,13 @@ function loadGovernedIndex(rs){
   for(const r of rs)if(r.manifest?.name)idx.set(r.manifest.name,r);
   return idx;
 }
-// Registry content hash for all installable files, not only SKILL.md.
 function loadRegistryContentHashMap(rs,options){
   const idx=new Map();
   for(const record of rs)if(record.manifest?.name&&!record.invalid)idx.set(record.manifest.name,normalizedBundleHash(record.dir,options?{...options,skillText:record.skillText}:undefined));
   return idx;
 }
-// Per-copy drift probe for ONE harness installation of a governed skill.
 // Junctions are drift-free by construction (they point INTO the workspace):
 // reading them would be wasted work and false alarms.
-// Returns {drift: {...}|null, installed:{version,sha_match}} for copy-kind entries.
 function probeCopyDrift({harnessId,entry,registryContentSha,registryVersion,allowLinks=false}){
   const phe=entry.perHarness[harnessId];
   if(!phe)return {drift:null,installed:null};
@@ -140,6 +139,7 @@ function auditWorkspace(opts){
     requireValidWorkspace(v,opts.json);
   }
   const governed=loadGovernedIndex(rs);
+  const offRecords=rs.filter(record=>record.manifest?.enabled===false);
   const normalizedSkills=new Map();
   const registryContentHashes=loadRegistryContentHashMap(rs,{normalizedSkills});
   const dirs=harnessAuditDirs();
@@ -189,12 +189,13 @@ function auditWorkspace(opts){
   for(const name of names){
     const e=scan.get(name);
     const g=governed.get(name);
+    const enabled=g?g.manifest.enabled!==false:null;
+    const blockedByOff=g&&enabled?offBundleMember(g,offRecords)?.manifest.name:undefined;
     const installedIds=e?dirs.map(([id])=>id).filter(id=>e.perHarness[id]):[];
     const legacyIds=e?Object.keys(e.perHarness).filter(isLegacyInstallId):[];
     const declared=g?groups.filter(group=>(g.manifest.targets||[]).some(id=>id===group.id||group.members.includes(id))).map(group=>({...group,shared_with:group.members})):[];
     const coverage=g?{installed:declared.filter(scope=>scope.shared_with.some(id=>installedIds.includes(id))).length,total:declared.length}:null;
     let status='disabled-leftover';
-    // Content-drift probe: only governed skills, only copy-kind harness entries.
     let drift=null;
     const installed={};
     if(g&&e){
@@ -218,10 +219,9 @@ function auditWorkspace(opts){
       const copy=targetEntry?.perHarness[target.id],observed=probe(copy);
       const kind=observed.reason&&copy?.kind!=='broken'?'invalid':copy?.kind||'missing';
       const drift=g&&copy&&!observed.reason?detectDrift({installedVersion:observed.version,registryVersion:String(g.manifest.version),installedSkillSha:observed.sha,registrySkillSha:registryContentHashes.get(name)}):null;
-      const declared=g?.manifest.lifecycle==='active'&&target.visible_to.some(id=>(g.manifest.targets||[]).includes(id)&&!served.has(id));
+      const declared=enabled&&g?.manifest.lifecycle==='active'&&target.visible_to.some(id=>(g.manifest.targets||[]).includes(id)&&!served.has(id));
       return [target.id,{kind,state:installationState({kind,governed:!!g,declared,drift}),reason:observed.reason||null,drift,...(drift?changedFiles(g,copy):{}),installed_version:observed.version??null,registry_version:g?String(g.manifest.version):null,visible_to:target.visible_to}];
     }));
-    // Preserve compatibility status names, derived from all six targets.
     const states=Object.values(targets).map(target=>target.state);
     const actual=Object.values(targets).filter(target=>!['missing','linked'].includes(target.kind));
     if(!name.startsWith(DISABLED_PREFIX)){
@@ -233,7 +233,7 @@ function auditWorkspace(opts){
       else status=states.includes('missing')?'partial':'consistent';
     }
     drift=Object.values(targets).find(target=>target.drift)?.drift??null;
-    skills.push({name,targets,coverage,also_visible_to:alsoVisible,kind:e?Object.fromEntries(installedIds.map(id=>[id,e.perHarness[id].kind])):{},legacy_present:legacyIds,realpaths:e?[...e.realpaths]:[],registry:{path:g?g.relDir:null,lifecycle:g?.manifest.lifecycle??null,version:g?String(g.manifest.version):null,targets:g?.manifest.targets??null},present:installedIds,installed,status,version_checked:true,drift});
+    skills.push({name,targets,coverage,also_visible_to:alsoVisible,kind:e?Object.fromEntries(installedIds.map(id=>[id,e.perHarness[id].kind])):{},legacy_present:legacyIds,realpaths:e?[...e.realpaths]:[],registry:{path:g?g.relDir:null,lifecycle:g?.manifest.lifecycle??null,enabled,...(blockedByOff?{blocked_by_off:blockedByOff}:{}),version:g?String(g.manifest.version):null,targets:g?.manifest.targets??null},present:installedIds,installed,status,version_checked:true,drift});
   }
   const counts={};for(const s of skills)counts[s.status]=(counts[s.status]||0)+1;
   const driftCounts={};
@@ -246,7 +246,6 @@ function auditWorkspace(opts){
     if(s.status==='ungoverned'||s.status==='registry-only')continue;
     if(s.present.length===1)only[`${s.present[0]}-only`]=(only[`${s.present[0]}-only`]||[]).concat(s.name);
   }
-  // Both terminal and JSON views use the same library-router inspection.
   const routerGuarantee=(()=>{
       const checked=[];
       for(const s of skills){
@@ -401,63 +400,90 @@ export async function harnessSyncCommand(opts){
     }catch(error){
       if(error.code!=='scan-limit')throw error;
       limited.add(record.manifest.name);
-      scanErrors.push({code:'scan-limit',message:error.message});
+      scanErrors.push(batchError('scan-limit',error.message,'Reduce the source size or depth, then preview sync again.',{skill:record.manifest.name}));
     }
   }
   if(scanErrors.length)process.exitCode=1;
   plan=plan.map(pair=>limited.has(pair.skill)&&['install','refresh'].includes(pair.action)?{...pair,action:'skip (scan-limit)'}:pair);
-  const todo=plan.filter(p=>p.action==='install');
-  const refresh=plan.filter(p=>p.action==='refresh');
+  const changes=plan.filter(pair=>['install','refresh'].includes(pair.action));
+  const scopeReview=scanReview(scanned,opts,{beforeSync:true,strictSkills:new Set(changes.map(pair=>pair.skill))});
+  const blocks=new Map();
+  for(const error of scopeReview.errors)if(!blocks.has(error.skill))blocks.set(error.skill,error);
+  const mutating=changes.filter(pair=>!blocks.has(pair.skill));
+  const limitedItems=scanErrors.map(error=>batchItem({skill:error.skill},'skipped',error));
+  const blockedItems=changes.filter(pair=>blocks.has(pair.skill)).map(pair=>
+    batchItem({skill:pair.skill,target:zoneFolderOf(pair.harness)},'failed',blocks.get(pair.skill)));
   const ahead=plan.filter(p=>p.action.startsWith('skip (ahead'));
   const content=plan.filter(p=>p.action.startsWith('skip (content-diverged'));
   const incompatible=plan.filter(p=>p.action==='skip (incompatible)');
   const legacy=plan.filter(p=>p.action.startsWith('skip (legacy-only'));
   const invalid=plan.filter(p=>p.action==='skip (broken-or-invalid install)');
-  const mutating=[...todo,...refresh];
   const warnings=[...ahead.map(pair=>({type:'ahead-skip',message:`${pair.skill} in ${pair.harness} is newer than the registry`})),...content.map(pair=>({type:'content-diverged',message:`${pair.skill} in ${pair.harness} differs without a clear version direction`})),...incompatible.map(pair=>({type:'incompatible',message:`${pair.skill} does not target ${pair.harness}`})),...legacy.map(pair=>({type:'legacy-only',message:`${pair.skill} has a legacy ${pair.harness} copy; review it before a universal install`})),...invalid.map(pair=>({type:'invalid-install',message:`${pair.skill} in ${pair.harness} has a broken link or missing SKILL.md`})),...ungovernedWarns.map(name=>({type:'ungoverned',message:`${name} needs adoption before sync`}))];
-  const summary={install:todo.length,refresh:refresh.length,ahead:ahead.length,content_diverged:content.length,incompatible:incompatible.length,legacy:legacy.length,invalid:invalid.length,ungoverned:ungovernedWarns.length,scan_limited:plan.filter(pair=>pair.action==='skip (scan-limit)').length,unchanged:plan.filter(pair=>pair.action==='none').length};
-  // Review the full scope, but strict blocks only Skills this plan will install or refresh.
-  const scopeReview=scanReview(scanned,opts,{beforeSync:true,strictSkills:new Set(mutating.map(pair=>pair.skill))});
+  const summary={install:mutating.filter(pair=>pair.action==='install').length,refresh:mutating.filter(pair=>pair.action==='refresh').length,ahead:ahead.length,content_diverged:content.length,incompatible:incompatible.length,legacy:legacy.length,invalid:invalid.length,ungoverned:ungovernedWarns.length,scan_limited:plan.filter(pair=>pair.action==='skip (scan-limit)').length,unchanged:plan.filter(pair=>pair.action==='none').length};
   const scans=new Map(scanned.map(unit=>[unit.name,unit]));
   const planRows=plan.map(pair=>({type:pair.action,...pair.scope,target:`${pair.skill} -> ${pair.scope.target}`,...(pair.action==='refresh'?{backup_dir:scan.get(pair.skill)?.perHarness[pair.harness]?.kind==='copy'?backupPlan(pair.skill,pair.scope.target):null,backup_note:'Installed copies are preserved; links are not backed up.'}:{}),...(scans.has(pair.skill)?scanFields(scans.get(pair.skill)):{})}));
   const scanWarnings=scopeReview.warnings;
-  if(scopeReview.errors.length&&scanBlocked('harness sync',opts,{...scopeReview,errors:[...scanErrors,...scopeReview.errors],warnings:[...warnings,...scanWarnings]},planRows,{summary,visibility:syncVisibility(targets)}))return;
   const allWarnings=[...warnings,...scanWarnings];
-  if(opts.json&&!opts.yes){emit(envelope({command:'harness sync',plan:planRows,errors:scanErrors,warnings:allWarnings,data:{summary,visibility:syncVisibility(targets)}}));return;}
+  const pending=[...new Set(mutating.map(pair=>pair.skill))].map(name=>{
+    const targets=mutating.filter(pair=>pair.skill===name).map(pair=>pair.harness);
+    return {name,targets,expectedHash:exactScanHash(governed.get(name).dir),expectedDestinations:syncDestinationIdentities(name,targets.map(target=>zoneFolderOf(target)))};
+  });
+  const items=[...limitedItems,...blockedItems],visibility=syncVisibility(targets);
+  const planRef=planReference('harness sync',{pending,targets,plan:planRows,scans:scanned.map(unit=>[unit.name,unit.hash]),items});
+  const preview={command:'harness sync',plan:planRows.filter((_,index)=>!blocks.has(plan[index].skill)||
+    !['install','refresh'].includes(plan[index].action)),errors:scanErrors,warnings:allWarnings,data:{summary,visibility,plan_ref:planRef,items}};
+  if(opts.yes&&opts.expect!==undefined&&opts.expect!==planRef){
+    const diagnostic=batchError('plan-stale','The Agent sync plan changed.',
+      'Preview Agent sync again and use the new plan reference.',{source:'Agent sync'});
+    throw Object.assign(new Error(diagnostic.message),diagnostic);
+  }
+  checkPlanReference(opts,planRef);
+  if(!mutating.length&&blocks.size&&scanBlocked('harness sync',opts,{...scopeReview,errors:[...scanErrors,...scopeReview.errors],warnings:allWarnings},planRows,preview.data))return;
+  if(opts.json&&!opts.yes){emit(envelope(preview));return;}
   if(!opts.json){
-    for(const error of scanErrors)console.error(`ERROR ${error.message}`);
+    for(const {error} of items)console.error(`ERROR ${error.skill}: ${error.code}: ${error.message}\nTIP: ${error.hint}`);
     for(const name of ungovernedWarns)console.log(`WARN ungoverned, run adopt first: ${name}`);
     console.log(`\nPLAN: ${summary.install} install(s), ${summary.refresh} refresh(s), ${summary.unchanged} already-consistent pairs, ${summary.ahead} ahead-skip(s), ${summary.content_diverged} content conflicts, ${summary.legacy} legacy-only, ${summary.invalid} broken/invalid, ${summary.incompatible} incompatible, ${summary.ungoverned} ungoverned`);
-    for(const pair of plan)console.log(`  ${pair.skill.padEnd(40)} -> ${pair.scope.label} ${pair.action}`);
+    const lines=preview.plan.map(row=>`PLAN ${row.type}: ${row.target} (${row.label})`);
+    report(opts,preview,textPlanLines({...preview,warnings:[]},lines,{applied:opts.yes||!mutating.length}));
     for(const line of scopeReview.notableLines)console.log(line);
     console.log(visibilityLine(syncVisibility(targets)));
     if(ahead.length)console.log(`NOTE: ${new Set(ahead.map(pair=>pair.skill)).size} skill(s) have copies newer than the registry. They are excluded from refresh; use pitbox update <name> to bring the registry forward.`);
   }
   if(!mutating.length){
     report(opts,
-      {command:'harness sync',actions:[],errors:scanErrors,warnings:allWarnings,data:{summary,visibility:syncVisibility(targets)}},
+      {command:'harness sync',actions:[],errors:scanErrors,warnings:allWarnings,data:{summary,visibility,plan_ref:planRef,items}},
       scanErrors.length?`\nPARTIAL ${scanErrors.length} Skill(s) exceeded scan limits; 0 changes.`:`\nPASS already consistent: ${plan.length} skill-harness pair(s), 0 changes; no ops entries written (idempotent).`
     );
     return;
   }
-  if(!opts.json){console.log(`\nWill run ${mutating.length} skill-harness pair(s) via npx ${skillsCliSpec} add (ahead-copies excluded).`);if(!await confirm(`Execute harness sync plan?${scopeReview.question}`))return;}
-  const actions=[],errors=[...scanErrors],appliedScanWarnings=[];
-  for(const skillName of [...new Set(mutating.map(p=>p.skill))]){
+  if(!opts.json){
+    console.log(`\nWill run ${mutating.length} skill-harness pair(s) via npx ${skillsCliSpec} add (ahead-copies excluded).`);
+    if(!await confirm('Execute harness sync plan?'))return;
+  }
+  const actions=[],errors=[...scanErrors,...blocks.values()],appliedScanWarnings=[];
+  for(const {name:skillName,targets:tg,expectedDestinations,expectedHash} of pending){
     const r=governed.get(skillName);
-    const tg=[...new Set(mutating.filter(p=>p.skill===skillName).map(p=>p.harness))];
-    const isRefresh=refresh.some(p=>p.skill===skillName);
+    const isRefresh=mutating.some(pair=>pair.skill===skillName&&pair.action==='refresh');
     try{
-      const result=await syncSkillToHarnesses(r,v,tg,{command:isRefresh?'harness sync refresh':'harness sync',exactTargets:true,jsonMode:!!opts.json,quietScan:true,scanOptions:opts});
+      const result=await syncSkillToHarnesses(r,v,tg,{command:isRefresh?'harness sync refresh':'harness sync',exactTargets:true,jsonMode:!!opts.json,confirmed:true,quietScan:true,scanOptions:opts,expectedDestinations,expectedHash});
       if(result){
         actions.push({type:isRefresh?'refresh':'install',target:skillName,result:'completed',observed:result.observed,backups:result.backups||[]});
+        for(const target of result.targets)items.push(batchItem({skill:skillName,target},'succeeded'));
         appliedScanWarnings.push(...(result.scanWarnings||[]));
       }
-    }catch(error){errors.push({code:String(error.code||'').startsWith('scan-')?error.code:'sync-failed',message:`${skillName}: ${error.message}`});if(!opts.json)console.error(`FAIL ${skillName}: ${error.message}`);}
+    }catch(error){
+      const code=error.code==='plan-stale'||String(error.code||'').startsWith('scan-')?error.code:'sync-failed';
+      const diagnostic=batchError(code,error.message,error.hint||'Review the Agent destination and preview sync again.',{skill:skillName});
+      errors.push(diagnostic);
+      for(const target of tg)items.push(batchItem({skill:skillName,target},'failed',diagnostic));
+      if(!opts.json)console.error(`${skillName}: ${code}: ${diagnostic.message}\nTIP: ${diagnostic.hint}`);
+    }
   }
   const seen=new Set();
   const envelopeWarnings=allWarnings.concat(appliedScanWarnings).filter(warning=>{const key=JSON.stringify(warning);if(seen.has(key))return false;seen.add(key);return true;});
   report(opts,
-    {command:'harness sync',actions,errors,warnings:envelopeWarnings,data:{summary,visibility:syncVisibility(targets)}},
+    {command:'harness sync',actions,errors,warnings:envelopeWarnings,data:{summary,visibility,plan_ref:planRef,items}},
     `\nSUMMARY: ${actions.length} skill(s) synchronized, ${errors.length} failed, ${summary.unchanged} already consistent; `+
       `ahead-skipped ${summary.ahead}; skipped ungoverned ${summary.ungoverned}`
   );

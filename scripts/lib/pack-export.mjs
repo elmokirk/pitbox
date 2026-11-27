@@ -2,10 +2,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import {readPacks,packName} from './packs.mjs';
-import {loadWorkspace,publishAudit,sha256,bundleHash} from './workspace.mjs';
+import {loadWorkspace,offBundleMember,publishAudit,sha256,bundleHash} from './workspace.mjs';
 import {skillFiles} from './skill-files.mjs';
 import {scanSkillFiles} from './skill-scan.mjs';
-import {lfBytes} from './hashing.mjs';
+import {hashFileEntries,lfBytes} from './hashing.mjs';
 import {leakScan,readDenyTerms,DEFAULT_DENY_TERMS_FILE} from '../commands/export.mjs';
 
 // https://code.claude.com/docs/en/plugins/marketplace-reference (2026-10-22).
@@ -33,6 +33,7 @@ export function readPackReferences(directory){
     packName(member?.name);
     if(names.has(member.name)||typeof member.copied!=='boolean')throw new Error('Invalid or duplicate Pack member');
     names.add(member.name);
+    if(member.bytes_sha256!==undefined&&!/^[a-f0-9]{64}$/.test(member.bytes_sha256))throw new Error('Invalid Pack member byte hash');
     if(!member.copied)validatePackReference(member);
   }
   return {members:doc.members,sha256:sha256(text)};
@@ -59,6 +60,13 @@ export function buildPackExport(root,name,{owner,repo,license,copyExternal=false
   for(const name of [...pack.members].sort()){
     const matches=records.filter(record=>record.manifest?.name===name),record=matches[0];
     if(matches.length!==1){error('missing-member',`${name}: missing or ambiguous member`);continue;}
+    const off=offBundleMember(record,records);
+    if(off){
+      const code='off-skill';
+      const hint='Run pitbox activate '+off.manifest.name+' to review turning it on, then preview the export again.';
+      warnings.push({type:code,code,skill:name,message:code+': '+name+' is excluded from export because '+off.manifest.name+' is Off. '+hint,hint});
+      continue;
+    }
     const bundleRecords=records.filter(other=>other===record||inside(record.dir,other.dir));
     const auditErrors=bundleRecords.flatMap(other=>publishAudit(root,other,{byName}).errors.map(message=>`${other.manifest?.name}: ${message}${message==='publication is private'?`; review privacy, then run pitbox provenance set ${other.manifest.name} --publication eligible --json`:message==='external layer requires origin_url'?`; if you own this Skill, review it, then run pitbox provenance set ${other.manifest.name} --layer internal --handle <public-handle> --json`:''}`));
     for(const message of auditErrors)error('publish-blocked',message);
@@ -95,10 +103,11 @@ export function buildPackExport(root,name,{owner,repo,license,copyExternal=false
       if(file.size>1024*1024||(bytesTotal+=file.size)>32*1024*1024){error('unsafe-bundle',`${name}: export exceeds 1 MiB per file or 32 MiB total`);break;}
       const abs=path.join(record.dir,file.path),stat=fs.lstatSync(abs);
       if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw new Error(`${name}: bundle changed during export`);
-      const bytes=fs.readFileSync(abs);
+      const bytes=lfBytes(fs.readFileSync(abs));
       bundleFiles.set(file.path,bytes);files.set(`skills/${name}/${file.path}`,bytes);
     }
     // Inspect the exact copied bytes, rather than a separate read of the source tree.
+    member.bytes_sha256=hashFileEntries(bundleFiles);
     const scan=scanSkillFiles(bundleFiles);
     for(const finding of scan.findings)warnings.push({type:'scan-finding',message:`${name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}`,skill:name,...finding});
     if(scan.summary.high&&!allowFindings)error('scan-high',`${name}: ${scan.summary.high} high scan finding(s); review or supply --allow-findings <reason>`);

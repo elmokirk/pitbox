@@ -189,7 +189,7 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
                   const planned=parseSkill(before.text);planned.frontmatter.description=args.at(-1);planned.frontmatter.metadata.version=after.version;
                   expect(parseSkill(after.text)).toEqual(planned);expect(after.version).not.toBe(before.version);expect(after.lifecycle).toBe(before.lifecycle);
                 }
-                else {expect(after.text).toBe(before.text);expect(after.lifecycle).toBe(mode==='activate'?'active':'in-progress');}
+                else {expect(after.text).toBe(before.text);expect(after.lifecycle).toBe(mode==='activate'?'active':'inbox');}
               });
               if(mode==='edit'){
                 staleApply=applyArgs;

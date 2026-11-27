@@ -1,4 +1,3 @@
-// pitbox diff: read-only comparison of the workspace copy with an installed copy.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fail,root,report} from '../lib/cli/core.mjs';
@@ -9,7 +8,6 @@ import {compareSides,directorySide} from '../lib/copy-diff.mjs';
 
 const USAGE='pitbox diff <name> --target <target> [--json] | pitbox diff <name> --path <folder> [--json]';
 
-// Use the same folder targets as sync; Codex remains an alias for shared agents.
 function comparedDirectory(name,opts){
   if(Boolean(opts.target)===Boolean(opts.path))fail(`Choose exactly one comparison side. Usage: ${USAGE}`);
   if(opts.target){

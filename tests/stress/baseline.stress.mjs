@@ -51,6 +51,32 @@ scenario('add-install-recovery-5',{count:25,installed:true},f=>{
   for(const [dir,hash] of neighbors)expect(hashTree(dir)).toBe(hash);
   return {recovery_cycles:5,early_failures:2,partial_failures:3};
 });
+scenario('activate-library-20',{count:20},f=>{
+  fs.writeFileSync(path.join(f.root,'registry/libraries.yaml'),'schema_version: 1\nlibraries:\n  fixture-library: {description: Synthetic}\n');
+  const active=path.join(f.root,'skills/active/meta'),inbox=path.join(f.root,'skills/inbox/meta');
+  fs.mkdirSync(inbox,{recursive:true});
+  for(const name of fs.readdirSync(active)){
+    const file=path.join(active,name,'skill.yaml');
+    const manifest=YAML.parse(fs.readFileSync(file,'utf8'));
+    fs.writeFileSync(file,YAML.stringify({...manifest,lifecycle:'inbox',library:'fixture-library'}));
+    fs.renameSync(path.join(active,name),path.join(inbox,name));
+  }
+  const result=f.apply(['activate','--library','fixture-library']);
+  expect(result.data.items).toHaveLength(20);
+  expect(result.data.items.every(item=>item.status==='succeeded')).toBe(true);
+  expect(fs.readdirSync(inbox)).toHaveLength(0);
+  return {activated:20};
+});
+
+scenario('off-excluded-from-bulk-sync',{count:25},f=>{
+  const name='generated-0000';
+  f.apply(['deactivate',name,'--require-plan']);
+  const result=f.run(['sync-all','--target','pi']);
+  const planned=new Set(result.plan.flatMap(step=>step.skills||[]));
+  expect(planned.size).toBe(24);
+  expect(planned.has(name)).toBe(false);
+  return {eligible:planned.size,off:1};
+});
 scenario('pack-unchanged-25',{count:1},f=>{
   f.apply(['pack','create','same-pack','--members','generated-0000']);
   const file=path.join(f.root,'registry/packs.yaml'),ops=path.join(f.root,'registry/operations.jsonl');
@@ -87,6 +113,27 @@ scenario('renamed-source-update',{count:1},f=>{
   expect(f.run([...args,'--yes','--expect',checked.data.plan_ref]).data.updated).toBe(1);
   expect(f.run([...args,'--check']).plan[0].changed).toBe(false);
 });
+scenario('provenance-intake-100',{count:0},f=>{
+  const source=path.join(f.base,'intake');
+  for(let i=0;i<100;i++)writeSkill(path.join(source,`source-${i}`),`incoming-${i}`);
+  const result=f.apply(['ingest-from',source]);
+  expect(result.data.staged).toBe(100);
+  const ledger=YAML.parse(fs.readFileSync(path.join(f.root,'ingest/ledger.yaml'),'utf8'));
+  const digests=new Set();
+  for(const entry of ledger.entries){
+    const name=entry.candidate_name;
+    const manifest=YAML.parse(fs.readFileSync(path.join(f.root,entry.promoted_to,'skill.yaml'),'utf8'));
+    const provenance=manifest.provenance_meta;
+    expect(provenance).toMatchObject({
+      upstream_name:name,upstream_path:name.replace('incoming-','source-'),source_owner:null,
+      source_digest:{algorithm:'sha256',value:expect.stringMatching(/^[a-f0-9]{64}$/)},
+      reviewed:{scan_fingerprint:expect.stringMatching(/^[a-f0-9]{64}$/)}
+    });
+    digests.add(provenance.source_digest.value);
+  }
+  expect(digests.size).toBe(100);
+  return {sources:100};
+});
 scenario('source-copies-25',{count:1},f=>{
   const source=path.join(f.base,'source-copies');
   for(let i=0;i<25;i++){
@@ -98,7 +145,7 @@ scenario('source-copies-25',{count:1},f=>{
   expect(preview.plan.filter(item=>item.type==='stage').map(item=>item.target)).toEqual(['selected-tool']);
   const result=f.run([...args,'--yes','--expect',preview.data.plan_ref]);
   expect(result.data.staged).toBe(1);
-  expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/selected-tool/SKILL.md'),'utf8')).toContain('name: selected-tool');
+  expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/selected-tool/SKILL.md'),'utf8')).toContain('name: selected-tool');
 });
 scenario('audit-500x6',{count:500,installed:true},f=>{
   const result=f.run(['harness','audit']);expect(result.ok).toBe(true);
@@ -113,7 +160,9 @@ scenario('audit-1500x6',{count:1500,installed:true},f=>{
   for(const skill of generated)expect(Object.values(skill.targets).every(target=>target.state==='in_sync'&&target.drift===null)).toBe(true);
 });
 scenario('sync-100x3',{count:100},f=>{
-  f.apply(['sync-all','--target','agents,claude-code,pi']);
+  const {data}=f.apply(['sync-all','--target','agents,claude-code,pi']);
+  expect(data.items).toHaveLength(300);
+  expect(data.items.every(item=>item.status==='succeeded'&&item.skill&&!item.error)).toBe(true);
   for(const id of ['agents','claude-code','pi']){
     const target=f.targets.find(target=>target.id===id);
     expect(fs.readdirSync(target.destination).filter(name=>name.startsWith('generated-'))).toHaveLength(100);
@@ -152,11 +201,39 @@ scenario('adopt-50',{foreign:50},f=>{
   expect(f.run(['status']).data.skills.filter(skill=>skill.name.startsWith('foreign-'))).toHaveLength(50);
 });
 scenario('mcp-registry',{count:100},f=>{
-  const replies=f.mcp([{method:'initialize'},{method:'tools/list'},{method:'tools/call',params:{name:'registry_status'}}]);
-  expect(replies[1].result.tools.some(tool=>tool.name==='registry_status')).toBe(true);
-  expect(replies[1].result.tools.some(tool=>tool.name==='request_status')).toBe(true);
-  expect(JSON.parse(replies[2].result.content[0].text)).toMatchObject({total:100,source:'live',stale:false});
+  const name='generated-0000';
+  const source=path.join(f.root,'skills/active/meta',name);
+  const [claude,agents]=f.targets;
+  const copies=[claude,agents].map(target=>path.join(target.destination,name));
+  for(const copy of copies)fs.cpSync(source,copy,{recursive:true});
+  fs.writeFileSync(path.join(copies[1],'near-limit.txt'),'divergent copy');
+  const before=hashTree(f.home);
+  const call=(name,args)=>({method:'tools/call',params:{name,arguments:args}});
+  const read=reply=>JSON.parse(reply.result.content[0].text);
+  const requests=Array.from({length:6},(_,i)=>call('lifecycle_request',{
+    action:'sync',skill:'generated-000'+i,targets:['pi']
+  }));
+  const [,list,status,search,...queued]=f.mcp([
+    {method:'initialize'},{method:'tools/list'},call('registry_status'),call('registry_search',{query:name,k:1}),...requests
+  ]);
+  expect(list.result.tools).toHaveLength(8);
+  expect(read(status)).toMatchObject({total:100,source:'live',stale:false});
+  expect(read(search)).toMatchObject({data:{results:[{
+    name,scope:'global',origin_url:'https://github.com/example/skills',
+    copies:copies.map((_,index)=>({copy_id:expect.stringMatching(/^[a-f0-9]{24}$/),matches_canonical:index===0}))
+  }]}});
+  const ids=queued.slice(0,5).map(reply=>{
+    const receipt=read(reply);
+    expect(receipt).toMatchObject({queued:true,request_id:expect.any(String)});
+    return receipt.request_id;
+  });
+  expect(new Set(ids).size).toBe(5);
+  expect(read(queued[5])).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
+  const pending=f.mcp(ids.map(id=>call('request_status',{id}))).map(read);
+  expect(pending).toEqual(ids.map(id=>expect.objectContaining({id,action:'sync',status:'pending',completed:false})));
+  expect(hashTree(f.home)).toBe(before);
   expect(fs.existsSync(path.join(f.root,'registry/install-status.json'))).toBe(false);
+  return {pending:pending.length,rate_limited:1};
 });
 scenario('refresh-100-backups',{count:100},f=>{
   const target=f.targets.find(target=>target.id==='pi');

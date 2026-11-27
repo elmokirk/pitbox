@@ -2,7 +2,7 @@ import { stagedInstallPreview } from '../../utils/stagedInstall'
 import { installTargets } from '../../../../scripts/lib/harness-paths.mjs'
 import { WORKSPACE } from '../../utils/pitbox'
 import { PLAN_REF_RE } from '#shared/constants'
-import { actionArgs, localOnly, readIntentBody, runSkillctl, registry, skillScan, previousTargets } from '../../utils/pitbox'
+import { actionArgs, localOnly, orderedWorkspaceOperation, readIntentBody, runSkillctl, registry, skillScan, previousTargets } from '../../utils/pitbox'
 import { requesterLabel } from '#shared/requestFeedback'
 import { runAction } from '../../utils/editAction'
 import { scanForView } from '../../utils/pitbox'
@@ -14,7 +14,7 @@ export default defineEventHandler(async event => {
   const { intent, args, legacy } = await actionArgs(body.intent)
   if (intent.kind === 'adoptSelected') {
     const result = await runSkillctl([...args, '--require-plan', '--json'], 120000, true)
-    return { ...adoptionPreview(result), intent }
+    return { ...adoptionPreview(result, intent.acceptFindings), intent }
   }
   if (intent.kind === 'updateAll') {
     const result = await runSkillctl([...args, '--check', '--json'], 300000, true)
@@ -22,10 +22,14 @@ export default defineEventHandler(async event => {
     const planRef = result.data?.plan_ref
     if (!empty && (typeof planRef !== 'string' || !PLAN_REF_RE.test(planRef))) throw createError({ statusCode: 502, statusMessage: 'CLI returned no verifiable plan' })
     const plan = result.plan.map(entry => { const row = entry as Record<string, unknown>; return { ...row, scan: scanForView(row.scan) } })
-    return { intent, plan, warnings: result.warnings, plan_ref: empty ? '' : planRef, blocked: empty || !result.ok || result.errors.length > 0 || plan.some(row => row.scan && 'summary' in row.scan && row.scan.summary.high > 0), update: { total: empty ? 0 : result.data?.total, checked: empty ? 0 : result.data?.checked, repos: result.data?.repos || [], errors: result.errors } }
+    const blocked = empty || result.errors.some(error => (error as { code?: string } | null)?.code === 'scan-high') ||
+      plan.some(row => row.scan && 'summary' in row.scan && row.scan.summary.high > 0)
+    return { intent, plan, warnings: result.warnings, items: result.data?.items, plan_ref: empty ? '' : planRef, blocked,
+      update: { total: empty ? 0 : result.data?.total, checked: empty ? 0 : result.data?.checked, repos: result.data?.repos || [], errors: result.errors } }
   }
   if (intent.kind === 'manageInstall' && intent.activateFirst) return stagedInstallPreview(WORKSPACE, intent, installTargets())
-  const { result } = await runAction(body.intent, [...(legacy ? ['--require-plan'] : []), '--json'], 120000)
+  const run = () => runAction(body.intent, [...(legacy ? ['--require-plan'] : []), '--json'], 120000)
+  const { result } = await (intent.kind === 'activateBatch' ? orderedWorkspaceOperation(run) : run())
   if (intent.kind === 'edit' || intent.kind === 'editDescription') result.plan = result.plan.map(entry => {
     const row = entry as Record<string, unknown>
     return { ...row, scan: scanForView(row.scan) }
@@ -43,5 +47,5 @@ export default defineEventHandler(async event => {
   }
   if (intent.kind === 'edit' || intent.kind === 'editDescription') return { plan: result.plan, warnings: result.warnings, plan_ref: planRef, intent, blocked: !result.ok }
   // This local view must show the actual destination and shared paths before approval.
-  return { ...(intent.kind === 'ingest' ? { conflicts: importConflicts(result.data?.conflicts) } : {}), ...(intent.kind === 'adoptAll' ? { adoption: { adoptable: result.data?.adoptable || 0, skipped: result.data?.skipped || [], remaining: result.data?.remaining || 0 } } : {}), ...(previous ? { previous_targets: previous } : {}), ...(scan ? { scan } : {}), plan: result.plan, warnings: result.warnings, plan_ref: planRef, intent, requested_mode: result.data?.requested_mode, invocation: result.data?.invocation }
+  return { ...(intent.kind === 'ingest' ? { conflicts: importConflicts(result.data?.conflicts) } : {}), ...(intent.kind === 'adoptAll' ? { adoption: { adoptable: result.data?.adoptable || 0, skipped: result.data?.skipped || [], remaining: result.data?.remaining || 0 } } : {}), ...(previous ? { previous_targets: previous } : {}), ...(scan ? { scan } : {}), plan: result.plan, warnings: result.warnings, items: result.data?.items, plan_ref: planRef, intent, requested_mode: result.data?.requested_mode, invocation: result.data?.invocation }
 })

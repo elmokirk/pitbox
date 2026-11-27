@@ -1,8 +1,42 @@
-// Ingest ledger (ingest/ledger.yaml): ingest-from records each staged Skill, update reads the recorded source.
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import YAML from 'yaml';
 import {atomicWriteFile} from './concurrency.mjs';
-import {readYaml} from './workspace.mjs';
+import {hashFile,readBoundedFile,sha256,walkFiles} from './hashing.mjs';
+import {parseSkill,readYaml} from './workspace.mjs';
+import {normalizeInput} from './input-normalizer.mjs';
+import {MAX_FILES,MAX_DEPTH} from './skill-scan.mjs';
+
+export const relativeSourcePath=(root,dir)=>path.relative(root,dir).split(path.sep).join('/')||'.';
+
+export function sourceBytesDigest(dir,{maxFiles=MAX_FILES+1,maxDepth=MAX_DEPTH}={}){
+  const files=[];
+  walkFiles(dir,(file,entry)=>{
+    if(entry.isFile())files.push([relativeSourcePath(dir,file),hashFile(file)]);
+  },{skip:entry=>['.git','node_modules','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc'),maxFiles,maxDepth});
+  files.sort(([a],[b])=>Buffer.compare(Buffer.from(a),Buffer.from(b)));
+  return sha256(JSON.stringify(files));
+}
+
+export function captureSource(dir,{upstreamPath='.',gitDir,ref,url,prefix=null}={}){
+  const fm=parseSkill(readBoundedFile(path.join(dir,'SKILL.md')))?.frontmatter;
+  const author=fm?.metadata?.author??fm?.author;
+  const gitSource=gitDir&&ref&&normalizeInput(url);
+  const log=gitSource?.kind==='github'
+    ?spawnSync('git',['--literal-pathspecs','-C',gitDir,'log','-1','--format=%cI',ref,'--',upstreamPath],
+      {encoding:'utf8',timeout:10000,windowsHide:true})
+    :null;
+  const date=log?.status===0?Date.parse(log.stdout.trim()):NaN;
+  return {
+    upstream_name:typeof fm?.name==='string'?fm.name.trim():null,
+    upstream_path:upstreamPath,
+    declared_author:typeof author==='string'?author:null,
+    source_owner:gitSource?.kind==='github'?gitSource.owner:null,
+    source_digest:{algorithm:'sha256',value:sourceBytesDigest(dir)},
+    changed_at:Number.isFinite(date)?new Date(date).toISOString():null,
+    prefix
+  };
+}
 
 const LEDGER='ingest/ledger.yaml';
 

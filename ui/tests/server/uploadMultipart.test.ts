@@ -54,9 +54,9 @@ describe('real FormData through the production upload route and guard', () => {
   it('refuses an existing filename without overwriting it and explains the actual conflict', async () => {
     let failure: unknown
     try { await upload(form('demo.zip', 'different content')) } catch (error) { failure = error }
-    expect(failure).toMatchObject({ statusCode: 409, data: { statusMessage: 'Staged file already exists' } })
+    expect(failure).toMatchObject({ statusCode: 409, data: { data: { code: 'duplicate-upload', source: 'demo.zip', message: 'demo.zip is already uploaded.', hint: 'Open Uploaded files to review it, or rename your upload.' } } })
     expect(new Uint8Array(await readFile(path.join(root, 'ingest/raw/demo.zip')))).toEqual(original)
-    expect(actionError(failure)).toBe('Staged file already exists. Open Staged files to review it, or rename your upload.')
+    expect(actionError(failure)).toBe('demo.zip is already uploaded. Open Uploaded files to review it, or rename your upload. (duplicate-upload)')
   })
 
   it('accepts a different filename after the conflict without changing the existing file', async () => {

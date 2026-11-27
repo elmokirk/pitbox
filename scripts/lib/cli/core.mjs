@@ -1,7 +1,7 @@
 import {scanSectionsFirst} from '../scan-report.mjs';
+import {redact} from '../redact.mjs';
 import {readBoundedFile} from '../hashing.mjs';
 import {resolveActor} from '../actor.mjs';
-// Shared CLI bootstrap: workspace root, limits and the error helper used by every command module.
 import fs from 'node:fs';
 import {stdin as input,stdout as output} from 'node:process';
 import readline from 'node:readline/promises';
@@ -10,6 +10,7 @@ import path from 'node:path';
 import {acquireLock,actionLockMessage,ACTION_LOCK_STALE_MS} from '../concurrency.mjs';
 import {findNearCollisions} from '../conflict.mjs';
 import {envelope,emit} from '../json-envelope.mjs';
+import {intakeSourceForOutput,sanitizeOriginUrl} from '../input-normalizer.mjs';
 import {parseFrontmatterLoose} from '../naming.mjs';
 import {loadWorkspace,parseSkill,readYaml,registryFile,sha256} from '../workspace.mjs';
 
@@ -24,11 +25,10 @@ export const GIT_BIN='git';
 export const GIT_CLONE_TIMEOUT_MS=2*60*1000;
 export const SKILLS_CLI_TIMEOUT_MS=3*60*1000;
 export {ACTION_LOCK_STALE_MS} from '../concurrency.mjs';
-export const SKILL_NAME_PATTERN=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+export {SKILL_NAME_RE as SKILL_NAME_PATTERN} from '../skill-name.mjs';
 export const DISABLED_PREFIX='_disabled-';
 export const yes=process.argv.slice(2).includes('--yes');
 
-// Commands throw; main() renders the message (JSON envelope under --json) and sets the exit code.
 export function fail(x,c=1){
   const error=new Error(String(x));
   error.exitCode=c;
@@ -51,12 +51,21 @@ export const records=()=>loadWorkspace(root);
 
 export const nowIso=()=>new Date().toISOString();
 
-export function planReference(command,scope){return sha256(JSON.stringify([command,scope]));}
+// Scope contains stable facts: diagnostic codes and relative source paths, resolved write targets, and no rendered messages or temporary paths.
+export function planReference(command,stableScope){return sha256(JSON.stringify([command,stableScope]));}
 
 export function checkPlanReference(opts,actual){
   if(opts.requirePlan&&!opts.json)fail('--require-plan requires --json');
   if(opts.expect!==undefined&&!/^[0-9a-f]{64}$/.test(String(opts.expect)))fail('--expect requires a 64-character plan_ref');
-  if(opts.yes&&(opts.requirePlan||opts.expect!==undefined)&&opts.expect!==actual)fail('Plan changed or --expect missing; request a fresh preview: '+previewCommand({json:opts.json}));
+  if(opts.yes&&(opts.requirePlan||opts.expect!==undefined)&&opts.expect!==actual){
+    if(opts.acceptFindings)throw Object.assign(new Error('Plan changed after findings review.'),{
+      code:'plan-stale',hint:'Preview again with --accept-findings and apply the new plan.'
+    });
+    const command=opts.json?undefined:previewCommand();
+    const hint=command?'Request a fresh preview: '+command:command===null?windowsCommandUnavailable:
+      'Preview the action again and use the new plan reference.';
+    throw Object.assign(new Error('Plan changed or --expect missing; request a fresh preview.'),{code:'plan-stale',hint});
+  }
 }
 
 export function actionLock(file='ui-actions.lock'){
@@ -67,13 +76,18 @@ export function actionLock(file='ui-actions.lock'){
   return lock;
 }
 
-export function opsLogFile(){return path.join(root,'registry','operations.jsonl');}
+export function opsLogFile(workspaceRoot=root){return path.join(workspaceRoot,'registry','operations.jsonl');}
 
-export function opsAppend({command,skill,harnesses=[],result,actor=resolveActor()}){
+export function opsAppend({command,skill,harnesses=[],result,actor=resolveActor(),reviewed}){
   try{
-    const entry={ts:nowIso(),agent:'pitbox',actor,machine:os.hostname(),command,skill,harnesses,result};
+    const entry={ts:nowIso(),agent:'pitbox',actor,machine:os.hostname(),command,skill,harnesses,result,...(reviewed?{reviewed}:{})};
     fs.appendFileSync(opsLogFile(),JSON.stringify(entry)+'\n','utf8');
-  }catch(e){console.error(`WARN ops log append failed: ${e.message}`);}
+  }catch(error){
+    if(reviewed)throw Object.assign(new Error('Pitbox could not record the findings approval.',{cause:error}),{
+      code:'failed',hint:'Check access to the workspace operations log, then preview again.'
+    });
+    console.error(redact(`WARN ops log append failed: ${error.message}`,{hideUrls:true}));
+  }
 }
 
 export function registryHarnesses(){
@@ -110,8 +124,8 @@ export async function confirm(q){
   finally{rl.close();}
 }
 
-// Keep the plan and the exact apply command visible in every text review.
 const windowsCommandUnavailable='Apply command unavailable on Windows: these arguments cannot be safely quoted for PowerShell, cmd.exe and Git Bash together. Nothing applied. Request the same preview with --json using an argument array (shell: false); review data.plan_ref, then pass the original arguments with --yes --expect <plan_ref> through that array.';
+const unsafeSourceRetry='Use a source without credentials, queries or fragments, then preview again.';
 const shellArgument=value=>{
   if(/^[a-zA-Z0-9_./:=,@+-]+$/.test(value))return value;
   // Double quotes work in PowerShell, cmd.exe and Bash for ordinary paths,
@@ -122,11 +136,32 @@ const shellArgument=value=>{
   return "'"+value.replaceAll("'","'\\''")+"'";
 };
 function previewCommand({json=false,apply=false,args:tokens=process.argv.slice(2)}={}){
+  const [command]=tokens;
+  let intake=command==='add'||command==='ingest-from';
+  const sourceFlag=command==='update'?'--from':command==='provenance'?'--url':null;
+  const input=tokens.filter(token=>token!=='--yes');
   const args=[];
-  for(let i=0;i<tokens.length;i++){
-    const token=tokens[i];
+  for(let i=0;i<input.length;i++){
+    let token=input[i];
     if(token==='--expect'){i++;continue;}
-    if(token==='--yes'||apply&&token==='--check'||!json&&['--json','--require-plan'].includes(token)||token.startsWith('--expect='))continue;
+    if(apply&&token==='--check'||!json&&['--json','--require-plan'].includes(token)||token.startsWith('--expect='))continue;
+    try{
+      if(sourceFlag&&token===sourceFlag){
+        args.push(token);
+        token=sanitizeOriginUrl(input[++i],{allowLocalPath:true});
+      }else if(sourceFlag&&token.startsWith(sourceFlag+'=')){
+        token=sourceFlag+'='+sanitizeOriginUrl(token.slice(sourceFlag.length+1),{allowLocalPath:true});
+      }else if(intake&&i>0){
+        if(/^(-s|--(?:category|rename|skill|install|severity|sort))$/.test(token)){
+          args.push(token);
+          token=input[++i];
+        }else if(!token.startsWith('--')){
+          token=intakeSourceForOutput(token);
+          intake=false;
+        }
+      }
+    }catch{return undefined;}
+    if(token===undefined)return undefined;
     const argument=shellArgument(token);
     if(argument===null)return null;
     args.push(argument);
@@ -158,12 +193,15 @@ export function textPlanLines(preview,lines=[],{applied=false,args}={}){
   if(!applied&&applicable&&preview.data?.plan_ref){
     const command=previewCommand({apply:true,args});
     // Rendering stays side-effect-free: some JSON report callers eagerly build these lines.
-    result.push(command===null?windowsCommandUnavailable:'Next: '+command+' --yes --expect '+preview.data.plan_ref);
+    result.push(command?'Next: '+command+' --yes --expect '+preview.data.plan_ref:command===null?windowsCommandUnavailable:unsafeSourceRetry);
   }
   return result;
 }
 
-// JSON without --yes emits the preview envelope; text mode prints the plan lines and asks.
+function publicOutput(opts,value){
+  return redact(value,{keepLocalPaths:!opts.acceptFindings,hideUrls:!!opts.acceptFindings,untrusted:[process.env.PITBOX_ACTOR]});
+}
+
 export async function previewOrConfirm(opts,preview,question,lines=[]){
   if(opts.json&&!opts.yes){
     emit(envelope(preview));
@@ -171,19 +209,17 @@ export async function previewOrConfirm(opts,preview,question,lines=[]){
   }
   if(opts.json)return 'apply';
   const reviewLines=textPlanLines(preview,lines,{applied:opts.yes});
-  for(const line of scanSectionsFirst(reviewLines))console.log(line);
-  if(reviewLines.at(-1)===windowsCommandUnavailable)return 'preview';
+  for(const line of scanSectionsFirst(publicOutput(opts,reviewLines)))console.log(line);
+  if([windowsCommandUnavailable,unsafeSourceRetry].includes(reviewLines.at(-1)))return 'preview';
   if(!opts.yes&&!process.stdin.isTTY&&preview.data?.plan_ref)return 'preview';
-  return await confirm(question)?'apply':'cancelled';
+  return await confirm(publicOutput(opts,question))?'apply':'cancelled';
 }
 
-// Final outcome: the envelope under --json, otherwise the human-readable lines.
 export function report(opts,result,lines){
   if(opts.json)emit(envelope(result));
-  else for(const line of scanSectionsFirst([lines].flat()))console.log(line);
+  else for(const line of scanSectionsFirst(publicOutput(opts,[lines].flat())))console.log(line);
 }
 
-// JSON failure envelope that sets a failing exit code without throwing.
 export function emitFailure(command,errors,extra={}){
   emit(envelope({command,errors,...extra}));
   process.exitCode=1;

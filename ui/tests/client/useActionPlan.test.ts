@@ -71,7 +71,9 @@ it('keeps activation scan context through execution and clears it on cancel', as
 it('refreshes a stale preview and requires the user to review it again', async () => {
   vi.stubGlobal('shallowRef', shallowRef)
   const fetch = vi.fn().mockResolvedValueOnce(planFor('a'.repeat(64)))
-    .mockRejectedValueOnce({ statusCode: 409 })
+    .mockRejectedValueOnce({ data: { statusCode: 409, data: { errors: [
+      { skill: 'demo', code: 'plan-stale', message: 'The reviewed Skill changed.', hint: 'Review it again.' }
+    ] } } })
     .mockResolvedValueOnce(planFor('b'.repeat(64)))
   vi.stubGlobal('$fetch', fetch)
   const action = useActionPlan()
@@ -79,6 +81,19 @@ it('refreshes a stale preview and requires the user to review it again', async (
   await action.execute()
   expect(action.phase.value).toBe('ready')
   expect(action.plan.value?.plan_ref).toBe('b'.repeat(64))
-  expect(action.error.value).toContain('Skill changed after your preview')
+  expect(action.error.value).toBe('demo: This Skill changed after you reviewed it. Review it again. (plan-stale) The preview has been refreshed.')
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('retains rejected selection items until the user requests a fresh preview', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const items = [{ source: 'Selected Skill', status: 'failed', error: { code: 'invalid-name', message: 'Invalid Skill name.', hint: 'Choose a Skill from the catalog.' } }]
+  vi.stubGlobal('$fetch', vi.fn().mockRejectedValueOnce({ data: { data: { items } } }).mockResolvedValueOnce(planFor('a'.repeat(64))))
+  const actions = useActionPlan()
+  await actions.preview(intent)
+  expect(actions.phase.value).toBe('failed')
+  expect(actions.rejectedItems.value).toEqual(items)
+  await actions.preview(intent)
+  expect(actions.rejectedItems.value).toBeNull()
+  expect(actions.phase.value).toBe('ready')
 })

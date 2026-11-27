@@ -1,4 +1,3 @@
-// Harness install directories and the shared directory scan behind harness audit, sync, adopt and search.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,9 +43,6 @@ export function ownTargetDir(id,home=homeDir()){
 }
 const tildePath=(home,dir)=>{const relative=path.relative(home,dir);return relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)?`~/${relative.replaceAll(path.sep,'/')}`:dir;};
 
-// The six install targets with folder, config folder, availability (own targets
-// are offered only when their harness config folder exists) and the harnesses
-// that load each folder.
 export function installTargets(home=homeDir()){
   const zones=harnessSyncZones(home);
   const targets=[
@@ -89,8 +85,6 @@ export const isOwnTarget=id=>OWN_TARGET_IDS.includes(id);
 export const installTargetInfo=(id,home=homeDir())=>installTargets(home).find(target=>target.id===id);
 export const targetDestination=(id,home=homeDir())=>installTargetInfo(id,home)?.destination;
 
-// Folder scope per target id: destination, label and the harnesses whose canonical
-// zone points at the same physical folder (falls back to the folder's own readers).
 export function targetScopes(targetIds,home=homeDir()){
   const zones=harnessSyncZones(home);
   return [...new Set(targetIds)].flatMap(id=>{
@@ -101,7 +95,6 @@ export function targetScopes(targetIds,home=homeDir()){
   });
 }
 
-// Visibility of folder targets: harnesses that load each folder, plus additional readers.
 export function targetVisibility(targetIds,home=homeDir()){
   const destinations=targetIds.map(id=>targetDestination(id,home)).filter(Boolean);
   const loads=[...new Set(targetIds.flatMap(id=>installTargetInfo(id,home)?.visible_to||[]))];
@@ -148,7 +141,6 @@ export function syncVisibility(targets){
   const loads=Object.keys(HARNESS_PATHS).filter(id=>identities.has(directoryIdentity(zones[id])));
   return {loads,also_visible_to:visibleHarnesses(destinations).filter(id=>!loads.includes(id))};
 }
-// Group by real storage, so aliases also appear as one destination.
 export function storageGroups(home=homeDir()){
   const zones=harnessSyncZones(home),groups=new Map();
   for(const id of Object.keys(HARNESS_PATHS)){
@@ -178,7 +170,6 @@ export function harnessSyncZones(home=homeDir()){
   }))};
 }
 
-// Audited harnesses in table-column order, each with its canonical install directory.
 export function harnessAuditDirs(home=homeDir()){
   const zones=harnessSyncZones(home);
   return Object.keys(HARNESS_PATHS).map(id=>[id,zones[id]]);
@@ -198,13 +189,10 @@ export function legacyHarnessDirs(home=homeDir()){
     .filter(([,dir])=>!aliasesManaged(dir));
 }
 
-// Directories scanned for adoption candidates, labelled with the harness name users know.
-// Harness-own target folders join the scan under their harness id.
 export function adoptionScanDirs(home=homeDir()){
   return [...harnessAuditDirs(home),...legacyHarnessDirs(home),...installTargets(home).filter(target=>isOwnTarget(target.id)&&!target.linked_to).map(target=>[target.id,target.destination])];
 }
 
-// Every directory or link entry in the given [harness, dir] list; realpath is null for a dangling link.
 export function* harnessEntries(dirs,names){
   for(const [harness,dir] of dirs){
     if(!fs.existsSync(dir))continue;
@@ -218,8 +206,6 @@ export function* harnessEntries(dirs,names){
   }
 }
 
-// name -> {perHarness:{id:{kind,realpath}}, realpaths:Set} over the given
-// [id, dir] list; the id keys the scan (harness ids or install target ids).
 function scanInstallations(dirs,names){
   const map=new Map();
   for(const item of harnessEntries(dirs,names)){
@@ -241,12 +227,10 @@ function scanInstallations(dirs,names){
   return map;
 }
 
-// The harness view over audited, legacy and extra directories, keyed by harness id.
 export function scanHarnessInstallations(extraDirs=[],home=homeDir()){
   return scanInstallations([...harnessAuditDirs(home),...legacyHarnessDirs(home),...extraDirs]);
 }
 
-// The install-target view over the six target folders, keyed by target id.
 export function scanTargetInstallations(home=homeDir(),names){
   return scanInstallations([...installTargets(home).filter(target=>!target.linked_to).map(target=>[target.id,target.destination]),...legacyHarnessDirs(home)],names);
 }

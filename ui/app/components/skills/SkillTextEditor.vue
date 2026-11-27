@@ -43,7 +43,7 @@ function close() {
     <SkillMarkdown v-if="preview" :source="draft" />
     <UTextarea v-else v-model="draft" autoresize :rows="8" :maxrows="30" class="w-full" :ui="{ base: 'font-mono' }" :aria-label="descriptionOnly ? 'Description' : `Edit ${file}`" />
     <p v-if="tooLarge" role="alert" class="text-error">Text exceeds the 256 KiB edit limit.</p>
-    <p class="text-xs text-muted">Review the diff, scan and patch version before confirming. Lifecycle stays unchanged.</p>
+    <p class="text-xs text-muted">Review the diff, scan and patch version before confirming. Skill status stays unchanged.</p>
     </template>
     <ActionPlanDialog :action="action" embedded @busy="emit('busy', $event)" @back="action.cancel()" />
   </section>

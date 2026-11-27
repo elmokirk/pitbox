@@ -37,9 +37,14 @@ describe('registry_search argument handling',()=>{
     expect(out.data).toMatchObject({query:'foo bar',k:5});
   });
 
-  it.each([[0,'5'],[-3,'1'],[1000,'50'],['7','7'],[2.9,'2'],['abc','5']])('clamps k=%s to %s',async(k,expected)=>{
+  it.each([[0,5],[-3,1],[1000,50],[2.9,2]])('clamps k=%s to %s',async(k,expected)=>{
     const out=await callTool(fixture(),'registry_search',{query:'foo',k});
-    expect(out.data.k).toBe(Number(expected));
+    expect(out.data.k).toBe(expected);
+  });
+
+  it.each(['7','abc'])('rejects string k=%s',async k=>{
+    const out=await callTool(fixture(),'registry_search',{query:'foo',k});
+    expect(out).toMatchObject({code:'invalid-arguments',message:expect.stringContaining('arguments.k must be a number')});
   });
 });
 

@@ -1,14 +1,11 @@
-// requests CLI helpers: pending request queue semantics (dedupe, staleness, bulk triage).
-// The queue lives in registry/_requests/*.json, written by MCP lifecycle_request / propose_skill.
 import {sha256} from './hashing.mjs';
-import {loadWorkspace} from './workspace.mjs';
+import {loadWorkspace,offBundleMember} from './workspace.mjs';
 import {installTargets,scanTargetInstallations} from './harness-paths.mjs';
 
 // Generated ids are req-<uuid> / prop-<uuid>; older queues hold hand-made ids, so only unsafe characters are refused.
 const SAFE_REQUEST_ID=/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
 export const isRequestId=id=>typeof id==='string'&&SAFE_REQUEST_ID.test(id);
 
-// Unparseable timestamps sort as the oldest request instead of producing NaN comparisons.
 function requestedMs(request){
   return Date.parse(request.requested_at||'')||0;
 }
@@ -42,9 +39,9 @@ export function requestCompleted(request,root,context={}){
     context.records??=loadWorkspace(root,{withBundleHashes:false});
     const record=context.records.find(record=>record.manifest?.name===request.skill);
     if(!record)return false;
-    if(request.action==='activate')return record.manifest.lifecycle==='active';
-    if(request.action==='deactivate')return record.manifest.lifecycle==='in-progress';
-    if(!request.targets?.length)return false;
+    if(request.action==='activate')return record.manifest.lifecycle==='active'&&record.manifest.enabled!==false;
+    if(request.action==='deactivate')return record.manifest.lifecycle==='active'&&record.manifest.enabled===false;
+    if(!request.targets?.length||request.action==='sync'&&offBundleMember(record,context.records))return false;
     context.targets??=installTargets();
     context.installations??=scanTargetInstallations();
     return request.targets.every(id=>{

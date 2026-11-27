@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import LifecycleBadge from './LifecycleBadge.vue'
 import InstallStateLabel from './brand/InstallStateLabel.vue'
+import AgentTargetText from './brand/AgentTargetText.vue'
 import { HELP_TABS, INSTALLATION_HINTS } from '../utils/helpTopics'
 import { LIFECYCLE_HINTS } from '../utils/view/lifecycle'
 import { INSTALLATION_STATES } from '../utils/installationHealth'
 import { INSTALL_CHIP_LEGEND } from '../utils/view/installChips'
-// Guide and status legend in one dialog: tabs group the topics, the side list jumps to a section.
 const open = defineModel<boolean>('open', { required: true })
 const tab = ref(HELP_TABS[0]!.value)
 const sectionId = (id: string) => `help-${id}`
@@ -27,10 +27,11 @@ const capitalise = (text: string) => text[0]!.toUpperCase() + text.slice(1)
                 <p v-for="(paragraph, index) in section.body || []" :key="index">{{ paragraph }}</p>
                 <pre v-if="section.code" class="sb-code">{{ section.code }}</pre>
                 <dl v-if="section.list" class="help-list">
-                  <template v-for="[term, text] in section.list" :key="term"><dt>{{ term }}</dt><dd>{{ text }}</dd></template>
+                  <template v-for="[term, text] in section.list" :key="term"><dt><AgentTargetText v-if="section.id === 'targets'" :text="term" /><template v-else>{{ term }}</template></dt><dd><AgentTargetText v-if="section.id === 'targets'" :text="text" /><template v-else>{{ text }}</template></dd></template>
                 </dl>
                 <dl v-if="section.legend === 'lifecycle'" class="help-list">
                   <template v-for="(hint, lifecycle) in LIFECYCLE_HINTS" :key="lifecycle"><dt><LifecycleBadge :lifecycle="lifecycle" /></dt><dd>{{ hint }}</dd></template>
+                  <dt><LifecycleBadge lifecycle="active" :enabled="false" /></dt><dd>Saved in your workspace. Choose Turn on to make it available for installation.</dd>
                 </dl>
                 <dl v-if="section.legend === 'installation'" class="help-list">
                   <template v-for="state in INSTALLATION_STATES" :key="state.key"><dt><UBadge :color="state.color" :icon="state.icon" :aria-label="state.aria" :variant="state.color === 'neutral' ? 'outline' : 'subtle'" size="sm">{{ state.label }}</UBadge></dt><dd>{{ INSTALLATION_HINTS[state.key] }}</dd></template>

@@ -1,4 +1,5 @@
 import {afterEach,describe,it,expect} from 'vitest';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -68,7 +69,7 @@ describe('reviewed text write commands',()=>{
     if(decision==='deny')expect(preview.stdout).toContain('deny propose new-draft');
     applyNext(run,preview);
     expect(JSON.parse(fs.readFileSync(file,'utf8')).status).toBe(decision==='approve'?'approved':'denied');
-    expect(fs.existsSync(path.join(root,'skills/in-progress/misc/new-draft/SKILL.md'))).toBe(decision==='approve');
+    expect(fs.existsSync(path.join(root,'skills/inbox/misc/new-draft/SKILL.md'))).toBe(decision==='approve');
   });
   it.each(['changed','invalid','newer'])('explains a %s installed copy without offering a no-op apply',kind=>{
     const {root,home,run}=fixture(),installed=path.join(home,'.pi/agent/skills/sample-skill');
@@ -107,6 +108,19 @@ describe('reviewed text write commands',()=>{
     expect(help.stdout).toContain('pitbox activate <name> --json');
     expect(help.stdout).toContain('pitbox activate <name> --yes --expect <plan_ref>');
   });
+  it.each(['<name...>', '--library <id>'])('documents activation preview and bound apply for %s', selection=>{
+    const {run}=fixture(),help=run(['activate','--help']);
+    expect(help.stdout).toContain(`pitbox activate ${selection} --json`);
+    expect(help.stdout).toContain(`pitbox activate ${selection} --yes --expect <plan_ref>`);
+  });
+  it.each([['mixed results', '<name...>'], ['library scope changed', '--library <id>']])(
+    'documents fresh activation previews after %s', (symptom, selection)=>{
+      const docs=fs.readFileSync(new URL('../docs/site/how-to/troubleshoot.md',import.meta.url),'utf8');
+      const entry=docs.split(/\r?\n/).find(line=>line.includes(symptom)) || '';
+      expect(entry).toContain(`pitbox activate ${selection} --json`);
+      expect(entry).toMatch(/fresh plan/i);
+    }
+  );
 });
 
 describe('init adoption review',()=>{
@@ -132,6 +146,31 @@ describe('init adoption review',()=>{
     const applied=applyNext(run,preview);
     expect(applied.stdout).toContain('PLAN adopt: foo');
     expect(applied.stdout).toContain('PASS adopted');
-    expect(fs.existsSync(path.join(target,'skills/in-progress/knowledge/foo/SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(target,'skills/inbox/knowledge/foo/SKILL.md'))).toBe(true);
   });
+});
+
+it.each(['--yes', '--json', '--help', '-h', '-H', '--all', '--C%3A%2Ffixture', '--ghp_'+'a'.repeat(36)])('returns a structured argument error for activate %s', flag => {
+  const result=spawnSync(process.execPath,[cli,'activate',flag+'=1','--json'],{encoding:'utf8'});
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout).errors).toEqual([{code:'invalid-arguments',message:expect.stringMatching(/\S/),hint:expect.stringMatching(/\S/)}]);
+  expect(result.stdout).not.toMatch(/%3A|ghp_/);
+});
+
+it('formats the top-level help banner without mojibake', () => {
+  const result=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8'});
+  expect(result.status).toBe(0);
+  expect(result.stdout).not.toMatch(/[\u00c2\u00c3\ufffd]/);
+});
+
+it.each([
+  [['update','--all=1','--json']],
+  [['sync','--strict=1','--json']],
+  [['connect','--project=1','--json']],
+  [['activate','--json=1']],
+  [['--help=1','--json']]
+])('shares structured switch errors across routes (%j)', args => {
+  const result=spawnSync(process.execPath,[cli,...args],{encoding:'utf8'});
+  expect(result.status).toBe(1);
+  expect(JSON.parse(result.stdout).errors[0]).toMatchObject({code:'invalid-arguments',message:expect.stringContaining('switch'),hint:expect.stringContaining('pitbox')});
 });

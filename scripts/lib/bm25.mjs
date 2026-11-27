@@ -16,7 +16,7 @@ export function rankBM25(docs,query,k=5){
     if(!match)return {...doc,score:0};
     const norm=1.2*(0.25+0.75*tokens.length/Math.max(average,1));
     const relevance=terms.reduce((score,term)=>{
-      const frequency=Math.min(tf.get(term)||0,3); // cap stuffing; keep field length meaningful
+      const frequency=Math.min(tf.get(term)||0,3);
       const idf=Math.log(1+(prepared.length-(df.get(term)||0)+0.5)/((df.get(term)||0)+0.5));
       return score+idf*frequency*2.2/(frequency+norm);
     },0);

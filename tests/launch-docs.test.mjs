@@ -56,12 +56,47 @@ it('points llms.txt only at files that exist',()=>{
     expect(fs.existsSync(path.join(repo,link)),`llms.txt broken link ${link}`).toBe(true);
 });
 
+const requiredRoadmapFeatures = {
+  'Now (v0.1)': ['Source provenance'],
+  Next: ['Skill Switch column', 'Source update badge', 'Faster loading'],
+  Later: [
+    'Pi and Cursor Connect', 'Project inventory', 'Settings UI', 'Skill selection benchmark',
+    'Suggestion pilot', 'Usage tracking', 'Prefix projection', 'Verified host-side opt-out'
+  ],
+  Exploring: ['Shared agent definitions', 'MCP configuration sync', 'Skill Lab']
+};
+
+function assertRoadmapTable(roadmap) {
+  const table = roadmap.match(/^\| Lane \| Feature \| Problem it addresses \|\r?\n\|---\|---\|---\|\r?\n([\s\S]*?)\r?\n\r?\nNot planned:/m)?.[1] ?? '';
+  const featuresByLane = new Map(Object.keys(requiredRoadmapFeatures).map(lane => [lane, []]));
+  for (const row of table.split(/\r?\n/)) {
+    const [, lane, title, problem] = row.match(/^\| (Now \(v0\.1\)|Next|Later|Exploring) \| ([^|]+) \| ([^|]+) \|$/) ?? [];
+    expect(lane && title.trim() && problem.trim(), 'Malformed roadmap row: ' + row).toBeTruthy();
+    featuresByLane.get(lane).push(title);
+  }
+  for (const [lane, titles] of Object.entries(requiredRoadmapFeatures)) {
+    expect(featuresByLane.get(lane), 'Required roadmap features in ' + lane).toEqual(expect.arrayContaining(titles));
+  }
+}
+
+it.each([
+  ['moves provenance to Next', text => text.replace('| Now (v0.1) | Source provenance |', '| Next | Source provenance |'), /features in Now/],
+  ['drops a required Later feature', text => text.replace(/^\| Later \| Usage tracking \|.*\n/m, ''), /features in Later/],
+  ['replaces Exploring with arbitrary content', text => text.replace(/^\| Exploring \| .*$/gm, '| Exploring | Other ideas | Read more. |'), /features in Exploring/],
+  ['blanks one problem', text => text.replace(/^(\| Next \| Faster loading \| ).*$/m, '$1  |'), /Malformed roadmap row/],
+  ['blanks one title', text => text.replace('| Now (v0.1) | Pack export |', '| Now (v0.1) |   |'), /Malformed roadmap row/]
+])('rejects a roadmap variant that %s', (_label, mutate, error) => {
+  const roadmap = read('docs/site/roadmap.md');
+  const variant = mutate(roadmap);
+  expect(variant).not.toBe(roadmap);
+  expect(() => assertRoadmapTable(variant)).toThrow(error);
+});
+
 it('regenerates the public roadmap without owner-internal notes or promised dates',()=>{
   const roadmap=read('docs/site/roadmap.md');
-  for(const phrase of ['Available in v0.1','Planned for v0.2','After that','Exploring','reproducible Pack installs','project scope','broader inventory','shared agent definitions','MCP configuration','Skill Lab as a separate add-on','No delivery dates are promised'])
-    expect(roadmap).toContain(phrase);
-  expect(roadmap.split('\n').length).toBeLessThanOrEqual(30);
-  expect(roadmap).not.toContain('| Lane |');
+  assertRoadmapTable(roadmap);
+  expect(roadmap).toMatch(/^Not planned: \S[^\r\n]*$/m);
+  expect(roadmap).toContain('No delivery dates are promised');
   for(const internal of ['owner decision','bet and exit','maintenance budget','pipeline','ticket'])
     expect(roadmap).not.toMatch(new RegExp(internal,'i'));
   expect(roadmap).not.toMatch(/\b20\d\d-\d\d-\d\d\b/);

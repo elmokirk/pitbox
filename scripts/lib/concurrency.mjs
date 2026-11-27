@@ -1,4 +1,3 @@
-// atomic writes (temp+rename) + stale-TTL lockfile for read-modify-write paths.
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -21,7 +20,10 @@ export function withWorkspaceRead(root, read){
       catch(error){if(error.code!=='EEXIST')break;}
     }
     lock=acquireLock(file,{staleMs:ACTION_LOCK_STALE_MS});
-    if(lock.locked)throw Object.assign(new Error(actionLockMessage(file,lock)),{code:lock.code||'workspace-busy'});
+    if(lock.locked)throw Object.assign(new Error(actionLockMessage(file,lock)),{
+      code:lock.code||'workspace-busy',
+      hint:lock.code==='lock-io'?'Check workspace access and permissions, then retry.':'Wait for the active Pitbox operation to finish, then retry.'
+    });
     return read();
   }finally{
     lock?.release?.();
@@ -33,7 +35,6 @@ export function withWorkspaceRead(root, read){
   }
 }
 
-// Keep read and write refusals on the same user-facing action-lock contract.
 export function actionLockMessage(lockFile,lock){
   if(lock.code==='lock-recovery-busy')return lock.reason;
   if(lock.code==='lock-io')return 'Could not acquire the Pitbox action lock: '+lock.reason+'. Check workspace access and permissions, then retry. Nothing changed.';

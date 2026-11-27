@@ -33,7 +33,7 @@ it('keeps genuine missing targets and unchecked logos', () => {
   expect(independentInstallTargets([...targets, { ...targets[0]!, id: 'unavailable', available: false }], [row]).map(target => target.id)).toEqual(['agents', 'cursor'])
 })
 it('renders no linked matrix columns even with an unfiltered target list', async () => {
-  vi.stubGlobal('computed', computed); vi.stubGlobal('ref', ref)
+  vi.stubGlobal('useLazyFetch', () => ({ data: ref(null) })); vi.stubGlobal('computed', computed); vi.stubGlobal('ref', ref)
   const app = createSSRApp(AuditMatrix, { rows: [row], harnesses: ['agents', 'pi', 'opencode', 'cursor'] })
   for (const name of ['NuxtLink', 'UButton', 'UBadge', 'UIcon', 'UTooltip']) app.component(name, { props: ['label', 'color'], setup: (p: any, { slots }: any) => () => h('span', [p.label, slots.default?.()]) })
   const html = await renderToString(app)
@@ -45,7 +45,7 @@ it('renders no linked matrix columns even with an unfiltered target list', async
 })
 it('explains linked folders once in Agents and folders, outside the state legend', () => {
   const guide = HELP_TABS.find(tab => tab.value === 'agents')!
-  expect(guide.sections.flatMap(section => section.body || []).join(' ')).toContain('A harness folder that links to another target is shown under that target.')
+  expect(guide.sections.flatMap(section => section.body || []).join(' ')).toContain('An agent folder that links to another target is shown under that target.')
   expect(INSTALL_CHIP_LEGEND.some(item => item.state === 'linked')).toBe(false)
 })
 

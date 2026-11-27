@@ -4,9 +4,9 @@ import { matrixCell, manageChanges, previewChanges, executeChanges, activationCh
 import { packExportCommand, packAgentPrompt, filterPackMembers } from '../../app/utils/packSharing'
 const source = (file: string) => readFileSync(new URL('../../app/' + file, import.meta.url), 'utf8')
 const target = { id: 'pi', label: 'Pi', destination: '/pi/skills', available: true, visible_to: ['pi'] }
-const staged = { name: 'demo', registry: { lifecycle: 'in-progress', targets: ['pi'] } }
+const staged = { name: 'demo', registry: { lifecycle: 'inbox', targets: ['pi'] } }
 describe('Manage and Pack flows', () => {
-  it('staged activation order and failure stop', async () => {
+  it('skips installs that depend on activation and still removes unrelated copies', async () => {
     const cell = matrixCell(staged, target)
     expect(cell.reason).toBe('')
     const changes = manageChanges([{ ...cell, checked: true }])
@@ -15,9 +15,14 @@ describe('Manage and Pack flows', () => {
     const preview = vi.fn(async intent => ({ intent, plan_ref: intent.kind, plan: [], warnings: [] }))
     const plans = await previewChanges([...changes, { kind: 'manageRemove', names: ['old'], targets: ['pi'] }, ...activations], preview)
     expect(plans.map(p => p.intent.kind)).toEqual(['activate', 'manageRemove', 'manageInstall'])
-    const execute = vi.fn(async () => ({ actions: [], warnings: [], errors: [{ message: 'Stopped' }] }))
-    expect(await executeChanges(plans, execute)).toHaveLength(1)
-    expect(execute).toHaveBeenCalledTimes(1)
+    const execute = vi.fn(async (plan: (typeof plans)[number]) => ({
+      actions: [], warnings: [], errors: plan.intent.kind === 'activate' ? [{ message: 'The Skill changed.' }] : []
+    }))
+    const receipts = await executeChanges(plans, execute)
+    expect(execute.mock.calls.map(([plan]) => plan.intent.kind)).toEqual(['activate', 'manageRemove'])
+    expect(receipts.map(receipt => receipt.data?.items)).toMatchObject([
+      [{ skill: 'demo', status: 'failed' }], [{ skill: 'old', status: 'succeeded' }], [{ skill: 'demo', status: 'skipped' }]
+    ])
   })
   it('single-dialog matrix, header and summary', () => {
     const manage = source('components/skills/ManageAgentsDialog.vue')

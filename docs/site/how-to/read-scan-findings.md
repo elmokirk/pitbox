@@ -8,7 +8,7 @@ navigation:
 
 ## Reading scan findings
 
-Scan, adopt, ingest-from (and add), update, sync, sync-all, harness sync,
+Scan, adopt, ingest-from (and add), update, sync, sync-all, `harness sync`,
 library install and pack export show high findings by default. Use
 `--severity medium` for medium and high, or `--severity low` for every finding.
 `--sort severity|name|path` controls stable ordering (default severity, then name).
@@ -28,7 +28,7 @@ terminal and when `NO_COLOR` is set.
 
 Troubleshooting: an unknown severity or sort exits with an error. Choose one of
 the values above. A hidden medium finding still affects the content hash; rescan
-after changing its file. `--strict` continues to block high findings.
+after changing its file. Activation and installation still block unaccepted High findings.
 
 See [Commands](../reference/commands.md), [JSON contract](../reference/json-contract.md)
 and [Troubleshooting](./troubleshoot.md).

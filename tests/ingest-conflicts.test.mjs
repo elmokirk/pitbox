@@ -67,7 +67,7 @@ it.each(['add','ingest-from'])('names a repeated repository import in the first 
     }
     const renamed=f.apply([...args,'--rename','local-tool']);
     expect(renamed.actions[0].target).toBe('local-tool');
-    const manifest=fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/local-tool/skill.yaml'),'utf8');
+    const manifest=fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/local-tool/skill.yaml'),'utf8');
     expect(manifest).toContain('upstream_name: existing-tool');
     expect(manifest).toContain('origin_url: https://github.com/fixture/conflicts');
   }finally{f.cleanup();}
@@ -105,9 +105,11 @@ it.each(['root','member'])('reports an invalid %s name separately without echoin
     fs.writeFileSync(path.join(bad,'SKILL.md'),`---\nname: ${JSON.stringify(f.base+'/<untrusted>'+ 'x'.repeat(2000))}\ndescription: Safe fixture instructions.\n---\nprivate fixture body\n`);
     const before=state(f.root),body=refused(f,['ingest-from',source]);
     expect(body.errors).toEqual([{
-      code:'invalid-name',message:'Cannot stage 1 unit(s): 1 invalid Skill name(s).',
-      hint:'Use lowercase letters and digits separated by single hyphens. Fix source names; for a single root, --rename <new-name> is available.'
+      code:'invalid-name',source:'Intake source',message:'A Skill name in this intake unit has an invalid format.',
+      hint:'Use at most 128 lowercase letters and digits separated by single hyphens. Fix source names, or use --rename <new-name> for a single root.'
     }]);
+    expect(body.data.items).toEqual([{source:'Intake source',status:'failed',error:body.errors[0]}]);
+    expect(body.data).not.toHaveProperty('plan_ref');
     expect(body.data.conflicts).toEqual({unit_count:0,name_count:0,items:[],omitted:0});
     expect(JSON.stringify(body)).not.toMatch(/already exists|untrusted|private fixture body/);
     expect(state(f.root)).toEqual(before);
@@ -138,6 +140,10 @@ it('keeps partial staging, strict refusal and bounded conflict details',()=>{
     const applied=f.run(['ingest-from',source,'--yes','--expect',preview.data.plan_ref]);
     expect(applied.data).toMatchObject({staged:1,collisions:24,conflicts:strict.data.conflicts});
     expect(applied.actions.map(action=>action.target)).toEqual(['new-tool']);
+    expect(applied.data.items).toHaveLength(25);
+    expect(applied.data.items).toContainEqual({skill:'new-tool',status:'succeeded'});
+    expect(applied.data.items).toContainEqual(expect.objectContaining({skill:'tool-00',status:'skipped',
+      error:expect.objectContaining({code:'candidate-collision',hint:expect.stringMatching(/\S/)})}));
     for(const [file,hash] of before.filter(([file])=>file.startsWith('skills'+path.sep)))
       expect(createHash('sha256').update(fs.readFileSync(path.join(f.root,file))).digest('hex')).toBe(hash);
   }finally{f.cleanup();}

@@ -19,7 +19,7 @@ it('keeps identical findings in different bundle members separate',()=>{
  const scan={summary:{high:1},findings:[{rule:'shell',severity:'high',message:'same',file:'SKILL.md',line:1}]}
  const rows=adoptionRows([{target:'bundle',members:[{name:'one',scan},{name:'two',scan}]}],[])
  expect(rows[0]!.findings.map(f=>f.member)).toEqual(['one','two'])
- expect(Object.keys(adoptionBuckets([]))[0]).toBe('Added')
+ expect(Object.keys(adoptionBuckets([]))[0]).toBe('Added to Inbox')
 })
 it('rejects oversized and tampered storage and prunes on quota errors',()=>{
  const getItem=vi.fn(),setItem=vi.fn().mockImplementationOnce(()=>{throw Error('quota')})

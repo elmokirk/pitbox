@@ -7,15 +7,16 @@ import {sha256,textSha256,lfBytes,lfContent,readBoundedFile,walkFiles,hashTree} 
 
 export {sha256};
 export const CATEGORIES=['pm','meta','business','knowledge','engineering','creative','productivity','misc'];
-export const LIFECYCLES=['active','in-progress','deprecated'];
+export const LIFECYCLES=['active','inbox','deprecated'];
 export const PUBLICATIONS=['private','eligible','published'];
 export const FINGERPRINT_VERSION=4;
 
+const LEGACY_LIFECYCLE=['in','progress'].join('-');
 const SEMVER=/^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/;
 const KEBAB_NAME=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const YAML_OPTIONS={sortMapEntries:true,lineWidth:0};
 const PRIVACY_FLAGS=['personal_context','personal_workflow','personal_dependencies'];
-const REQUIRED_MANIFEST_FIELDS=[
+export const REQUIRED_MANIFEST_FIELDS=[
   'schema_version','name','version','author','category','library','lifecycle','publication',
   'artifact_type','runtime_scope','privacy','customization','dependencies','targets'
 ];
@@ -43,7 +44,6 @@ function rel(root,target){
   return path.relative(root,target).replaceAll(path.sep,'/');
 }
 
-// Shared required description check for new candidates and legacy-workspace warnings.
 export function validateSkillDescription(frontmatter,file='SKILL.md'){
   if(typeof frontmatter.description!=='string'||!frontmatter.description.trim())throw Object.assign(new Error(file+' description must be a non-empty string'),{code:'invalid-frontmatter'});
 }
@@ -88,11 +88,11 @@ function hashable(relative,file){
   return name!=='skill.yaml'&&name!=='.gitkeep'&&!name.endsWith('.pyc')&&!path.basename(path.dirname(file)).startsWith('__pycache__');
 }
 
-export function bundleHash(dir){
-  return hashTree(dir,{include:hashable,content:lfContent});
+export function bundleHash(dir,{raw=false}={}){
+  return hashTree(dir,{include:hashable,content:raw?undefined:lfContent});
 }
 
-export function normalizedBundleHash(dir,{skillText,normalizedSkills}={}){
+export function normalizedBundleHash(dir,{skillText,normalizedSkills,skip}={}){
   const normalize=(relative,raw)=>{
     const text=lfBytes(raw).toString('utf8');
     if(normalizedSkills?.has(text))return normalizedSkills.get(text);
@@ -104,7 +104,7 @@ export function normalizedBundleHash(dir,{skillText,normalizedSkills}={}){
   // bundled file is still read and hashed, even across byte-identical copies.
   const skillFile=path.join(dir,'SKILL.md');
   const readFile=file=>skillText!==undefined&&file===skillFile?Buffer.from(skillText):fs.readFileSync(file);
-  return hashTree(dir,{include:hashable,readFile,contentFor:relative=>/(^|\/)SKILL\.md$/.test(relative)?normalize:lfContent});
+  return hashTree(dir,{include:hashable,readFile,skip,contentFor:relative=>/(^|\/)SKILL\.md$/.test(relative)?normalize:lfContent});
 }
 
 function behaviorContract(manifest){
@@ -124,7 +124,6 @@ export function scanSkillDirs(root){
   for(const lifecycle of LIFECYCLES){
     const base=path.join(root,'skills',lifecycle);
     walkFiles(base,(file,entry)=>{
-      if(lifecycle==='in-progress'&&rel(base,file).startsWith('inbox/'))return;
       if(entry.isFile()&&['skill.yaml','SKILL.md'].includes(path.basename(file)))directories.add(path.dirname(file));
     });
   }
@@ -174,15 +173,34 @@ export function loadWorkspace(root,options){
 }
 
 function readWorkspace(root,options){
+  const legacyRoot='skills/'+LEGACY_LIFECYCLE;
+  const legacyRaw=legacyRoot+'/inbox';
+  const oldPaths=[legacyRoot,legacyRaw].filter(file=>fs.existsSync(path.join(root,file)));
+  if(oldPaths.length)throw Object.assign(new Error('Legacy workspace paths found: '+oldPaths.join(', ')),{
+    code:'legacy-layout',
+    hint:(oldPaths.includes(legacyRaw)?'Move raw drops from '+legacyRaw+' to ingest/raw first. ':'')
+      +'Move governed Skills to skills/inbox, set their lifecycle to inbox in skill.yaml, and remove the empty '+legacyRoot+' tree. Then run pitbox validate.'
+  });
+
   const dirs=scanSkillDirs(root);
-  // A scoped display read discovers identities without reading unrelated Skill bodies.
+  const legacyManifests=new Set();
+  const checkLifecycle=(file,manifest)=>{
+    if(manifest?.lifecycle===LEGACY_LIFECYCLE)legacyManifests.add(rel(root,file));
+  };
   const selected=options?.names?dirs.filter(dir=>{
-    if(options.names.includes(path.basename(dir)))return true;
-    try{return options.names.includes(YAML.parse(readBoundedFile(path.join(dir,'skill.yaml'),'utf8',root))?.name);}catch{return false;}
+    const file=path.join(dir,'skill.yaml');
+    let manifest;
+    try{manifest=YAML.parse(readBoundedFile(file,'utf8',root));}catch{return options.names.includes(path.basename(dir));}
+    checkLifecycle(file,manifest);
+    return options.names.includes(path.basename(dir))||options.names.includes(manifest?.name);
   }):dirs;
   const records=selected.map(dir=>recordForDir(root,dir,options));
+  for(const {manifestPath,manifest} of records)checkLifecycle(manifestPath,manifest);
+  if(legacyManifests.size)throw Object.assign(new Error('Legacy lifecycle in: '+[...legacyManifests].join(', ')),{
+    code:'legacy-layout',
+    hint:'For each listed skill.yaml, move Skills awaiting review or previously switched off to skills/inbox and set lifecycle to inbox. For other Skills, set lifecycle to match their folder. Then run pitbox validate.'
+  });
   if(options?.names){
-    // Validate the selected metadata and mirrors without resolving unrelated dependencies.
     const validation=validateWorkspace(root,records,{enforceBaseline:false,checkDependencies:false});
     if(validation.errors.length)throw new Error(`Invalid workspace Skill "${options.names.join(', ')}": ${validation.errors.join('; ')}. Repair the selected Skill metadata, then run pitbox validate and retry Compare.`);
   }
@@ -198,7 +216,6 @@ function baseline(root){
   }
 }
 
-// Depth-first search over required (non-optional) dependencies; returns each cycle as a name path.
 function cycles(records){
   const manifests=new Map(records.filter(r=>r.manifest?.name).map(r=>[r.manifest.name,r.manifest]));
   const state=new Map();
@@ -232,7 +249,6 @@ function readRegistryFile(root,file,key,errors){
   }
 }
 
-// SKILL.md frontmatter must mirror skill.yaml (name, author, version, schema_version).
 function checkMirrors(record,errors,warnings){
   const manifest=record.manifest;
   const tag=record.relDir;
@@ -271,6 +287,7 @@ function checkIdentity(record,context){
   const library=manifest.library;
   if(library!=null&&!libs[library]&&!String(library).endsWith('-library'))errors.push(`${tag}: invalid library ${library}`);
   if(!LIFECYCLES.includes(manifest.lifecycle))errors.push(`${tag}: invalid lifecycle`);
+  if(manifest.enabled!==undefined&&typeof manifest.enabled!=='boolean')errors.push(`${tag}: enabled must be a boolean`);
   if(!PUBLICATIONS.includes(manifest.publication))errors.push(`${tag}: invalid publication`);
   if(manifest.publication==='published'&&!manifest.repository)errors.push(`${tag}: published requires repository`);
 }
@@ -338,7 +355,6 @@ function validateRecord(record,context){
   checkTargets(record,context);
 }
 
-// Cross-record rules: required dependencies exist, external provenance is complete, no required cycles.
 function checkRelations(valid,byName,errors,checkDependencies){
   for(const record of valid){
     for(const dependency of checkDependencies&&Array.isArray(record.manifest.dependencies)?record.manifest.dependencies:[]){
@@ -357,7 +373,7 @@ function checkRelations(valid,byName,errors,checkDependencies){
 function checkNestedMembers(root,valid,warnings){
   for(const record of valid){
     const parts=record.relDir.split('/');
-    if(parts.length<6||!/^skills\/(active|in-progress|deprecated)\//.test(record.relDir))continue;
+    if(parts.length<6||!/^skills\/(active|inbox|deprecated)\//.test(record.relDir))continue;
     const bundleDir=path.join(root,parts[0],parts[1],parts[2],parts[3]);
     if(!fs.existsSync(path.join(bundleDir,'SKILL.md'))||!fs.existsSync(path.join(bundleDir,'skill.yaml'))){
       const bundle=path.relative(root,bundleDir).replaceAll(path.sep,'/');
@@ -395,15 +411,26 @@ export function validateWorkspace(root,records=loadWorkspace(root),{enforceBasel
   return {errors:[...new Set(errors)],warnings:[...new Set(warnings)],records,byName,libraries:libs,harnesses};
 }
 
+export function bundleManifestDigests(dir,records){
+  return records.filter(record=>record.dir===dir||record.dir.startsWith(dir+path.sep))
+    .map(record=>[record.relDir,sha256(record.manifestText)]);
+}
+
+export function offBundleMember(record,records){
+  return records.find(other=>other.manifest?.enabled===false&&(
+    other.dir===record.dir||other.dir.startsWith(record.dir+path.sep)||record.dir.startsWith(other.dir+path.sep)
+  ));
+}
+
 export function portableActiveSkills(records){
   return records.filter(r=>{
     const manifest=r.manifest;
-    return manifest?.lifecycle==='active'&&manifest.artifact_type==='skill'&&manifest.runtime_scope==='portable';
+    return manifest?.lifecycle==='active'&&manifest.artifact_type==='skill'&&manifest.runtime_scope==='portable'&&!offBundleMember(r,records);
   });
 }
 
 export function libraryMembers(records,lib){
-  return records.filter(r=>r.manifest?.lifecycle==='active'&&r.manifest.artifact_type==='skill'&&r.manifest.library===lib);
+  return records.filter(r=>r.manifest?.lifecycle==='active'&&r.manifest.artifact_type==='skill'&&r.manifest.library===lib&&!offBundleMember(r,records));
 }
 
 function validatedOrThrow(root,records){

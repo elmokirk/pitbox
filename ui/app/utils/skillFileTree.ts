@@ -22,7 +22,6 @@ function safePath(path: string): boolean {
     && path.split('/').every(part => Boolean(part) && part !== '.' && part !== '..')
 }
 
-/** Preorder rows keep real folder ancestry, with folders before sibling files. */
 export function buildSkillFileTree(files: readonly SkillBundleFile[]): SkillFileTreeRow[] {
   const children = new Map<string, Map<string, SkillFileTreeRow>>([['', new Map()]])
   const rejected: SkillFileTreeRow[] = []

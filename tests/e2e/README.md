@@ -69,3 +69,5 @@ installing the result. No UI process is needed. Existing state and history E2E
 files cover the remaining classification and actor cases.
 
 P12b: `text-previews.e2e.mjs` runs the F1/F3/F6/F7 text previews and applies each displayed Next command, including replacement backups and request decisions. It needs no JSON flag or server.
+
+54-02: Build with `npm run build --prefix ui`, then run `npm run test:ux --prefix ui`. The 54-02 browser cases delay real installation and Pack responses on first entry and Refresh, check for one loading view, then verify the complete inventory and dismiss the refresh result. The fixture shuts down its local server after each case.

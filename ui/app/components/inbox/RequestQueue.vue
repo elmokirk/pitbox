@@ -48,7 +48,7 @@ function decide(decision: 'approve' | 'deny') {
 </script>
 <template>
   <section>
-    <p class="text-sm text-muted mb-5">Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace. Lifecycle and installation requests remain separate reviewed actions.</p>
+    <p class="text-sm text-muted mb-5">Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace. Requests to change status or installations need a separate review.</p>
     <ul>
       <li v-for="request in pending" :key="request.id" class="request-row">
         <UIcon name="i-lucide-message-square" class="size-4 text-muted" />
@@ -110,13 +110,13 @@ function decide(decision: 'approve' | 'deny') {
             <summary>Complete request record</summary>
             <pre class="draft sb-code mt-3" tabindex="0" aria-label="Complete agent request">{{ JSON.stringify(detail, null, 2) }}</pre>
           </details>
-          <p class="text-sm text-muted">{{ proposal ? 'Approval applies these files. New Skills are staged; existing Skills keep their current lifecycle. Installed copies stay unchanged.' : 'Approval records this request. Run the lifecycle or installation action separately after review.' }}</p>
+          <p class="text-sm text-muted">{{ proposal ? 'Approval applies these files. New Skills go to Inbox. Existing Skills keep their current status. Installed copies stay unchanged.' : 'Approval records this request. Review and run the status or installation change separately.' }}</p>
         </template>
       </template>
       <template #footer>
         <UButton color="neutral" variant="outline" label="Close" @click="open = false" />
         <UButton v-if="detail" color="error" variant="outline" :disabled="busy" :label="missingTargets ? 'Reject request' : 'Review denial'" @click="decide('deny')" />
-        <UButton v-if="detail && !missingTargets" :disabled="busy" :label="proposal ? `Apply these files to ${detail.skill} ${diff?.workspace.path ? '(keep current lifecycle)' : '(staged)'}` : 'Review approval'" @click="decide('approve')" />
+        <UButton v-if="detail && !missingTargets" :disabled="busy" :label="proposal ? `Apply these files to ${detail.skill} ${diff?.workspace.path ? '(keep current status)' : '(Inbox)'}` : 'Review approval'" @click="decide('approve')" />
       </template>
     </UModal>
   </section>

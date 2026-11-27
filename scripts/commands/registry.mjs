@@ -1,4 +1,3 @@
-// pitbox registry build|check|report and the generated projections (skills.yaml, REPO_MAP.md, LIBRARIES.md).
 // Projection callers own the workspace action lock; this helper only writes derived files.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -76,7 +75,7 @@ function reportWorkspace(opts){
   validateWorkspace(root,rs,{enforceBaseline:false});
   const installed=scanHarnessInstallations();
   const skills=rs.filter(r=>r.manifest?.name).sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name));
-  const summary={active:0,'in-progress':0,deprecated:0,installed:0,bundles:[]};
+  const summary={active:0,'inbox':0,deprecated:0,installed:0,bundles:[]};
   for(const r of skills){
     const m=r.manifest;
     summary[m.lifecycle]=(summary[m.lifecycle]||0)+1;
@@ -98,7 +97,7 @@ function reportWorkspace(opts){
     const columns=`${m.name.padEnd(46)} ${String(m.version).padEnd(8)} ${m.lifecycle.padEnd(12)} ${(m.library??'-').padEnd(13)}`;
     console.log(`${columns} ${layerTag.padEnd(11)} ${syncState}`);
   }
-  const counts=`${summary.active||0} active, ${summary['in-progress']||0} in-progress, ${summary.deprecated||0} deprecated`;
+  const counts=`${summary.active||0} active, ${summary['inbox']||0} inbox, ${summary.deprecated||0} deprecated`;
   console.log(`\nSUMMARY: ${counts}, ${summary.installed} synced to >=1 harness`);
   if(summary.bundles.length)console.log(`BUNDLES: ${summary.bundles.join(', ')}`);
 }

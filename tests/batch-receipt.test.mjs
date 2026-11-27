@@ -26,11 +26,14 @@ describe('private sync batch receipts',()=>{
   it('persists completed batches for a resumed run, leaving pending batches intact',()=>{
     const root=fs.mkdtempSync(path.join(os.tmpdir(),'sync-receipt-'));
     try{
-      const receipt=newBatchReceipt([{target:'codex'},{target:'pi'}],'stable-fingerprint',['codex','pi']);
+      const plan=['agents','pi'].map(target=>({type:'sync-batch',target,source:root,
+        destination:path.join(root,target),real_destination:path.join(root,target),shared_with:[],label:target,skills:['example']}));
+      const receipt=newBatchReceipt(plan,batchFingerprint(plan,[],'copy'),['codex','pi']);
       saveBatchReceipt(root,receipt);
-      receipt.outcomes[0]={result:'completed'};
+      const outcome={type:'sync-batch',target:'agents',source:root,skills:['example'],result:'completed',applied:['example'],skipped:[]};
+      receipt.outcomes[0]=outcome;
       saveBatchReceipt(root,receipt);
-      expect(readBatchReceipt(root,receipt.id).outcomes).toEqual([{result:'completed'},null]);
+      expect(readBatchReceipt(root,receipt.id).outcomes).toEqual([outcome,null]);
       expect(()=>readBatchReceipt(root,'../outside')).toThrow(/Invalid batch ID/);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });

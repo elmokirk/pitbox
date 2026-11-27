@@ -47,12 +47,12 @@ export function selectedAdoptionJourney(f,{count=2}={}){
   const preview=f.run(args);
   expect(preview.actions).toEqual([]);expect(preview.data).toMatchObject({selected:count,deferred:4});
   expect(preview.plan.filter(item=>item.type==='adopt')).toHaveLength(count);
-  expect(fs.existsSync(path.join(f.root,'skills/in-progress/knowledge/selected-0'))).toBe(false);
+  expect(fs.existsSync(path.join(f.root,'skills/inbox/knowledge/selected-0'))).toBe(false);
   const receipt=f.run([...args,'--yes','--expect',preview.data.plan_ref]);
   expect(receipt.data).toMatchObject({selected:count,adopted:count,deferred:4,remaining:0});
   expect(receipt.actions).toHaveLength(count);
-  for(let i=0;i<count;i++)expect(fs.existsSync(path.join(f.root,`skills/in-progress/knowledge/selected-${i}/SKILL.md`))).toBe(true);
-  expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/selected-0/notes.txt'),'utf8')).toBe('Explicitly reviewed copy\n');
+  for(let i=0;i<count;i++)expect(fs.existsSync(path.join(f.root,`skills/inbox/knowledge/selected-${i}/SKILL.md`))).toBe(true);
+  expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/selected-0/notes.txt'),'utf8')).toBe('Explicitly reviewed copy\n');
   expect(hashTree(f.home)).toBe(before);expect(hashTree(path.join(f.root,'skills/active'))).toBe(canonical);
   expect(f.attempt([...args,'--yes','--expect',preview.data.plan_ref]).status).toBe(1);
   expect(f.run(['validate']).errors).toEqual([]);expect(f.run(['registry','check']).errors).toEqual([]);

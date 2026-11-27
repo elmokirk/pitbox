@@ -1,4 +1,3 @@
-// Reviewed local edits preserve lifecycle and never install the changed bundle.
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import fs from 'node:fs';
 import os from 'node:os';

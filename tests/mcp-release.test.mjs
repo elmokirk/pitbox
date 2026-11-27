@@ -32,7 +32,7 @@ describe('MCP release blockers',()=>{
     try{
       const proposal=draft();proposal.files[0].content=`---\nname: sample\n${field}\n---\n# Notes\n`;
       const reply=await s.tool('propose_skill',proposal);
-      expect(reply.error).toMatch(field==='description: [broken'?/frontmatter.*description/s:/description must be a non-empty string/);
+      expect(reply).toMatchObject({code:'invalid-frontmatter',message:expect.stringContaining('files[0].content')});
       expect(fs.existsSync(path.join(root,'registry/_requests'))).toBe(false);
       for(let i=0;i<5;i++)expect((await s.tool('propose_skill',draft())).queued).toBe(true);
       expect((await s.tool('propose_skill',draft())).error).toContain('for this agent');
@@ -80,18 +80,18 @@ describe('MCP release blockers',()=>{
       expect((await s.tool('propose_skill',draft())).error).toContain('for this agent');
     }finally{s.close();}
   });
-  it.each(['lifecycle_request','sync_request','propose_skill'])('returns follow-up ID and pending status for %s',async name=>{
+  it.each([['lifecycle_request','activate'],['lifecycle_request','sync'],['propose_skill','propose']])('returns follow-up ID and pending status for %s (%s)',async (name,action)=>{
     const s=session(fixture());
     try{
-      const queued=await s.tool(name,name==='propose_skill'?draft():{skill:'sample-skill',action:'activate'});
+      const queued=await s.tool(name,name==='propose_skill'?draft():{skill:'sample-skill',action});
       expect(queued.note).toContain(queued.request_id);expect(queued.note).toContain('Check later with request_status');
-      expect(await s.tool('request_status',{id:queued.request_id})).toMatchObject({id:queued.request_id,status:'pending',decided_at:null,next_step:expect.stringContaining('owner')});
+      expect(await s.tool('request_status',{id:queued.request_id})).toMatchObject({id:queued.request_id,status:'pending',action,decided_at:null,next_step:expect.stringContaining('owner')});
     }finally{s.close();}
   });
   it.each(['approved','denied','rejected','expired'])('reports %s without claiming an approved action ran',async decision=>{
     const root=fixture(),s=session(root);
     try{
-      const queued=await s.tool('sync_request',{skill:'sample-skill',targets:['claude-code']});
+      const queued=await s.tool('lifecycle_request',{action:'sync',skill:'sample-skill',targets:['claude-code']});
       const file=path.join(root,'registry/_requests',queued.request_id+'.json'),request=JSON.parse(fs.readFileSync(file,'utf8'));
       fs.writeFileSync(file,JSON.stringify({...request,status:decision,decided_at:'2026-01-01',decision_reason:'Owner decision'}));
       const status=await s.tool('request_status',{id:queued.request_id});
@@ -104,7 +104,7 @@ describe('MCP release blockers',()=>{
   it('denial without an owner reason tells the agent to ask before filing again',async()=>{
     const root=fixture(),s=session(root);
     try{
-      const queued=await s.tool('sync_request',{skill:'sample-skill'});
+      const queued=await s.tool('lifecycle_request',{action:'sync',skill:'sample-skill'});
       const file=path.join(root,'registry/_requests',queued.request_id+'.json'),request=JSON.parse(fs.readFileSync(file,'utf8'));
       fs.writeFileSync(file,JSON.stringify({...request,status:'denied'}));
       expect(await s.tool('request_status',{id:queued.request_id})).toMatchObject({status:'denied',next_step:'Denied by the owner without a reason. Ask the owner before filing again.'});
@@ -130,7 +130,8 @@ describe('MCP release blockers',()=>{
       const before=fs.readFileSync(file,'utf8'),mtime=fs.statSync(file).mtimeMs;
       expect((await get(queued.request_id)).status).toBe('expired');
       expect(fs.readFileSync(file,'utf8')).toBe(before);expect(fs.statSync(file).mtimeMs).toBe(mtime);
-      for(const id of ['missing','../escape','/absolute','req.json','x'.repeat(129)])expect((await get(id)).error).toBeTruthy();
+      for(const id of ['missing','../escape','/absolute','req.json'])expect((await get(id)).error).toBeTruthy();
+      expect(await get('x'.repeat(129))).toMatchObject({code:'invalid-arguments'});
       fs.writeFileSync(file,'x'.repeat(1024*1024+1));expect((await get(queued.request_id)).error).toBeTruthy();
       fs.rmSync(file);fs.symlinkSync(path.join(root,'registry'),file,process.platform==='win32'?'junction':'dir');expect((await get(queued.request_id)).error).toBeTruthy();
     }finally{s.close();}

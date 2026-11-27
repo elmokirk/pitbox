@@ -4,6 +4,7 @@ import path from 'node:path';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 import {bundleHash,loadWorkspace,normalizedBundleHash} from '../scripts/lib/workspace.mjs';
+import {assertManifestCurrent} from '../scripts/lib/manifest.mjs';
 import {hashTree,lfContent,lfBytes,sha256,walkFiles} from '../scripts/lib/hashing.mjs';
 
 const roots=[];
@@ -70,7 +71,7 @@ describe('hashTree streams with bounded memory',()=>{
     fs.writeFileSync(path.join(root,'binary.bin'),Buffer.concat([Buffer.from([0,1,2,13]),Buffer.alloc(4096,7)]));
     fs.writeFileSync(path.join(root,'a.txt'),'small\r\nfile\n');
     const expected=referenceHashTree(root,{content:(rel,bytes)=>lfBytes(bytes)});
-    const expectedDefault=referenceHashTree(root,{content:(rel,bytes)=>rel==='big.md'?lfBytes(bytes):bytes});
+    const expectedDefault=referenceHashTree(root);
     const readFile=fs.readFileSync;
     const whole=vi.spyOn(fs,'readFileSync').mockImplementation((file,...args)=>{
       if(String(file)===path.join(root,'big.md'))throw new Error('whole over-cap read');
@@ -116,4 +117,11 @@ describe('hashTree streams with bounded memory',()=>{
     fs.rmSync(dir,{recursive:true,force:true});
     expect(hashTree(root,{maxDepth:8})).toBe(referenceHashTree(root));
   });
+});
+it('refuses a line-ending change to a reviewed manifest before writing',()=>{
+  const {root,dir}=fixture();
+  const record=loadWorkspace(root).find(item=>item.dir===dir);
+  const changed=record.manifestText.includes('\r\n')?record.manifestText.replace('\r\n','\n'):record.manifestText.replace('\n','\r\n');
+  fs.writeFileSync(record.manifestPath,changed);
+  expect(()=>assertManifestCurrent(record)).toThrow(/Skill changed meanwhile/);
 });

@@ -1,6 +1,6 @@
 ---
 title: Quickstart
-description: Add and install a Skill in one run, or review staging, activation and sync separately.
+description: Add and install a Skill in one run, or review import, activation and sync separately.
 navigation:
   group: Getting Started
   order: 40
@@ -23,9 +23,9 @@ cd ~/pitbox
 pitbox add "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable
 ```
 
-Review the staging plan and scan findings. After staging, accept **Activate and install now?** (default yes), then choose harness folders with Space and Enter. Pitbox shows the activation and sync plans and uses the existing installer. The final success line names the workspace root and the exact harness folders written. The source URL and commit stay recorded in the central registry; the Skill stays private.
+Review the import plan and scan findings. After importing, accept **Activate and install now?** (default yes), then choose agent folders with Space and Enter. Pitbox shows the activation and sync plans and uses the existing installer. The final success line names the workspace root and the exact agent folders written. The source URL and commit stay recorded in the central registry; the Skill stays private.
 
-Declining the follow-up leaves the Skill under `skills/in-progress/` and prints the activate and sync commands for later. `--json`, non-terminal calls and `--yes` without `--install` keep staging only. Other supported sources include `owner/repo`, skills.sh URLs, folders, ZIPs and `.skill` files. Use `pitbox adopt` for existing installations.
+Declining the follow-up leaves the Skill under `skills/inbox/` and prints the activate and sync commands for later. `--json`, non-terminal calls and `--yes` without `--install` leave the Skill in Inbox. Other supported sources include `owner/repo`, skills.sh URLs, folders, ZIPs and `.skill` files. Use `pitbox adopt` for existing installations.
 
 ### Choose explicit targets with one reviewed plan
 
@@ -33,7 +33,7 @@ Declining the follow-up leaves the Skill under `skills/in-progress/` and prints 
 pitbox add "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable --install claude-code,agents --strict
 ```
 
-Use this instead of the interactive example for a fresh Skill. Review one plan covering stage, activate and sync. `--install default` selects the enabled workspace targets. A value is required; `--install` alone fails. `--strict` blocks high scan findings; validation and scanning do not prove a Skill is safe or useful.
+Use this instead of the interactive example for a fresh Skill. Review one plan covering import, activation and sync. `--install default` selects the enabled workspace targets. A value is required; `--install` alone fails. Activation and installation block unaccepted High findings. Validation and scanning do not prove a Skill is safe or useful.
 
 For scripts, save and inspect the preview before applying it. These commands work in Git Bash, bash and zsh:
 
@@ -49,13 +49,13 @@ plan_ref=$(node -p "JSON.parse(require('node:fs').readFileSync('add-plan.json','
 pitbox add "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable --install claude-code,agents --strict --yes --expect "$plan_ref"
 ```
 
-A changed source, registry or destination plan is refused; request a fresh preview. Claude Code uses its own folder. General agents (`agents`) writes the shared `~/.agents/skills` folder; see [Install targets](../how-to/install-targets.md) for visibility and harness-specific folders.
+A changed source, registry or destination plan is refused; request a fresh preview. Claude Code uses its own folder. General agents (`agents`) writes the shared `~/.agents/skills` folder; see [Install targets](../how-to/install-targets.md) for visibility and agent-specific folders.
 
 ## Optional: review each stage separately
 
-This section is an alternative way to import `pbakaus-impeccable`. Skip it only if you already imported and installed that Skill using an example above. The README walkthrough installs the bundled `pitbox` Skill and does not replace these steps. Use the steps below for a fresh Skill when you want to review the staged content before activation. If you staged it but declined installation, continue at step 2.
+This section is an alternative way to import `pbakaus-impeccable`. Skip it only if you already imported and installed that Skill using an example above. The README walkthrough installs the bundled `pitbox` Skill and does not replace these steps. Use the steps below for a fresh Skill when you want to review the imported content before activation. If you imported it but declined installation, continue at step 2.
 
-### 1. Stage one Skill
+### 1. Import one Skill
 
 Use a source you trust. This selects one folder so the upstream repository's copies for other agents do not collide:
 
@@ -64,7 +64,7 @@ cd ~/pitbox
 pitbox ingest-from "https://github.com/pbakaus/impeccable/tree/main/plugin/skills/impeccable" --rename pbakaus-impeccable
 ```
 
-Pitbox scans and stages the Skill under `skills/in-progress/`, recording its source URL and commit. Review the plan and findings before confirming in a terminal. Other accepted inputs include `owner/repo`, a pasted `npx skills add owner/repo` command, a skills.sh URL, a folder, a ZIP or a `.skill` file. Use `pitbox adopt` for existing harness installations.
+Pitbox scans the Skill and copies it into `skills/inbox/`, recording its source URL and commit. Review the plan and findings before confirming in a terminal. Other accepted inputs include `owner/repo`, a pasted `npx skills add owner/repo` command, a skills.sh URL, a folder, a ZIP or a `.skill` file. Use `pitbox adopt` for existing agent installations.
 
 ### 2. Validate and review
 
@@ -72,7 +72,7 @@ Pitbox scans and stages the Skill under `skills/in-progress/`, recording its sou
 pitbox validate
 ```
 
-Read the staged Skill and its scan findings. Validation checks structure; it does not prove the Skill is safe or useful. After a reviewed hand edit, run `pitbox scan pbakaus-impeccable` before syncing.
+Read the Skill in Inbox and its scan findings. Validation checks structure; it does not prove the Skill is safe or useful. After a reviewed hand edit, run `pitbox scan pbakaus-impeccable` before syncing.
 
 ### 3. Activate: preview, then confirm
 
@@ -109,7 +109,7 @@ Status shows the governed Skill; audit compares installed content with the works
 
 ## Later: metadata and projections
 
-After manually changing `skill.yaml`, use `pitbox metadata-sync <skill>` to mirror metadata into `SKILL.md`. Use `pitbox registry build --with-libraries` when generated registry or library projections need refreshing. Preview each command before confirming with `--yes`. Neither command activates a staged Skill, and neither is needed in the walkthrough above.
+After manually changing `skill.yaml`, use `pitbox metadata-sync <skill>` to mirror metadata into `SKILL.md`. Use `pitbox registry build --with-libraries` when generated registry or library projections need refreshing. Preview each command before confirming with `--yes`. Neither command activates a Skill in Inbox, and neither is needed in the walkthrough above.
 
 ## Next steps
 

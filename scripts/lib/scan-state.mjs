@@ -2,21 +2,26 @@ import {scanReport} from './scan-report.mjs';
 // Local scan receipts contain hashes only, never Skill excerpts or timestamps.
 import fs from 'node:fs';
 import path from 'node:path';
-import {hashTree,lfContent,readBoundedFile,sha256,walkFiles} from './hashing.mjs';
+import YAML from 'yaml';
+import {writeManifest} from './manifest.mjs';
+import {hashTree,readBoundedFile,sha256,walkFiles} from './hashing.mjs';
 import {scanSkillBundle,scanFileName,MAX_FILES as SCAN_FILE_LIMIT,MAX_DEPTH} from './skill-scan.mjs';
 import {atomicWriteFile,withProjectionLock} from './concurrency.mjs';
-import {emitFailure,fail,records,root} from './cli/core.mjs';
+import {emitFailure,fail,opsLogFile,records,root} from './cli/core.mjs';
+import {redact} from './redact.mjs';
 import {loadSettings} from '../commands/settings.mjs';
+
+const scanDiagnostic=(code,message,hint,identity={})=>redact({code,message,hint,...identity},{hideUrls:true});
 
 export function scanStrict(opts={}){
   if(opts.strict&&opts.noStrict)fail('Choose --strict or --no-strict, not both.');
   return opts.strict===true||(!opts.noStrict&&loadSettings().preferences?.scan?.strict===true);
 }
-function rawScanHash(dir){
-  const limits={maxFiles:SCAN_FILE_LIMIT+1,maxDepth:MAX_DEPTH};
+function rawScanHash(dir,options={}){
+  const limits={skip:options.skip,maxFiles:SCAN_FILE_LIMIT+1,maxDepth:MAX_DEPTH};
   const links=[];
   walkFiles(dir,(file,entry)=>{if(entry.isSymbolicLink())links.push([path.relative(dir,file).replaceAll(path.sep,'/'),fs.readlinkSync(file)]);},limits);
-  return sha256(JSON.stringify([hashTree(dir,{content:lfContent,...limits}),links.sort()]));
+  return sha256(JSON.stringify([hashTree(dir,{...options,...limits}),links.sort()]));
 }
 function sourceLocations(scan,dir,sourceDir){
   if(!sourceDir)return;
@@ -54,8 +59,115 @@ export function inspectSkill(dir,name,members=[],{sourceDir}={}){
   sourceLocations(scan,dir,sourceDir);
   return {dir,name,hash,scan,members:members.map(member=>inspectSkill(member.dir,member.name,[],{sourceDir:sourceDir&&path.join(sourceDir,path.relative(dir,member.dir))}))};
 }
-export function scanFields(unit){
-  return {scan:unit.scan,...(unit.members?.length?{members:unit.members.map(member=>({name:member.name,...scanFields(member)}))}:{})};
+export function withScanFingerprint(provenance,unit){
+  return {...provenance,reviewed:{...provenance?.reviewed,scan_fingerprint:unit.hash}};
+}
+export function writeIntakeScanFingerprints(unit,approvedAt,{reviewedHash}={}){
+  const writes=[];
+  const prepare=current=>{
+    const manifestPath=path.join(current.dir,'skill.yaml');
+    const manifestText=readBoundedFile(manifestPath);
+    const manifest=YAML.parse(manifestText);
+    manifest.provenance_meta=withScanFingerprint(manifest.provenance_meta,current);
+    delete manifest.provenance_meta.reviewed.approved_at;
+    if(approvedAt)manifest.provenance_meta.reviewed.approved_at=approvedAt;
+    writes.push([{manifestPath,manifestText},YAML.stringify(manifest,{lineWidth:0})]);
+    for(const member of current.members||[])prepare(member);
+  };
+  prepare(unit);
+  let preparedHash;
+  if(reviewedHash){
+    const contents=new Map(writes.map(([record,text])=>[record.manifestPath,Buffer.from(text)]));
+    preparedHash=exactScanHash(unit.dir,file=>contents.get(file)??fs.readFileSync(file));
+    assertReviewedBytes(unit.dir,unit.name,reviewedHash);
+  }
+  for(const [record,text] of writes)writeManifest(record,text,undefined,{stamp:false});
+  return preparedHash;
+}
+export function exactScanHash(dir,readFile,skip){
+  try{return rawScanHash(dir,{readFile,skip});}
+  catch(error){
+    if(error.code==='scan-limit'){
+      const diagnostic=scanDiagnostic('scan-limit','The Skill exceeds the scan limits for activation or installation.',
+        'Reduce the file count, depth or size, then preview the action again.');
+      throw Object.assign(new Error(diagnostic.message,{cause:error}),diagnostic);
+    }
+    if(['stale-bundle','ENOENT','ENOTDIR'].includes(error.code)){
+      const diagnostic=scanDiagnostic('plan-stale','The reviewed Skill changed before writing.',
+        'Check the current Skill and preview the action again.');
+      throw Object.assign(new Error(diagnostic.message,{cause:error}),diagnostic);
+    }
+    throw error;
+  }
+}
+
+export function findingsApprovals(unit,{command,approved_at,plan_ref}){
+  const own=unit.scan.summary.high?[{
+    command,skill:unit.name,result:0,reviewed:{approved_at,plan_ref,
+      scan_fingerprint:unit.hash,bytes_digest:exactScanHash(unit.dir),findings_digest:findingsDigest(scanSkillBundle(unit.dir))}
+  }]:[];
+  return [...own,...(unit.members||[]).flatMap(member=>findingsApprovals(member,{command,approved_at,plan_ref}))];
+}
+
+function findingsDigest(scan){
+  const high=scan.findings.filter(f=>f.severity==='high').map(({file,line,rule})=>JSON.stringify([file,line,rule]));
+  return sha256(JSON.stringify(high.sort()));
+}
+
+function recordedApproval(dir,name,hash,scan,workspaceRoot){
+  const log=opsLogFile(workspaceRoot);
+  const provenance=YAML.parse(readBoundedFile(path.join(dir,'skill.yaml')))?.provenance_meta;
+  const {approved_at,scan_fingerprint}=provenance?.reviewed||{};
+  if(typeof approved_at!=='string'||typeof scan_fingerprint!=='string'||!fs.existsSync(log))return;
+  const findings=findingsDigest(scan);
+  return fs.readFileSync(log,'utf8').split('\n').filter(Boolean).some(line=>{
+    try{
+      const row=JSON.parse(line),review=row.reviewed;
+      return row.result===0&&row.skill===name&&typeof review?.plan_ref==='string'&&review.approved_at===approved_at&&review.scan_fingerprint===scan_fingerprint&&
+        review.bytes_digest===hash&&review.findings_digest===findings;
+    }catch{return false;}
+  })?{approved_at,scan_fingerprint}:undefined;
+}
+
+function staleBytes(name){
+  const error=scanDiagnostic('plan-stale','The reviewed Skill bytes changed before writing.',
+    'Preview the action again and review the current Skill.',{skill:name});
+  return Object.assign(new Error(error.message),error);
+}
+
+export function assertReviewedBytes(dir,name,expectedHash){
+  let current;
+  try{current=exactScanHash(dir);}
+  catch(error){
+    if(!['scan-limit','plan-stale'].includes(error.code))throw error;
+    throw staleBytes(name);
+  }
+  if(expectedHash!==current)throw staleBytes(name);
+}
+
+export function assertAcceptedFindings(dir,name,{expectedHash,manifestWrites,approvalPlan,workspaceRoot}={}){
+  const before=exactScanHash(dir);
+  if(expectedHash&&before!==expectedHash)throw staleBytes(name);
+  const scan=scanSkillBundle(dir);
+  assertReviewedBytes(dir,name,before);
+  if(!scan.summary.high)return;
+  const reviewed=recordedApproval(dir,name,before,scan,workspaceRoot);
+  if(!reviewed){
+    const error=scanDiagnostic('scan-high','The Skill has High findings without approval for these bytes.',
+      'Resolve the findings, or review and accept them again when adding the current Skill to the Inbox. Then preview the action again.',{skill:name});
+    throw Object.assign(new Error(error.message),error);
+  }
+  if(manifestWrites){
+    return {...reviewed,plan_ref:approvalPlan,findings_digest:findingsDigest(scan),
+      bytes_digest:exactScanHash(dir,file=>manifestWrites.has(file)?Buffer.from(manifestWrites.get(file)):fs.readFileSync(file))};
+  }
+}
+
+const locationsOnly=({rule,severity,file,line,location})=>({rule,severity,file,line,...(location?{location}:{})});
+
+export function scanFields(unit,{acceptFindings=false,locations=acceptFindings}={}){
+  const scan=locations?{...unit.scan,findings:unit.scan.findings.map(locationsOnly)}:unit.scan;
+  return {scan,...(unit.members?.length?{members:unit.members.map(member=>({name:member.name,...scanFields(member,{locations})}))}:{})};
 }
 function readScanState(workspaceRoot=root){
   const file=path.join(workspaceRoot,'registry','scan-state.json');
@@ -106,11 +218,14 @@ export function scanReview(units,opts,{beforeSync=false,strictSkills=null}={}){
   let high=0;
   for(const unit of units){
     const blockStrict=strict&&(!strictSkills||strictSkills.has(unit.name));
-    const findings=unit.scan.findings.map(finding=>({type:'scan-finding',skill:unit.name,message:`${unit.name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}${finding.location?' ('+finding.location+')':''}`,...finding}));
+    const findings=(opts.acceptFindings?unit.scan.findings.map(locationsOnly):unit.scan.findings).map(finding=>({type:'scan-finding',skill:unit.name,message:`${unit.name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}${finding.location?' ('+finding.location+')':''}`,...finding}));
     warnings.push(...findings);
     if(blockStrict)blockingLines.push(...scanReport(findings,{...opts,severity:'high'}).lines.filter(line=>line.startsWith('FINDING ')||line.includes('FINDING high ')));
     high+=unit.scan.summary.high;
-    if(blockStrict&&unit.scan.summary.high)errors.push({code:'scan-high',message:`${unit.name}: ${unit.scan.summary.high} high scan finding(s); blocked by strict scanning.`});
+    if(blockStrict&&unit.scan.summary.high&&!opts.acceptFindings&&
+      !(beforeSync&&recordedApproval(unit.dir,unit.name,exactScanHash(unit.dir),unit.scan)))
+      errors.push(scanDiagnostic('scan-high','Strict scanning found a Skill with unaccepted High findings.',
+        'Review the findings and resolve them before retrying.',{skill:unit.name}));
     if(beforeSync&&state[unit.name]!==unit.hash){
       const missing=state[unit.name]===undefined;
       const code=missing?'scan-missing':'scan-stale';
@@ -118,18 +233,17 @@ export function scanReview(units,opts,{beforeSync=false,strictSkills=null}={}){
         ?`${unit.name}: never scanned, run pitbox scan ${unit.name} before sync.`
         :`${unit.name}: changed since its last scan, run pitbox scan ${unit.name} before sync.`;
       warnings.push({type:code,skill:unit.name,message});
-      if(blockStrict)errors.push({code,message});
+      if(blockStrict)errors.push(scanDiagnostic(code,message,`Run pitbox scan ${unit.name} and preview sync again.`,{skill:unit.name}));
     }
   }
   const staleLines=warnings.filter(w=>w.type==='scan-missing'||w.type==='scan-stale').map(w=>`WARN ${w.message}`);
   const display=scanReport(warnings.filter(w=>w.type==='scan-finding'),opts).lines;
-  return {warnings,errors,lines:[...display,...staleLines],notableLines:beforeSync&&!warnings.length?[]:[...display,...staleLines],blockingLines,question:high?` WARNING: ${high} high scan finding(s). Continue after review?`:''};
+  return {warnings,errors,lines:[...display,...staleLines],notableLines:beforeSync&&!warnings.length?[]:[...display,...staleLines],blockingLines,question:high?(opts.acceptFindings?` Explicitly accept ${high} High findings for these bytes?`:` WARNING: ${high} high scan finding(s). Continue after review?`):''};
 }
 export function scanBlocked(command,opts,review,plan=[],data=null){
   if(!review.errors.length)return false;
   if(opts.json)emitFailure(command,review.errors,{warnings:review.warnings,plan,data});
   else{
-    // Keep actionable high locations visible without warning or totals noise.
     for(const line of review.blockingLines)console.error(line);
     for(const error of review.errors)console.error(`BLOCK ${error.message}`);
     process.exitCode=1;

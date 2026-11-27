@@ -14,7 +14,7 @@ const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 const SKILLS=['sample-skill','sample-helper'];
 
 describe('uninstall claim (deactivation leaves no harness copy)',()=>{
-  it.each(['in-progress','deprecated'])('removes an adopted, never-activated %s Skill through the documented target recipe',lifecycle=>{
+  it.each(['inbox','deprecated'])('removes an adopted, never-activated %s Skill through the documented target recipe',lifecycle=>{
     const f=isolatedCli(),name='adopted-tool';
     try{
       const source=path.join(f.home,'.agents/skills',name);
@@ -23,9 +23,9 @@ describe('uninstall claim (deactivation leaves no harness copy)',()=>{
       f.apply(['init',f.root,'--adopt','none']);
       const adopted=f.apply(['adopt',name,'--require-plan']);
       const record=f.run(['status']).data.skills.find(skill=>skill.name===name);
-      expect(record.lifecycle).toBe('in-progress');
+      expect(record.lifecycle).toBe('inbox');
       const dir=path.join(f.root,adopted.actions.find(a=>a.type==='adopt').result),manifest=path.join(dir,'skill.yaml');
-      if(lifecycle==='deprecated')fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: in-progress','lifecycle: deprecated'));
+      if(lifecycle==='deprecated')fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: inbox','lifecycle: deprecated'));
       const before=fs.readFileSync(manifest,'utf8');
       const refusal=spawnSync(process.execPath,[cli,'deactivate',name,'--require-plan','--json'],{cwd:f.root,env:f.env,encoding:'utf8'});
       expect(refusal.status,refusal.stdout+refusal.stderr).toBe(1);
@@ -74,7 +74,7 @@ describe('uninstall claim (deactivation leaves no harness copy)',()=>{
         for(const folder of ['.agents','.claude'])expect(fs.existsSync(path.join(home,folder,'skills',name,'SKILL.md'))).toBe(true);
         const run=spawnSync(process.execPath,[cli,'deactivate',name,'--require-plan','--expect',plan.data.plan_ref,'--yes','--json'],{env,encoding:'utf8',timeout:20000});
         expect(run.status,`${name}: ${run.stdout}${run.stderr}`).toBe(0);
-        expect(fs.readFileSync(path.join(workspace,'skills/active/meta',name,'skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+        expect(fs.readFileSync(path.join(workspace,'skills/active/meta',name,'skill.yaml'),'utf8')).toMatch(/enabled: false[\s\S]*lifecycle: active|lifecycle: active[\s\S]*enabled: false/);
         expect(fs.existsSync(path.join(workspace,'skills/active/meta',name,'SKILL.md'))).toBe(true);
       }
       const dirs=[...harnessAuditDirs(home),...legacyHarnessDirs(home)];

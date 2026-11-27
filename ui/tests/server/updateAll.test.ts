@@ -20,10 +20,11 @@ it('builds only the exact updateAll intent and rejects every extra field', async
 })
 it('checks sources with the exact argv and five-minute deadline, retaining clone failures and scan findings', async () => {
   body = { intent: { kind: 'updateAll' } }
-  const errors = [{ code: 'clone-failed', message: 'git clone failed for https://github.com/example/unavailable' }]
-  run.mockResolvedValue(envelope({ ok: false, errors }))
+  const errors = [{ code: 'clone-failed', skill: 'unavailable', message: 'The upstream source is unavailable.', hint: 'Check access and retry.' }]
+  const items = [{ skill: 'unavailable', status: 'failed', error: errors[0] }, { skill: 'demo', status: 'succeeded' }]
+  run.mockResolvedValue(envelope({ ok: false, errors, data: { ...envelope().data, items } }))
   const preview = (await import('../../server/api/actions/preview.post')).default
-  expect(await preview(event)).toMatchObject({ plan_ref: ref, blocked: true, update: { total: 2, checked: 1, errors } })
+  expect(await preview(event)).toMatchObject({ plan_ref: ref, blocked: false, items, update: { total: 2, checked: 1, errors } })
   expect(run).toHaveBeenCalledExactlyOnceWith(['update', '--all', '--check', '--json'], 300000, true)
 })
 it('rejects an unverifiable check but represents the CLI no-origin response without an apply reference', async () => {

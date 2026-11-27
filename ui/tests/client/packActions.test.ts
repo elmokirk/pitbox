@@ -55,3 +55,9 @@ it('offers install targets and repository export for the saved Pack', async () =
   expect(readFileSync(new URL('../../app/components/packs/PackNextSteps.vue', import.meta.url), 'utf8')).toContain("emit('install')")
   expect(fetch).not.toHaveBeenCalled() // the shared matrix loads physical targets when mounted
 })
+
+it('drops Pack editing instructions when the editor shows results', async () => {
+  expect(await render(PacksWorkspace)).toContain('Choose Skills from your collection')
+  vi.stubGlobal('useActionPlan', () => ({ phase: ref('finished'), receipt: ref(null), error: ref(''), plan: ref(null) }))
+  expect(await render(PacksWorkspace)).not.toContain('Choose Skills from your collection')
+})

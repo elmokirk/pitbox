@@ -4,6 +4,8 @@ Run `npm run test:stress` from the checkout. No network, real installer, server 
 
 | Scenario | Feature | Commands | Data size | Budget | Status | Phase |
 | --- | --- | --- | --- | --- | --- | --- |
+| activate-library-20 | Inbox library activation | `activate --library fixture-library` preview and apply | 20 Inbox roots and 20 item receipts | none (report only) | baseline stress and J8 E2E | 54-05 |
+| off-excluded-from-bulk-sync | Off eligibility | `deactivate --require-plan`, `sync-all --target pi` | 25 Skills, one Off | none (report only) | baseline stress and flows E2E | 54-01b |
 | adopt-catalog-400 | Content classification | `adopt --all --catalog --json` | 400 units, 800 copies; 25% content conflicts, including 2,000-line files | 30 s including fixture; warn unless PITBOX_STRESS_ENFORCE=1 | `adopt-catalog.stress.mjs`; catalog E2E step | B1 |
 | scan-display-400 | Finding display | `scan --all --json` | 400 Skills, mixed severities | 60 s; warn unless PITBOX_STRESS_ENFORCE=1 | `scan-display.stress.mjs` | C1 |
 | adopt-selection-8 | Early conflict catalog and explicit selected adoption | `adopt --all --catalog`, `--sources` preview/apply, stale replay refusal, `validate`, `registry check` | 8 selected roots, one divergent alternate, one invalid unit, oversized root/member names and one registry-member collision; invalid source IDs stay null, valid neighbors preview/apply strictly and source/canonical hashes stay unchanged | none (report only); bounded small fixture | automated in `adopt-selection.stress.mjs`; two-unit E2E in `adopt-selection.e2e.mjs` | Owner feedback 2026-11-07 |
@@ -12,16 +14,19 @@ Run `npm run test:stress` from the checkout. No network, real installer, server 
 | mixed-load-campaign | Concurrent CLI/MCP release acceptance | `npm run test:campaign` (separate configuration) | 500 Skills, four clients, seeds 53001/53002/53003, 180 s each; four proposals total | 900 s including setup/cleanup; hard limits in `campaign-budgets.json` | implemented; final-candidate execution required | release acceptance |
 | pack-unchanged-25 | No-op Pack updates | `pack update` with repeated normalized fields | 25 no-op applies; Pack bytes, modification time and operation receipts unchanged | none (report only) | automated | P15a |
 | renamed-source-update | Renamed source maintenance | GitHub import with local rewrite, `update --all --check` and reviewed apply | local Git mirror; one renamed Skill, unchanged then changed upstream | none (report only) | automated | P15a |
-| source-copies-25 | Source selection | `add --skill copied-tool --rename selected-tool` preview + apply | 25 identical copies, 1,050 source files; one selected Skill | none (report only) | automated | P15a |
+| provenance-intake-100 | Capture source provenance | Reviewed `ingest-from` of 100 source directories in one batch | 100 distinct digests, source-relative paths, names and scan fingerprints | none (report only) | automated | 54-07a |
+| adopt-findings-25 | Reviewed findings acceptance | `adopt --all --catalog`, selected `adopt --accept-findings` preview and apply | 25 installed Skills, five High findings, 25 Inbox receipts and five approvals | none (report only) | `54-04-findings.stress.mjs` | 54-04 |
+| source-copies-25 | Source selection | `add --skill copied-tool --rename selected-tool` preview + apply | 25 identical copies, 1,050 source files; one selected Inbox Skill written under `skills/inbox/` | none (report only) | automated | P15a |
 | plugin-connect-20 | Native OpenCode plugin | `connect opencode --plugin` preview + apply | 20 repeated connects, isolated XDG directory | none (report only) | automated | P8b |
 | compare-200 | Scoped Compare read | `harness audit --skill generated-0199 --json` | 200 Skills in six targets; selected/unrelated invalid manifests, snapshot unchanged | none (report only) | automated | P14c |
 | audit-500x6 | Installation health | `harness audit --json` | 500 Skills copied into six targets | 8 s local | automated | P0/P2 |
 | audit-1500x6 | Installation health at scale | `harness audit --json` | 1,500 Skills copied into six targets | 30 s local | automated | P2 |
-| sync-100x3 | Batch install | `sync-all --target agents,claude-code,pi` preview + apply | 100 Skills, three targets; fake external installer | `budgets.json` | automated | P0 |
+| sync-100x3 | Batch install | `sync-all --target agents,claude-code,pi` preview + apply | 100 Skills, three targets; fake external installer; assert 300 successful item receipts | `budgets.json` | automated | P0, 54-03 |
 | refresh-100-backups | Copy safety and retention | `sync-all --target pi` preview + apply | 100 older copies, four expired backups per Skill; keeps three, reports backup bytes | none (report only) | automated | P1 |
 | text-selected-50 | Text write previews | selected sync and removal, apply exactly one final Next command; name 20 Skills plus remaining count, no Next after apply or already-absent removal | 50 Skills, Pi own folder | none (report only) | automated | P12b/P13a/P14a |
 | adopt-50 | Onboarding | `adopt --all` preview + apply, `status` | 50 foreign Skills | `budgets.json` | automated | P0 |
-| mcp-registry | Agent reads | stdio initialize, tools/list including request_status, live registry_status without a report write | 100 Skills | `budgets.json` | automated | P0, P10a |
+| mcp-registry | Agent reads and reviewed sync requests | Eight stdio tools, live registry status, a ranked Skill with matching and divergent copies, five pending lifecycle sync requests and one quota refusal, with unchanged installation folders | 100 Skills | `budgets.json` | automated | P0, P10a, 53-01, 53-01b |
+| settings-resolution-80 | Project opt-out | MCP `registry_status` over one stdio session | 80 calls alternating project enabled and disabled | none (report only) | `settings-resolution.stress.mjs` | 53-02 |
 | scale-1500x6 | Scale report | `harness audit --json`, `registry report --json` | 1,500 Skills copied into six targets | none (report only) | automated | P0 |
 | history-labels-500 | Change history | `provenance set --labels-map` preview + apply | 500 Skills | none (report only) | automated | P3 |
 | history-two-writers | Lost-update prevention | two planned `writeManifest` calls | one Skill, stale second record | none (report only) | automated | P3 |

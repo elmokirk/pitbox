@@ -51,12 +51,12 @@ describe('SkillTable', () => {
     expect(html).not.toContain('Previous result')
   })
   it('renders one row per skill with install chips and a review badge for candidates', async () => {
-    const html = await render({ rows: [skill('alpha'), skill('beta', { lifecycle: 'in-progress' })] })
+    const html = await render({ rows: [skill('alpha'), skill('beta', { lifecycle: 'inbox' })] })
     expect(html).toContain('alpha')
     expect(html).toContain('beta')
-    expect(html).toContain('>Staged for review<')
+    expect(html).toContain('>Inbox<')
     expect(html).toContain('Activate it before installing it anywhere new')
-    expect(html).not.toContain('>in-progress<')
+    expect(html).not.toContain('>inbox<')
     expect(html).toContain('aria-label="Codex: In sync" data-state="in_sync"')
     expect(html).toContain('aria-label="Claude Code: Unknown / unchecked" data-state="unknown"')
   })
@@ -80,7 +80,8 @@ it('labels select-all with its filtered scope and exposes mixed and checked stat
 
 it('shows Update available only beside Skills affected by the last source check', async () => {
   const html = await render({ rows: [skill('alpha'), skill('beta')], updateNames: ['alpha'] })
-  expect(html.match(/Update available/g)).toHaveLength(1)
-  expect(html.indexOf('Update available')).toBeGreaterThan(html.indexOf('title="alpha"'))
-  expect(html.indexOf('Update available')).toBeLessThan(html.indexOf('title="beta"'))
+  const rows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) || []
+  expect(rows.find(row => row.includes('>alpha<'))).toContain('Update available')
+  expect(rows.find(row => row.includes('>beta<'))).toContain('>beta<')
+  expect(rows.find(row => row.includes('>beta<'))).not.toContain('Update available')
 })

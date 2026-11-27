@@ -1,6 +1,5 @@
 import { parseStoredColumns, TABLE_COLUMNS, type TableColumn } from '../../utils/skillTableColumns'
 
-/** Shared column selection for the skill tables and their single Columns menu. */
 export function useTableColumns() {
   const columns = useState<TableColumn[]>('skill-table-columns', () => parseStoredColumns(null))
 

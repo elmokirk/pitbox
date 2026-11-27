@@ -1,6 +1,6 @@
 ---
 title: New Machine Setup
-description: Clone your workspace repository, install the CLI, and resync every Skill into the local harnesses.
+description: Clone your workspace repository, install the CLI, and resync every Skill into the local agents.
 navigation:
   group: How-To
   order: 70
@@ -66,11 +66,11 @@ After cloning on the new machine, inspect any existing `registry/packs.yaml` bef
 
 Settings, scan receipts, requests, operation logs and installation observations stay machine-local; do not include them in that transfer. Recreate those needed on the new machine. See [Create and publish a Pack](publish-a-pack.md#keep-a-private-backup-of-the-selection).
 
-Harness audit and installation status are local observations too. Rebuild them on this machine; cloning source does not install Skills. See [Settings](../reference/settings.md), [Local workflows](../reference/local-workflows.md) and [Security scan](../guide/security-scan.md).
+Installation audit and installation status are local observations too. Rebuild them on this machine; cloning source does not install Skills. See [Settings](../reference/settings.md), [Local workflows](../reference/local-workflows.md) and [Security scan](../guide/security-scan.md).
 
 ## Step 4: Resync your Skills
 
-The harness folders on the new machine are empty (or hold whatever this machine already had). Reinstall every active Skill into its declared targets:
+The agent folders on the new machine are empty (or hold whatever this machine already had). Reinstall every active Skill into its declared targets:
 
 ```bash
 pitbox sync-all        # preview the full batch plan first

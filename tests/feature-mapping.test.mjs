@@ -39,6 +39,17 @@ const frontendYes=rows.filter(l=>cell(l,4).startsWith('✅')).length;
 const frontendNo=rows.filter(l=>cell(l,4).startsWith('✕')).length;
 
 describe('feature mapping drift',()=>{
+  it('maps provenance in the registry table and Skill reader',()=>{
+    const view=cell(rows.find(row=>row.startsWith('| Registry report |')),4);
+    const columns=view.match(/table columns \(([^)]+)\)/)?.[1]??'';
+    const reader=view.match(/reader fields \(([^)]+)\)/)?.[1]??'';
+    for(const field of ['Declared author','Verified owner','Library','Prefix','Source date']){
+      expect(columns).toContain(field);
+      expect(reader).toContain(field);
+    }
+    expect(reader).toContain('Source link');
+    expect(reader).toContain('origin badge');
+  });
   it('maps the scoped read-only audit used by Compare',()=>{
     expect(md).toContain('--skill <name>');
     expect(md).toContain('without snapshot writes');
@@ -53,7 +64,9 @@ describe('feature mapping drift',()=>{
   });
   it('maps the scan command, private receipts and strict blocking',()=>{
     const row=rows.find(row=>row.includes('pitbox scan your-skill'));
-    expect(row).toContain('private hash receipts');expect(row).toContain('strict high/stale blocking');
+    expect(row).toContain('private hash receipts');
+    expect(row).toContain('Activation and installation block unaccepted High findings.');
+    expect(row).toContain('Strict sync also blocks stale receipts.');
     expect(routes).toContain('scan');
   });
   it('maps copy differences and batch onboarding flags',()=>{
@@ -89,12 +102,12 @@ describe('feature mapping drift',()=>{
     expect(md).toContain('UpdateCheckDialog checks and applies a reviewed batch');
     expect(md).not.toContain('agents and the owner never guess');
   });
-  it('lists the 9 stdio MCP tools',()=>{
+  it('lists the eight stdio MCP tools',()=>{
     const server=fs.readFileSync(path.join(root,'scripts','mcp-server.mjs'),'utf8');
     const tools=[...server.slice(server.indexOf('const TOOLS=['),server.indexOf('\n];',server.indexOf('const TOOLS=['))).matchAll(/\{name:'([^']+)'/g)].map(match=>match[1]);
     const section=md.slice(md.indexOf('## Agent access (MCP)'),md.indexOf('## Frontend-only'));
     const mapped=[...section.matchAll(/\| \x60([a-z_]+)\x60 \|/g)].map(match=>match[1]);
-    expect(tools).toHaveLength(9);expect(mapped.sort()).toEqual(tools.sort());
+    expect(tools).toHaveLength(8);expect(mapped.sort()).toEqual(tools.sort());
   });
   it('states backend counts that match the table exactly',()=>{
     const m=md.match(/Backend\s+(\d+)\s*✅\s*\/\s*(\d+)\s*✕/);

@@ -59,8 +59,6 @@ export function nearCollision(a,b){
   const sharedCount=shared.length;
   const pa=ta.slice(0,2).join('-'),pb=tb.slice(0,2).join('-');
   const prefixMatch=pa===pb&&ta.length>=2&&tb.length>=2;
-  // family prefix: one name is a prefixed variant of the other's head token
-  // (nuxt-ui-* family vs nuxt-library; brand-* vs brand-voice)
   const family=ta[0]===tb[0]&&(ta.length>1||tb.length>1);
   const setA=new Set(ta),setB=new Set(tb);
   const jaccard=[...setA].filter(t=>setB.has(t)).length/[...new Set([...ta,...tb])].length;

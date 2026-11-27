@@ -1,5 +1,3 @@
-// T-AUDIT: trigger-conflict + pollution analysis (pure functions).
-// Suggestions follow the json-envelope structured-data contract.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseFrontmatterLoose } from './naming.mjs';
@@ -37,8 +35,6 @@ function corpusStats(allSkills){
 function avg(arr){ return arr.reduce((a, b) => a + b, 0) / Math.max(arr.length, 1); }
 
 export function bm25Overlap(allSkills, { top = 50, minScore = 0.1 } = {}, stats = corpusStats(allSkills)){
-  // inverted index (token -> skill indices): only pairs sharing >=1 token get scored,
-  // instead of the old O(n^2) all-pairs scan. Identical results (same idf/tf math).
   const { idf } = stats;
   const tokenized = allSkills.map(s => ({ skill: s, tokens: new Map(extractTriggerTokens(s.description).map(x => [x.token, x.tf])) }));
   const index = new Map();
@@ -121,7 +117,6 @@ export function findabilityScore(skill, allSkills, stats){
 }
 
 export function auditTriggers(allSkills, { top = 50, minScore = 0.1 } = {}){
-  // corpus stats computed ONCE and threaded through (was: 3-4 full recomputes + 1000x length-map).
   const stats = corpusStats(allSkills);
   const lengths = allSkills.map(s => String(s.description || '').length);
   stats._mu = avg(lengths);

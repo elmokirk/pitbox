@@ -67,10 +67,10 @@ it('enters only after notices finish',async()=>{
 });
 
 it('discovers every root and gate file exactly once and preserves positional filters',()=>{
-  const files=fs.readdirSync(path.join(root,'tests'));
-  const expected=suffix=>files.filter(file=>file.endsWith(suffix)).map(file=>'tests/'+file).sort();
-  expect(listed()).toEqual(expected('.test.mjs'));
-  expect(listed([],'test:gate')).toEqual(expected('.gate.mjs'));
+  const expected=(directory,suffix)=>fs.readdirSync(path.join(root,directory),{withFileTypes:true})
+    .filter(entry=>entry.isFile()&&entry.name.endsWith(suffix)).map(entry=>directory+'/'+entry.name).sort();
+  expect(listed()).toEqual([...expected('tests','.test.mjs'),...expected('tests/contracts','.test.mjs')].sort());
+  expect(listed([],'test:gate')).toEqual(expected('tests','.gate.mjs'));
   expect(listed(['tests/third-party-notices.test.mjs','tests/root-test-scheduling.test.mjs']))
     .toEqual(['tests/root-test-scheduling.test.mjs','tests/third-party-notices.test.mjs']);
   expect(listed(['tests/publish-gate.gate.mjs'],'test:gate')).toEqual(['tests/publish-gate.gate.mjs']);

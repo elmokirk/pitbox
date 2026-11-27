@@ -12,11 +12,11 @@ let temp,root,bundle,content;
 const put=(file,text)=>{fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,text);};
 beforeEach(()=>{
   temp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-edit-')));root=path.join(temp,'workspace');
-  bundle=path.join(root,'skills','in-progress','engineering','your-skill');content=path.join(temp,'content.txt');
+  bundle=path.join(root,'skills','inbox','engineering','your-skill');content=path.join(temp,'content.txt');
   put(path.join(root,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
   put(path.join(root,'registry','harnesses.yaml'),'harnesses: {}\n');
   const seed=createWorkspaceFixture();
-  try{put(path.join(bundle,'skill.yaml'),fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/skill.yaml'),'utf8').replace('sample-skill','your-skill').replace('version: 1.0.0','version: 1.2.3').replace('category: meta','category: engineering').replace('lifecycle: active','lifecycle: in-progress'));}
+  try{put(path.join(bundle,'skill.yaml'),fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/skill.yaml'),'utf8').replace('sample-skill','your-skill').replace('version: 1.0.0','version: 1.2.3').replace('category: meta','category: engineering').replace('lifecycle: active','lifecycle: inbox'));}
   finally{fs.rmSync(seed,{recursive:true,force:true});}
   put(path.join(bundle,'SKILL.md'),'---\nname: your-skill\ndescription: Original trigger\nmetadata:\n  author: example\n  schema_version: 1\n  version: 1.2.3\n---\n# Original\n');
   put(path.join(bundle,'references','guide.md'),'Original guide\n');
@@ -115,13 +115,13 @@ it.each(['bytes','duplicate','hardlink','junction'])('rejects external %s mutati
 });
 it('previews unified diff, scan and patch version without writes; applies atomically, preserves lifecycle and rescans',()=>{
   const before=fs.readFileSync(path.join(bundle,'skill.yaml'),'utf8'),preview=run(...fileArgs());
-  expect(preview.ok).toBe(true);expect(preview.plan[0]).toMatchObject({from_version:'1.2.3',to_version:'1.2.4',lifecycle:'in-progress',scan:{summary:expect.any(Object)}});
+  expect(preview.ok).toBe(true);expect(preview.plan[0]).toMatchObject({from_version:'1.2.3',to_version:'1.2.4',lifecycle:'inbox',scan:{summary:expect.any(Object)}});
   expect(preview.plan[0].diff.files.find(file=>file.path==='references/guide.md').hunks.join('\n')).toContain('+Updated guide');
   expect(fs.readFileSync(path.join(bundle,'skill.yaml'),'utf8')).toBe(before);
   const applied=run(...fileArgs(),'--require-plan','--expect',preview.data.plan_ref,'--yes');
   expect(applied.ok,JSON.stringify(applied)).toBe(true);expect(applied.actions).toContainEqual({type:'edit',target:'your-skill',result:'updated'});
   expect(fs.readFileSync(path.join(bundle,'references/guide.md'),'utf8')).toBe('Updated guide\n');
-  expect(fs.readFileSync(path.join(bundle,'skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+  expect(fs.readFileSync(path.join(bundle,'skill.yaml'),'utf8')).toContain('lifecycle: inbox');
   expect(fs.readFileSync(path.join(bundle,'SKILL.md'),'utf8')).toContain('version: 1.2.4');
   expect(JSON.parse(fs.readFileSync(path.join(root,'registry','scan-state.json'))).skills['your-skill']).toMatch(/^[a-f0-9]{64}$/);
   expect(fs.readFileSync(path.join(root,'registry','operations.jsonl'),'utf8')).toContain('"command":"edit"');
@@ -140,7 +140,7 @@ it('edits manifest text while preserving governed name and lifecycle',()=>{
   expect(preview.ok).toBe(true);
   expect(preview.plan[0].diff.files.find(file=>file.path==='skill.yaml').hunks.join('\n')).toContain('+summary: Updated summary');
   expect(run(...args,'--yes','--expect',preview.data.plan_ref).ok).toBe(true);
-  put(content,original.replace('in-progress','active'));expect(run(...args).ok).toBe(false);
+  put(content,original.replace('inbox','active'));expect(run(...args).ok).toBe(false);
 });
 it('offers only installed targets after saving and leaves installed bytes untouched',()=>{
   const installed=path.join(temp,'.pi','agent','skills','your-skill');fs.mkdirSync(path.dirname(installed),{recursive:true});fs.cpSync(bundle,installed,{recursive:true});

@@ -17,7 +17,13 @@ Start with the problem you see:
 - [Blocked plans](#local-ui-action-recovery)
 - [Import and adoption](#ingest--adopt)
 - [Security scan](#security-scan)
+- [Privacy in diagnostic output](#privacy-in-diagnostic-output)
 
+## Privacy in diagnostic output
+
+- **CLI.** Local terminal errors show absolute paths when you need them to find a file or repair an installation. Diagnostics redact secrets, URL credentials, and untrusted inputs such as an invalid `--from` value. Check locally visible paths before sharing terminal output.
+- **MCP.** Tool output redacts local paths and credentials, including paths inside percent-encoded URL values and credentials in named fields. Local paths in custom field names are redacted too.
+- **Local UI.** Paths appear in designated location fields and tooltips. Unexpected errors show a fixed recovery message and a reference code. Error responses omit the request URL and request data. Search can show the query you entered.
 
 ## Skill missing from the app
 
@@ -33,7 +39,7 @@ requires keeping the existing Skill or choosing another valid source. A strict
 scan block stays visible in the review and cannot be bypassed in this dialog.
 
 **Outcome unknown** means no complete adoption receipt arrived, for example after
-a timeout. Refresh inventory and inspect the actual staged Skills before another
+a timeout. Refresh inventory and inspect the Skills in Inbox before another
 review. Do not assume success, failure or rollback, and do not repeat Apply from
 an old plan. Reloading the catalog discards old selection and source IDs. See
 [selected adoption](../reference/adoption-selection.md#select-sources-in-the-app).
@@ -42,7 +48,7 @@ For an adoption catalog with `complete: false`, repair the reported discovery or
 registry error before retrying. For root/member name conflicts, exclude whole
 conflicting units and review a fresh [explicit source selection](../reference/adoption-selection.md).
 An unavailable source ID or changed plan needs a new catalog and preview; no
-adoption happened when the CLI refuses before staging.
+adoption happened when the CLI refuses before writing to Inbox.
 
 If another Pitbox action is running, wait for it to finish, then preview and confirm a fresh plan. Do not delete an active lock. The same wait-and-retry rule applies to searches and read-only checks.
 
@@ -67,7 +73,7 @@ If another Pitbox action is running, wait for it to finish, then preview and con
 | UI registry/audit says projection unavailable or stale | The CLI failed to produce a fresh report, or the projection changed during refresh | Use the view's Refresh control after checking the CLI with `pitbox registry report --json` or `pitbox harness audit --json` from the checkout. Do not treat an older snapshot as success. |
 | Installations show `Checking installations…`, `Refreshing`, or `Previous result` | The installation check is pending; a previous observation may remain visible | Wait for the check to finish. Previous results are not current verification. `Unknown / unchecked` is distinct from a verified `Not installed` result. |
 | Installation check shows `Temporarily unavailable` or `Check failed` | Another Pitbox process holds the workspace lock, or the check failed | Let the other operation finish, then use Refresh to retry the check. Do not repeat confirmed changes merely to refresh their display. Locks and receipts remain authoritative. |
-| UI rejects an upload or shows `Staged file already exists` | Only one ZIP/`.skill` file up to 10 MiB is allowed; upload cannot replace an existing raw item | Choose a valid smaller file, or review the existing raw item before selecting a different filename. Folder drop and arbitrary local paths are not supported. |
+| UI rejects an upload or shows `Duplicate upload. This file is already uploaded.` | Only one ZIP/`.skill` file up to 10 MiB is allowed; upload cannot replace an existing raw item | Choose a valid smaller file, or review the existing raw item before selecting a different filename. Folder drop and arbitrary local paths are not supported. |
 | UI shows `CLI timed out`, `CLI output limit exceeded`, or `Request size limit exceeded` | The local server bounds CLI time/output and request size | Check the current state/receipt before retrying; split a large selection or inspect an oversized draft locally using the CLI. |
 | `Another Pitbox action is running` | Another workspace write or registry build holds the workspace lock | Nothing was written. Wait for it to finish and retry. If no Pitbox command is running, retry after five minutes; a live process keeps its lock. |
 | `Cannot find package 'yaml'` | Dependencies not installed | Reinstall the package with `npm i -g pitbox` |
@@ -120,26 +126,28 @@ Restart the agent after setting `PITBOX_PACKAGE`. If the package moved, follow
 | Approved request does not install a skill | Approving a lifecycle or sync request records the decision; the owner then runs the action | Run the request's printed next command after review, or open its follow-up review in the Inbox. |
 | `invalid request ID` / `request exceeds local detail limit` | Invalid ID or oversized private draft | Use an exact ID from `requests list`; review an oversized draft locally, not via an unrestricted browser response. |
 | `Pack plan changed` / `Pack store busy` | Concurrent edit or another Pack writer | Preview again after the other operation finishes; use its fresh `data.plan_ref`. |
-| `ingest-from` rejects changed Git commit or local archive | The source differs from the reviewed preview | Inspect the fresh source and its new preview; approval never authorizes arbitrary re-fetched content. If a multi-unit stage partially failed, inspect staged units and ledger before retrying. |
+| `ingest-from` rejects changed Git commit or local archive | The source differs from the reviewed preview | Inspect the fresh source and its new preview; approval never authorizes arbitrary re-fetched content. If a multi-unit import partially failed, inspect Inbox and ledger before retrying. |
 | `Activation plan changed` / `Active destination already exists` | Candidate changed or an active directory occupies the destination | Read the fresh preview and resolve the destination collision before confirming. |
 
 ## Sync / Deactivate
 
 | Error | Cause | Fix |
 |---|---|---|
+| Install preview says a Skill is Off | The Skill or part of its bundle is disabled | Run `pitbox activate your-skill` using the name in the hint, review the activation plan, then preview sync again. |
 | Existing `_disabled-` directory or broken link blocks deactivation | An old install needs inspection; the CLI will not delete it blindly | Check `harness audit --json`, inspect that path and resolve it deliberately before retrying. |
-| `outside its declared targets` at deactivation | A same-name copy belongs to a harness the Skill does not target | Inspect ownership and adopt or remove that independent installation separately; the CLI preserves it. |
-| Target-specific removal says `shares` | Five harnesses use one universal directory | Preview `pitbox deactivate <name> --harness agents` for the group, or `pitbox deactivate <name>` for all targets. |
+| `outside its declared targets` at deactivation | A same-name copy belongs to an agent the Skill does not target | Inspect ownership and adopt or remove that independent installation separately; the CLI preserves it. |
+| Target-specific removal says `shares` | Five agents use one universal directory | Preview `pitbox deactivate <name> --harness agents` for the group, or `pitbox deactivate <name>` for all targets. |
 | `sync failed (1)` | The installer failed; captured stderr is shown once with terminal control sequences removed | Fix the reported cause and inspect the destination before reviewing a fresh sync. JSON keeps the cause in `errors[]`. If a divergent partial copy remains, use the reviewed replacement flow below. |
-| `add --install` fails after activation and the destination is missing | Staging and activation succeeded, but the installer failed before creating the target | Keep the active source; do not repeat `add`. Run `pitbox status`, then review `pitbox sync your-skill --target agents --require-plan --json` and apply with its fresh `--expect PLAN_REF --yes`. See [recovery](./sync-skills.md#recover-after-a-failed-add-installation). |
+| `plan-stale` after confirming an installation | The install destination changed after review or during copying | Check the destination and review a fresh `pitbox sync your-skill` plan. If update already changed the workspace Skill, sync it directly. If restoration failed, inspect the preserved backup before retrying. |
+| `add --install` fails after activation and the destination is missing | Import and activation succeeded, but the installer failed before creating the target | Keep the active source; do not repeat `add`. Run `pitbox status`, then review `pitbox sync your-skill --target agents --require-plan --json` and apply with its fresh `--expect PLAN_REF --yes`. See [recovery](./sync-skills.md#recover-after-a-failed-add-installation). |
 | Failed new installation leaves a partial folder; ordinary sync shows `skip` / `install-conflict` | The installer copied only part of the bundle, such as `SKILL.md` without a required reference. With no previous installation, there was no backup to restore. A successful preview exit does not mean sync installed it; applying the ordinary plan refuses the conflict. | Inspect the partial files and preserve needed local changes. Preview `pitbox sync your-skill --target agents --replace-divergent --require-plan --json`, review `plan[].diff` and `backup_dir`, then repeat those options with `--yes --expect` and this replacement preview's own `data.plan_ref`. Never reuse the add or ordinary sync plan. Apply backs up the partial copy; check `data.backups` and the complete repaired bundle. See [the replacement steps](./sync-skills.md#recover-after-a-failed-add-installation). |
 | `Target required` | Non-interactive `sync` needs an explicit target | Add `--target opencode`, or run `pitbox sync` in a TTY to choose |
-| `only active Skills can be installed` | The named Skill is staged, in progress or deprecated | The message names its lifecycle and the `pitbox activate <name>` command; review that plan, then sync again. |
+| `only active Skills can be installed` | The named Skill is in Inbox or Retired | For a Skill in Inbox, review `pitbox activate <name>`, apply the plan, then sync again. For a Retired Skill, choose a Skill that is Active and enabled. |
 | `only portable Skills can be installed` | The Skill declares a `runtime_scope` other than `portable`, so it is not meant to leave this workspace | Check whether it depends on workspace paths. If not, set `runtime_scope: portable` in its `skill.yaml` and sync again. |
 | `is a ... not a Skill` | The record is a library bundle or another artifact type | Install its members instead; see [Libraries](../reference/commands.md). |
-| `No known install directory` | The target has no verifiable harness path | Configure target verification before syncing; no installer starts. |
+| `No known install directory` | The target has no verifiable installation path | Configure target verification before syncing; no installer starts. |
 | Obsolete link setting | v0.1 always uses `--copy` | Remove `preferences.sync.link_kind`; doctor reports it as ignored. |
-| `legacy-only` in harness audit | A harness-specific folder has a Skill, but its current universal installation is absent | Review that copy for newer changes, then move or delete the named legacy Skill folder yourself and repeat the displayed sync command. |
+| `legacy-only` in the installation audit | An agent-specific folder has a Skill, but its current universal installation is absent | Review that copy for newer changes, then move or delete the named legacy Skill folder yourself and repeat the displayed sync command. |
 | `content-diverged` or `copy differs` | An installed reference, script, or SKILL.md differs from the registry bundle | Compare the whole installed directory with the source; update or reconcile it explicitly before re-syncing. |
 | `did not match their complete installable bundles` | The installer exited successfully but omitted or changed bundled files | Inspect the installed directory and batch receipt, resolve the incomplete copy, then resume the run. |
 | `did not match its complete installable bundle` right after a successful install while a legacy folder exists | The legacy folder only aliases the managed destination (junction or symlink, such as `~/.opencode` to `~/.agents`), so its files were counted as a second copy | Legacy locations whose real path equals, or lies inside, a managed destination are ignored as aliases of the same storage. Update Pitbox and preview again; a real separate legacy copy still needs the manual review below. |
@@ -165,20 +173,20 @@ A divergent selected copy blocks ordinary sync and removal. Compare the copies b
 
 | Error | Cause | Fix |
 |---|---|---|
-| `Collision: skill name "x" already exists` | Name already governed | Partial staging handles it (other units staged); rename with a family prefix |
+| `Collision: skill name "x" already exists` | Name already governed | Import can copy the other units into Inbox. Rename the conflicting unit with a family prefix |
 | `refusing to ingest: staging destination is inside the source` | Self-copy DoS guard | Ingest the parent directory or a copy |
 | `refusing: path is inside the workspace` (adopt --path) | Junction into workspace | Use an external path |
 | `invalid subPath (traversal)` | `..` segments in URL | Remove traversal segments |
 | `unsupported npx flag` | Ingest only accepts known `skills add` flags | Pass a GitHub source or skills.sh detail URL, with `--skill <name>` when needed |
 | `No valid SKILL.md or .skill archives found` | Folder has no valid skill contents | Check the archive and its SKILL.md; `adopt --path` includes `.skill` archives |
-| `Multiple independent installations named ...` | Several harnesses contain different source directories for the same name | Inspect each and choose the intended source with `adopt --path <specific-folder> --json`; none is selected silently. |
+| `Multiple independent installations named ...` | Several agents contain different source directories for the same name | Inspect each and choose the intended source with `adopt --path <specific-folder> --json`; none is selected silently. |
 
 ## Registry / Conflicts
 
 | Error | Cause | Fix |
 |---|---|---|
 | `invalid library <x>` | Library must be `null` or a real bundle ref | Set `library: null` (category is NOT library) |
-| `duplicate <name>` at validate | Half-staged dir (old bug) | Delete the dir + `pitbox registry build --yes` |
+| `duplicate <name>` at validate | Partially imported directory (old bug) | Delete the dir + `pitbox registry build --yes` |
 | `Choose exactly one provenance scope` | A name and `--all`/`--library`/`--group` were combined | Select one scope and inspect `provenance set ... --json` before applying. |
 | `behavior changed without version bump` | SKILL.md changed without version bump | `pitbox update <skill> --bump patch` or manually bump `version:` in `skill.yaml` + SKILL.md |
 | `registry check` fails after updating Pitbox | The registry hashes became line-ending neutral (fingerprint version 4). `validate` skips older fingerprints, so it does not report this | Run `pitbox registry build --yes` once to migrate the registry |
@@ -192,8 +200,8 @@ A divergent selected copy blocks ordinary sync and removal. Compare the copies b
 | Trigger-audit finds many conflicts | Descriptions share task words; broad or repeated descriptions can raise overlap | Read `data.conflicts` and `data.suggestions` in `--json` output. Compare complete instructions before editing; overlap is not a measured agent error. |
 | Duplicate audit flags a shared source | Several Skills come from the same upstream repository/ref | Treat it as a source grouping, not proof of duplicate content; compare each Skill before any lifecycle change. |
 | Duplicate audit reports `unscanned` | A linked or unreadable reference cannot be compared without following it | Review the affected Skill locally; absence from exact candidates does not clear it. |
-| MCP drift returns `stale: true` or `harness-audit-missing` | The harness audit snapshot can be old or absent | Run `pitbox harness audit --json` for drift, then retry. `drift_report` keeps files unchanged and labels its snapshot `stale: true`. Registry and detail reads use live data with `stale: false` and need no report refresh. |
-| `<relative path>: invalid SKILL.md frontmatter: <reason>` | YAML cannot be parsed, for example `description: Use it: for x`, or frontmatter delimiters are missing | Quote the value as `description: "Use it: for x"` at the reported line and column, or add opening and closing `---` lines around the YAML mapping, then rerun. Adopt and ingest previews report each bad unit and block staging. `validate`, `status --json` and `update` report the same diagnostic. `metadata-sync --all --yes` skips bad units, updates good ones and exits non-zero; fix the skipped files and rerun. A UTF-8 BOM before `---` is accepted. |
+| MCP drift returns `stale: true` or `harness-audit-missing` | The installation audit snapshot can be old or absent | Run `pitbox harness audit --json` for drift, then retry. `drift_report` keeps files unchanged and labels its snapshot `stale: true`. Registry and detail reads use live data with `stale: false` and need no report refresh. |
+| `<relative path>: invalid SKILL.md frontmatter: <reason>` | YAML cannot be parsed, for example `description: Use it: for x`, or frontmatter delimiters are missing | Quote the value as `description: "Use it: for x"` at the reported line and column, or add opening and closing `---` lines around the YAML mapping, then rerun. Adopt and ingest previews report each bad unit and block import. `validate`, `status --json` and `update` report the same diagnostic. `metadata-sync --all --yes` skips bad units, updates good ones and exits non-zero; fix the skipped files and rerun. A UTF-8 BOM before `---` is accepted. |
 | `conflicts with --skill` | `owner/repo/skill` and `--skill` select different Skills | Use matching names or remove the redundant flag. For a deeper repository path, use `https://github.com/owner/repo/tree/main/path/to/skill`. |
 
 ## Diff target selection
@@ -204,15 +212,15 @@ Use `pitbox diff your-skill --target agents` for a shared installation (`codex`
 selects that same folder), or `pitbox diff your-skill --path /path/to/installed/your-skill`
 for another reviewed copy. OpenCode, Cursor and GitHub Copilot also select their
 own folders when named explicitly. See [Compare Skill copies](../reference/diff.md),
-[Supported harnesses](../reference/harnesses.md) and [Sync Skills](./sync-skills.md).
+[Supported agents](../reference/harnesses.md) and [Sync Skills](./sync-skills.md).
 
 ## Security scan
 
 | Symptom | Cause | Next step |
 |---|---|---|
-| `scan-high` / blocked by strict scanning | The preview contains a high finding and `--strict` or `preferences.scan.strict` is enabled. Nothing is staged or installed for that blocked Skill. | Strict text output lists only blocking Skills' high `FINDING` file:line locations and escaped excerpts before `BLOCK`, without `WARN` or totals. Review the named file and line, remove the unsafe content, then request a new preview. Use `--no-strict` only after explicitly reviewing a false positive; the warning remains visible. |
+| `scan-high` | Current bytes have an unaccepted High finding. Activation and installation are blocked. Strict intake and update can also stop before writing. | Review the named file and line, resolve the finding, then preview again. A blocked strict preview prints escaped excerpts before `BLOCK`, without `WARN` or totals. At intake, use `--accept-findings` only after explicitly reviewing the flagged bytes. |
 | `scan-missing` / `scan-stale` before sync | `scan-missing`: the Skill was never scanned. `scan-stale`: a canonical Skill was edited or its metadata changed after the last scan. | Review changes, run `pitbox scan your-skill --json`, then preview sync again. `pitbox scan --all` records all current Skills. Strict scans with high findings record no hashes. |
-| A receipt exists but strict sync still blocks | A receipt is a local convenience marker in a private file, not tamper evidence; sync rescans current content for high findings regardless of the receipt. | Fix the finding and rescan. See [Security scan](../guide/security-scan.md) for rules and false-positive reports. |
+| A scan receipt exists but sync still blocks | A receipt is a local convenience marker in a private file, not tamper evidence; sync rescans current content for high findings regardless of the receipt. | Fix the finding and rescan. See [Security scan](../guide/security-scan.md) for rules and false-positive reports. |
 | `unscanned` | A link, unsupported entry, file over 1 MiB or the 1000-file limit prevented inspection. | Review those files separately and reduce the bundle where possible. A successful scan or hash receipt does not mean all content was inspected. |
 | `scan-limit` / per-Skill limit exceeded | A per-Skill file count over 1001 regular files, directory depth 8 exceeded, or `SKILL.md` over 1 MiB. At exactly 1001 files, scanning reports its medium `unscanned` finding for the 1000-file inspection limit. | The command names the Skill, relative path and exceeded limit; split this Skill, then rerun `pitbox scan <skill>`. Oversized metadata says `<path>: SKILL.md over 1 MiB; metadata cannot be normalized; split this Skill, then rerun pitbox scan <skill>`. `scan --all` continues and records other Skills; the over-limit Skill has no receipt. |
 | `SKILL.md: content transform exceeds 1 MiB` | Normalized fingerprinting cannot apply its metadata transform within the bounded memory cap. | Reduce `SKILL.md`; move supporting text to smaller reference files, then retry. No drift hash was produced. |
@@ -224,8 +232,11 @@ own folders when named explicitly. See [Compare Skill copies](../reference/diff.
 |---|---|
 | `Scope or revision changed` / 409 | Refresh the affected view, inspect a new preview, and confirm only its new CLI plan. A previous `plan_ref` cannot be reused. |
 | Action returned a receipt but refresh failed | Read the per-skill actions/errors, refresh the affected view, and check the observed install/request/Pack state before further action. |
+| Activation returned `invalid-arguments` | Use either Skill names or `--library <id>`. Switches such as `--yes` and `--json` take no value. Run `pitbox help activate` for examples. |
+| Inbox library scope changed before activation | Run `pitbox activate --library <id> --json` again, inspect the current members, and confirm only the fresh plan. To retry individual Skills after a mixed receipt, use their names. |
+| Inbox activation returned mixed results | Check each receipt item and address its hint. Run `pitbox activate <name...> --json` with only the Skills that need attention, or reopen Inbox and select the remaining Skills. Confirm the fresh plan. See [batch activation](../guide/skill-lifecycle.md#activate-a-library-or-selection). |
 | Selected sync or deactivation ended with partial results | Inspect the receipt/run status in the [local workflows reference](../reference/local-workflows.md); resolve conflicts before any resume. There is no automatic rollback. |
-| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Proposal approval applies reviewed, scanned files: new Skills are staged, existing Skills keep their lifecycle and installed copies stay unchanged. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the action separately. See [Review agent requests](./review-agent-requests.md). |
+| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Proposal approval applies reviewed, scanned files: new Skills go to Inbox, existing Skills keep their lifecycle and installed copies stay unchanged. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the action separately. See [Review agent requests](./review-agent-requests.md). |
 | Navigation opens but results still say Loading | A missing projection or manual Refresh is running a registry/audit scan. Wait for the view status; subsequent navigation reuses the snapshot. Use Refresh after changes made outside Pitbox. |
 
 ## Linux and macOS
@@ -236,7 +247,7 @@ with your OS, Node and Pitbox versions, reproduction steps and sanitized
 
 ## Related pages
 
-- [Supported harnesses](../reference/harnesses.md) for canonical paths, legacy move hints, Node requirements and ignored installer overrides.
+- [Supported agents](../reference/harnesses.md) for canonical paths, legacy move hints, Node requirements and ignored installer overrides.
 - [Installation](../getting-started/installation.md) for setup.
 - [Quickstart](../getting-started/quickstart.md) for first use.
 - [Commands](../reference/commands.md) for CLI flags.
@@ -247,11 +258,11 @@ New Skills brought in with `ingest-from`, `add` or any `adopt` form require a no
 
 ## Selected Skill has several source copies
 
-When `add` or `ingest-from --skill your-skill` finds identical copies, it stages one candidate and preserves `--rename`. If any copied file differs, the command lists the source folders and offers no apply. Choose the reviewed folder as the source, for example `pitbox add ./source/one --skill your-skill --rename local-skill`, or use its GitHub folder URL. The file limit still applies to the selected Skill.
+When `add` or `ingest-from --skill your-skill` finds identical copies, it imports one candidate into Inbox and preserves `--rename`. If any copied file differs, the command lists the source folders and offers no apply. Choose the reviewed folder as the source, for example `pitbox add ./source/one --skill your-skill --rename local-skill`, or use its GitHub folder URL. The file limit still applies to the selected Skill.
 
 ## Import name already exists in the workspace
 
-If every selected unit conflicts, `add` and `ingest-from` return `all-collided` and name the existing workspace Skills. Nothing is staged. A Skill in your workspace may still need installation in your agents.
+If every selected unit conflicts, `add` and `ingest-from` return `all-collided` and name the existing workspace Skills. Nothing is imported. A Skill in your workspace may still need installation in your agents.
 
 Open the existing entry to review it, or choose a different Skill or source unit.
 To keep another copy under a new canonical name, preview the existing single-unit
@@ -265,13 +276,13 @@ Review the returned plan before confirming it with `--yes --expect PLAN_REF`.
 The upstream name and repository remain provenance. `--rename` changes only the
 selected root; it cannot resolve conflicts in bundle members. A conflicting member
 skips its entire bundle. With other valid units, the default preview offers only
-those units; `--strict` refuses partial staging with `strict-collision`.
+those units; `--strict` refuses a partial import with `strict-collision`.
 Nothing overwrites an existing Skill.
 
 `invalid-name` is a separate refusal, never an "already exists" diagnosis.
 Names must use lowercase letters and digits separated by single hyphens.
 Fix source names, or use `--rename` for a single root. A bad member blocks its
-unit before staging; raw invalid names are not echoed in the diagnostic.
+unit before writing to Inbox; raw invalid names are not echoed in the diagnostic.
 
 See [Quickstart](../getting-started/quickstart.md), [CLI commands](../reference/commands.md)
 and [Security scan](../guide/security-scan.md) for selection, confirmation and
@@ -320,11 +331,10 @@ make a GET request run a CLI command that writes a derived report. These display
 reads do not authorize installation changes; previews and confirmations still
 check the current workspace separately.
 
-After reviewed changes return receipts, Manage keeps `Checking installations…`
-visible until the display refresh finishes. `Installations verified` means that
-the refreshed registry and audit both succeeded. If verification fails, keep the
-receipts and retry the check; do not automatically apply the same changes again.
-Older results remain labelled while the check is pending or unavailable.
+Manage shows each Skill's result and keeps `Checking installations…` visible
+during refresh. A mixed result identifies which Skills need attention and gives
+a next step for each problem. If the check is unavailable, choose **Refresh
+installed copies** to check again without applying the changes again.
 
 Audits started before a known UI change are rejected even if they finish later.
 Changes made in a terminal still need an explicit Refresh; snapshot age alone
@@ -344,7 +354,7 @@ For source builds with unstyled Nuxt UI controls, restart the Nuxt server and ch
 
 ## Maintainers: import conflict fields
 
-The first JSON error's `message` names the existing workspace Skills and includes the next step, so a client that displays only that message still explains the refusal. Workspace presence does not establish installation in any harness.
+The first JSON error's `message` names the existing workspace Skills and includes the next step, so a client that displays only that message still explains the refusal. Workspace presence does not establish installation in any agent.
 
 JSON previews, results and conflict refusals include `data.conflicts`:
 

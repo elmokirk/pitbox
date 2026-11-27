@@ -280,11 +280,11 @@ describe('verified six-harness coverage',()=>{
   });
 
   it('reports a staged Skill with no installation as registry-only, not partial',()=>{
-    const {dir,run}=fixture(),from=path.join(dir,'skills','active','meta','sample-helper'),to=path.join(dir,'skills','in-progress','meta','sample-helper');
+    const {dir,run}=fixture(),from=path.join(dir,'skills','active','meta','sample-helper'),to=path.join(dir,'skills','inbox','meta','sample-helper');
     fs.mkdirSync(path.dirname(to),{recursive:true});fs.renameSync(from,to);
-    fs.writeFileSync(path.join(to,'skill.yaml'),fs.readFileSync(path.join(to,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: in-progress'));
+    fs.writeFileSync(path.join(to,'skill.yaml'),fs.readFileSync(path.join(to,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: inbox'));
     const row=run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-helper');
-    expect(row.registry.lifecycle).toBe('in-progress');
+    expect(row.registry.lifecycle).toBe('inbox');
     expect(row.status).toBe('registry-only');
   });
   it('classifies governed legacy-only copies correctly and prints paths and state legend',()=>{
@@ -387,7 +387,7 @@ describe('verified six-harness coverage',()=>{
     check();
     fs.writeFileSync(path.join(installed,'SKILL.md'),'---\ndescription: Adopted fixture.\nname: adopted-note\n---\nBody.\n');
     check();
-    const manifest=path.join(dir,adoption.body.plan[0].target.replace('in-progress','active'),'skill.yaml');
+    const manifest=path.join(dir,adoption.body.plan[0].target.replace('inbox','active'),'skill.yaml');
     fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('library: null','library: fixture-library'));
     expect(run(['library','install','fixture-library']).body.plan.find(p=>p.target.endsWith(' -> agents')).type).toBe('already-installed');
     const installedFile=path.join(installed,'SKILL.md'),approved=fs.readFileSync(installedFile,'utf8');
@@ -494,7 +494,7 @@ fs.mkdtempSync=function(prefix,...args){
     expect(preview).toContain('sample-skill -> agents');
     expect(preview).toContain('PLAN already-absent: sample-skill -> claude-code');
     expect(preview).not.toContain('PLAN deinstall: sample-skill -> claude-code');
-    expect(preview).toContain('active -> in-progress');
+    expect(preview).toContain('Turn off after verified removal');
     const source=fs.mkdtempSync(path.join(path.dirname(dir),'pitbox-path-adopt-'));workspaces.push(source);
     fs.writeFileSync(path.join(source,'SKILL.md'),'---\nname: path-note\ndescription: Path fixture.\n---\n');
     assertAdoptionTextPreview(run(['adopt','--path',source],{},false));

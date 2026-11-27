@@ -122,7 +122,7 @@ it('renders whole bundle selection, pending scan, branded sources and no default
   expect(html).not.toContain('/private-fixture/')
   expect(html).not.toContain('installed at')
 })
-it('retains strict blocked findings and reports selected/adopted/deferred receipt counts', async () => {
+it('retains strict blocked findings and displays the Inbox receipt', async () => {
   const intent = { kind: 'adoptSelected', sourceIds: [a] } as const
   const plan = { intent, blocked: true, plan_ref: a, warnings: [], plan: [{ target: 'demo', type: 'adopt', scan: { summary: { high: 1, medium: 0, low: 0 }, findings: [{ severity: 'high', rule: 'shell-pipe', message: 'unsafe fixture command', file: 'setup.sh', line: 1 }] } }] }
   const fetch = vi.fn().mockResolvedValue(plan)
@@ -133,13 +133,12 @@ it('retains strict blocked findings and reports selected/adopted/deferred receip
   expect(await renderAction(action)).toContain('unsafe fixture command')
   action.plan.value = null
   action.phase.value = 'finished'
-  action.receipt.value = { actions: [{ type: 'adopt', target: 'demo', result: 'skills/in-progress/knowledge/demo' }], warnings: [], errors: [], data: { selected: 1, adopted: 1, deferred: 2 } }
+  action.receipt.value = { actions: [{ type: 'adopt', target: 'demo', result: 'skills/inbox/knowledge/demo' }], warnings: [], errors: [], data: { selected: 1, adopted: 1, deferred: 2 } }
   const html = await renderAction(action)
-  expect(html).toContain('1 Added'); expect(html).not.toContain('0 Blocked')
+  expect(html).toContain('1 result'); expect(html).not.toContain('0 Blocked')
   const defaultView = html.replace(/<details[\s\S]*?<\/details>/g, '')
-  expect(defaultView).toContain('Show all 1 Skills')
-  expect(defaultView).toContain('1 Skills added.')
-  expect(defaultView).not.toContain('skills/in-progress/knowledge/demo')
+  expect(defaultView).toContain('Added to Inbox')
+  expect(defaultView).not.toContain('skills/inbox/knowledge/demo')
 })
 it('marks a lost apply receipt unknown, clears the plan and never automatically retries', async () => {
   const intent = { kind: 'adoptSelected', sourceIds: [a] }

@@ -74,7 +74,7 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
     <div v-if="data" id="installation-findings" :aria-busy="pending || refreshing" :class="{ 'opacity-50': pending || refreshing }">
       <div class="sb-toolbar mb-4" role="search" aria-label="Find and filter installations">
         <UInput v-model="query" type="search" icon="i-lucide-search" aria-label="Find installed skill" placeholder="Find a Skill..." class="installation-search w-full sm:flex-1" />
-        <AgentTargetSelect v-model="tool" :items="[{ label: 'All tools', value: 'all' }, ...options]" aria-label="Tool to inspect" />
+        <AgentTargetSelect v-model="tool" :items="[{ label: 'All agents', value: 'all' }, ...options]" aria-label="Agent to inspect" />
         <USelect v-model="mode" :items="filterOptions" aria-label="Filter findings">
           <template #item-label="{ item }"><UBadge :color="item.color" variant="subtle">{{ item.label }} ({{ item.count }})</UBadge></template>
           <template #default><UBadge :color="selectedStatus?.color || 'neutral'" variant="subtle">{{ selectedStatus?.label }}</UBadge></template>
@@ -87,7 +87,7 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
       <div v-if="!rows.length" class="empty">
         <template v-if="auditState !== 'ready'"><p>Installation results are not current verification. Refresh to check again.</p></template>
         <template v-else-if="!data.skills.some(skill => skill.targets ? Object.values(skill.targets).some(target => !['missing', 'linked'].includes(target.kind)) : skill.present?.length)">
-          <p>Nothing is installed in your tools yet. Open Skills and choose "Manage in agents" in the row menu to review your first installation.</p>
+          <p>Nothing is installed in your agents yet. Open Skills and choose "Manage in agents" in the row menu to review your first installation.</p>
           <UButton to="/" label="Open Skills to install" variant="link" />
         </template>
         <template v-else><p>No findings match. Clear your search or choose All states to see installed Skills.</p><UButton label="Clear filters" variant="link" @click="clearFilters" /></template>

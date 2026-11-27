@@ -1,18 +1,18 @@
 ---
-title: Supported harnesses
+title: Supported agents
 description: Verified global install destinations, shared directories and installer limits for the six supported coding agents.
 navigation:
   group: Reference
   order: 20
 ---
 
-# Supported harnesses
+# Supported agents
 
 Pitbox supports Claude Code, GitHub Copilot, Codex, Cursor, OpenCode and Pi: global skill sync; project scope follows in v0.2.
 
 Choose a target ID with `--target`. The table lists explicit install targets. General agents (`agents`) remains the enabled compatible default for shared readers. Project paths are contract data only; Pitbox does not scan or write them in v0.1.
 
-| Harness | Target ID | Global destination | Installer project path (v0.2) | Path source |
+| Agent | Target ID | Global destination | Installer project path (v0.2) | Path source |
 |---|---|---|---|---|
 | Claude Code | `claude-code` | `~/.claude/skills` | `.claude/skills` | [Claude Code docs](https://code.claude.com/docs/en/skills) |
 | GitHub Copilot | `github-copilot` | `~/.copilot/skills` | `.agents/skills` | [GitHub docs](https://docs.github.com/en/copilot/concepts/customizations/agent-skills) |
@@ -36,7 +36,7 @@ Use `data.plan_ref` from the preview. A skill must declare the selected IDs in i
 
 General agents is shown as `~/.agents/skills (General agents)` and serves Codex, Cursor, GitHub Copilot, OpenCode and Pi. `--target codex` maps to `agents` with a note. Own-folder targets are available when their config folder exists. Pitbox creates the Skills subfolder during installation. See [choose install folders](../how-to/install-targets.md) for availability and reviewed replacement.
 
-Remove shared storage with `pitbox deactivate your-skill --harness agents`, or a harness-own copy with `--harness pi`, `opencode`, `cursor`, or `github-copilot`. Target-scoped removal keeps lifecycle unchanged. Real-path aliases are shared storage and cannot be removed independently.
+Remove shared storage with `pitbox deactivate your-skill --harness agents`, or a copy in an agent's own folder with `--harness pi`, `opencode`, `cursor`, or `github-copilot`. Target-scoped removal keeps lifecycle unchanged. Real-path aliases are shared storage and cannot be removed independently.
 
 Shared and Claude Code installations use the pinned installer with `--copy`. Own-folder installations use bounded local copies. The offline installer contract still verifies the installer's universal-folder mapping; per-target CLI tests verify native writes separately.
 
@@ -50,7 +50,7 @@ Codex `~/.codex/skills` and old OpenCode `~/.opencode/skills` remain legacy loca
 
 The status legend explains `partial` (installed in some declared targets), `registry-only` (no managed installation), `ungoverned` (not in the workspace) and `drifted` (at least one installed copy differs from the workspace (shown before partial)).
 
-A divergent selected copy blocks ordinary sync and removal; target-scoped removal leaves other targets untouched. The refusal lists the installed and workspace paths. To keep the workspace version, review and move the installed copy outside its harness folder, then rerun the printed command. To keep a single divergent installed version, preview `pitbox update your-skill`; its plan lists the full source path, changed files and proposed version bump, followed by a ready confirmation command with `--yes --expect`. A newer workspace version, a bundle changed since the last recorded workspace state when the installed bundle still matches that state, or workspace instructions edited since the matching last commit produces a `workspace-newer` warning before replacement. If Pitbox cannot establish that the harness copy is newer, including missing or equal versions, it warns with `direction-unknown`. Either warning requires the printed `--expect` reference; text output shows a SKILL.md diff of up to 40 lines, then `... N more lines` if truncated. Several divergent harness copies block automatic source selection: compare them and select a reviewed source explicitly with `--from`, or move unwanted copies outside the scanned harness folders first. Explicit `sync --replace-divergent` can keep the workspace version after review, with `--yes --expect PLAN_REF` on apply and a workspace-local backup first.
+A divergent selected copy blocks ordinary sync and removal; target-scoped removal leaves other targets untouched. The refusal lists the installed and workspace paths. To keep the workspace version, review and move the installed copy outside its agent folder, then rerun the printed command. To keep a single divergent installed version, preview `pitbox update your-skill`; its plan lists the full source path, changed files and proposed version bump, followed by a ready confirmation command with `--yes --expect`. A newer workspace version, a bundle changed since the last recorded workspace state when the installed bundle still matches that state, or workspace instructions edited since the matching last commit produces a `workspace-newer` warning before replacement. If Pitbox cannot establish that the installed copy is newer, including missing or equal versions, it warns with `direction-unknown`. Either warning requires the printed `--expect` reference; text output shows a SKILL.md diff of up to 40 lines, then `... N more lines` if truncated. Several divergent installed copies block automatic source selection: compare them and select a reviewed source explicitly with `--from`, or move unwanted copies outside the scanned agent folders first. Explicit `sync --replace-divergent` can keep the workspace version after review, with `--yes --expect PLAN_REF` on apply and a workspace-local backup first.
 
 ## Installer and network limits
 
@@ -69,13 +69,13 @@ MCP (Model Context Protocol) gives agents access to Pitbox tools. `pitbox connec
 | Sync or deactivate reports divergent copies | Compare both printed paths. Follow the refusal to preserve either version; when several divergent sources exist, review them before choosing an update source. |
 | Target-specific removal says `shares` | Preview `pitbox deactivate your-skill --harness agents` for the five-member group, or `pitbox deactivate your-skill` for all destinations. |
 | Audit reports a legacy directory | Compare it with the listed destination; resolve conflicts and move reviewed copies manually. A legacy folder that only aliases a managed destination by real path is not reported. |
-| A selected target is incompatible | Review its `targets` declaration before adding that harness ID. |
+| A selected target is incompatible | Review its `targets` declaration before adding that target ID. |
 | Installer override has no effect | Check `doctor`; overrides require `PITBOX_DEBUG=1`. |
 | A cached installation still accesses the network | Cache availability does not enforce offline mode; inspect npm and source-fetch requirements. |
 
 Related: [Sync skills](../how-to/sync-skills.md), [Skill lifecycle](../guide/skill-lifecycle.md), [Connect agents](../how-to/connect-agents.md), [Troubleshooting](../how-to/troubleshoot.md).
 
-Deactivation removes only the Skill entry in each reviewed physical target, locally. Installer 1.7.4's remover can also clean an unselected canonical folder or old per-harness folders, so Pitbox does not delegate removal to it. Other copies and legacy/read folders remain untouched. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
+Deactivation removes only the Skill entry in each reviewed physical target, locally. Installer 1.7.4's remover can also clean an unselected canonical folder or old per-agent folders, so Pitbox does not delegate removal to it. Other copies and legacy/read folders remain untouched. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
 
 The installer can leave `~/.agents/.skill-lock.json` behind after local deactivation. Pitbox removes only the reviewed Skill entries; it does not edit this upstream lockfile or use it as proof that a Skill is present.
 

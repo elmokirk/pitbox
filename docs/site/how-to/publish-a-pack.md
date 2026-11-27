@@ -20,9 +20,9 @@ Start with three reviewed, governed Skills:
 | `team-review-notes` | Your reusable local workflow | Copy the audited bundle |
 | `team-api-helper` | A GitHub repository | Reference the repository and full pinned commit |
 
-Stage local folders with `pitbox add <folder> --json`, review each preview, then repeat with `--yes --expect PLAN_REF --json`. Select an external Skill with `pitbox add example/api-tools --skill team-api-helper --json`; `-s` also selects a Skill. `pitbox add example/api-tools/team-api-helper` and a pasted `npx skills add example/api-tools --skill team-api-helper` produce the same plan. Without a selection, `add` stages the whole repository.
+Import local folders with `pitbox add <folder> --json`, review each preview, then repeat with `--yes --expect PLAN_REF --json`. Select an external Skill with `pitbox add example/api-tools --skill team-api-helper --json`; `-s` also selects a Skill. `pitbox add example/api-tools/team-api-helper` and a pasted `npx skills add example/api-tools --skill team-api-helper` produce the same plan. Without a selection, `add` copies every Skill in the repository into the Inbox.
 
-A Skill is own when its origin is a local directory (or unset) and its layer is not external. An explicit internal layer also declares ownership, including a GitHub origin. All other sources, including ZIP/.skill archives, other URLs and external layers, are external and need a supported GitHub URL plus a full pinned commit to export. Unsupported sources are blocked even with `--copy-external`. Local source paths and workspace `skill.yaml` metadata never ship. Hashes consistently exclude `skill.yaml`, including nested manifests and Pack ingest comparisons.
+A Skill is own when its origin is a local directory (or unset) and its layer is not external. An explicit internal layer also declares ownership, including a GitHub origin. All other sources, including ZIP/.skill archives, other URLs and external layers, are external and need a supported GitHub URL plus a full pinned commit to export. Unsupported sources are blocked even with `--copy-external`. Local source paths and workspace `skill.yaml` metadata never ship. Hashes exclude `skill.yaml`, including nested manifests. New exports record an exact-byte hash for each copied Skill, and Pitbox checks it when adding the Pack. Older exports retain their existing hash format.
 
 Ingest conservatively records an external layer. For local content you own, review ownership, then preview `pitbox provenance set <name> --layer internal --handle <public-handle> --json` and apply with `--yes --expect PLAN_REF --json`. Do not reclassify third-party content to bypass export restrictions.
 
@@ -93,7 +93,7 @@ pitbox add example/team-tools --json
 pitbox add example/team-tools --yes --expect INGEST_PLAN_REF --json # replace INGEST_PLAN_REF with the value printed above
 ```
 
-Pack ingest stages copied and referenced Skills privately, in progress, preserving reference provenance. It checks copied-bundle hashes before staging and rejects duplicate members or invalid sources. Ingest changes no harness.
+Pack ingest adds copied and referenced Skills to the private Inbox, preserving reference provenance. It checks copied-bundle hashes before copying Skills into Inbox and rejects duplicate members or invalid sources. Ingest changes no agent.
 
 ## Detect generated-file drift
 

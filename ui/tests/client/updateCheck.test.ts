@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals())
 async function render(component = UpdateCheckDialog, entries = skills) {
   const buttons: Record<string, () => unknown> = {}
   const app = createSSRApp(component as any, { skills: entries, open: true })
-  app.component('UModal', { setup: (_: unknown, { slots }: any) => () => h('div', [slots.body?.(), slots.footer?.()]) })
+  app.component('UModal', { setup: (_: unknown, { attrs, slots }: any) => () => h('div', attrs, [slots.body?.(), slots.footer?.()]) })
   app.component('UButton', { props: ['label'], setup: (p: any, { attrs, slots }: any) => { buttons[p.label] = attrs.onClick; return () => h('button', attrs, [p.label, slots.default?.()]) } })
   app.component('UBadge', { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
   app.component('UIcon', { render: () => h('i') })
@@ -54,11 +54,17 @@ it('shows changed files, versions, scans and copies backed up and re-synced', as
   const { html } = await render()
   for (const text of ['demo', '1.0.0', '+2', '~3', '-1', 'No findings', 'Pi', 'Back up and re-sync', 'Update 1 Skills']) expect(html).toContain(text)
 })
-it('keeps successful rows visible beside per-source clone errors and blocks apply', async () => {
-  mock.action.plan.value = plan([{ target: 'demo', changed: true }], { blocked: true, update: { total: 2, checked: 1, repos: [], errors: [{ code: 'clone-failed', message: 'git clone failed for https://github.com/example/unavailable' }] } }); mock.action.phase.value = 'ready'
-  const { html } = await render()
-  expect(html).toContain('demo'); expect(html).toContain('example/unavailable'); expect(html).toContain('Batch blocked')
-  expect(html).toMatch(/disabled[^>]*>Update 1 Skills/)
+it('keeps the healthy update actionable and shows the failed Skill and recovery', async () => {
+  const error = { code: 'clone-failed', skill: 'unavailable-skill', message: 'The source is unavailable.', hint: 'Check repository access and retry.' }
+  mock.action.plan.value = plan([{ target: 'demo', changed: true }], { items: [{ skill: error.skill, status: 'failed', error }], update: { total: 2, checked: 1, repos: [], errors: [error] } })
+  mock.action.phase.value = 'ready'
+  const { html, buttons } = await render()
+  for (const text of ['demo', error.skill, error.message, error.hint, error.code]) expect(html).toContain(text)
+  expect(html).not.toContain('Batch blocked')
+  expect(html).not.toMatch(/disabled[^>]*>Update 1 Skills/)
+  const execute = vi.spyOn(mock.action, 'execute').mockResolvedValue(undefined)
+  buttons['Update 1 Skills']!()
+  expect(execute).toHaveBeenCalledOnce()
 })
 it('blocks high findings, shows the finding and CLI review commands without an override', async () => {
   mock.action.plan.value = plan([{ target: 'demo', changed: true, scan: { summary: { high: 1, medium: 0, low: 0 }, findings: [{ severity: 'high', rule: 'shell-pipe', file: 'setup.sh', line: 1, message: 'Unreviewed remote script' }] } }]); mock.action.phase.value = 'ready'
@@ -152,4 +158,24 @@ it('labels clone failures as source errors and enables a clean changed plan', as
   const { html } = await render()
   expect(html).toContain('No findings')
   expect(html).not.toMatch(/disabled[^>]*>Update 1 Skills/)
+})
+
+it('summarizes the mixed update receipt after applying the reviewed changes', async () => {
+  const diagnostic = { skill: 'unavailable-skill', code: 'clone-failed', message: 'The source is unavailable.', hint: 'Check repository access and retry.' }
+  const applied = {
+    actions: [{ target: 'demo', result: 'updated' }], warnings: [], errors: [diagnostic],
+    data: { items: [{ skill: 'demo', status: 'succeeded' }, { skill: diagnostic.skill, status: 'failed', error: diagnostic }] }
+  }
+  vi.stubGlobal('$fetch', vi.fn().mockResolvedValueOnce(plan([{ target: 'demo', changed: true }])).mockResolvedValueOnce(applied))
+  await mock.action.preview({ kind: 'updateAll' })
+  await mock.action.execute()
+  const { html } = await render()
+  expect(html).toContain('Some Skills were updated')
+  expect(html).toContain('1 needs attention')
+  expect(html).not.toContain('Action failed')
+  expect(html).not.toContain('Check sources, review changes')
+  expect(html).not.toMatch(/>[^<]*(?:receipt|inventory|observed state)[^<]*</i)
+  expect(html).not.toContain('Refreshing your Skills list')
+  mock.action.progress.value = 'verifying'
+  expect((await render()).html).toContain('Refreshing your Skills list')
 })

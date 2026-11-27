@@ -1,4 +1,3 @@
-// pitbox ops log [n] | ops clear: read or truncate registry/operations.jsonl.
 import fs from 'node:fs';
 import {fail,opsLogFile,previewOrConfirm,report} from '../lib/cli/core.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';

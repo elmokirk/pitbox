@@ -5,6 +5,8 @@ const gate=process.env.npm_lifecycle_event==='test:gate';
 const notices='tests/third-party-notices.test.mjs';
 
 export default defineConfig({
+  // Root tests import standalone UI TypeScript without running Nuxt.
+  tsconfig: 'tests/tsconfig.json',
   // Nuxt's #shared alias, for UI server code that root tests import directly.
   resolve: {alias: {'#shared': fileURLToPath(new URL('./ui/shared', import.meta.url))}},
   test: {
@@ -23,7 +25,7 @@ export default defineConfig({
     // Keep includes at project level: inherited include arrays are concatenated.
     ...(gate ? {include:['tests/*.gate.mjs']} : {projects:[
       {test:{name:'notices',include:[notices],sequence:{groupOrder:0}}},
-      {test:{name:'root',include:['tests/*.test.mjs'],exclude:[notices],sequence:{groupOrder:1}}}
+      {test:{name:'root',include:['tests/*.test.mjs','tests/contracts/*.test.mjs'],exclude:[notices],sequence:{groupOrder:1}}}
     ]})
   }
 });

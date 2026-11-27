@@ -92,7 +92,7 @@ describe('CLI acceptance',()=>{
       fs.writeFileSync(path.join(dir,'sample.skill'),skillArchive());
       const result=run('adopt','--path',dir,'--json');
       expect(result.status).toBe(0);
-      expect(JSON.parse(result.stdout).plan).toContainEqual(expect.objectContaining({type:'adopt',target:'archive-example',detail:'skills/in-progress (copied; source untouched)',scan:{findings:[],summary:{high:0,medium:0,low:0}}}));
+      expect(JSON.parse(result.stdout).plan).toContainEqual(expect.objectContaining({type:'adopt',target:'archive-example',detail:'skills/inbox (copied; source untouched)',scan:{findings:[],summary:{high:0,medium:0,low:0}}}));
       expect(fs.existsSync(path.join(dir,'sample.skill'))).toBe(true);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
   });

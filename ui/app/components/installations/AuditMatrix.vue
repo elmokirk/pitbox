@@ -3,8 +3,11 @@ import type { AuditSkill, StorageGroup } from '#shared/types/pitbox'
 import { installationState, installationDescription, rowAction, worstState } from '../../utils/installationHealth'
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
 import { isLinkedTarget } from '../../utils/harnessStorage'
+import LifecycleBadge from '../LifecycleBadge.vue'
 import { brandFor } from '../../utils/agentBrands'
 const props = defineProps<{ rows: AuditSkill[]; harnesses: string[]; groups?: StorageGroup[] }>()
+const { data: registry } = useLazyFetch<RegistryResponse>('/api/registry', { key: 'registry' })
+const offNames = computed(() => new Set(registry.value?.skills?.filter(skill => 'enabled' in skill && skill.enabled === false).map(skill => skill.name)))
 const visibleTargets = computed(() => props.harnesses.filter(id => !props.rows.some(row => isLinkedTarget(row, id))))
 const sort = ref('name')
 const descending = ref(false)
@@ -12,7 +15,7 @@ const sorted = computed(() => [...props.rows].sort((a, b) => (sort.value === 'na
 function order(column: string) { descending.value = sort.value === column ? !descending.value : false; sort.value = column }
 </script>
 <template>
-  <div class="matrix-scroll" role="region" aria-label="Harness installation matrix" tabindex="0">
+  <div class="matrix-scroll" role="region" aria-label="Agent installation matrix" tabindex="0">
     <table class="sb-table">
       <thead><tr>
         <th scope="col" :aria-sort="sort === 'name' ? descending ? 'descending' : 'ascending' : 'none'"><button type="button" @click="order('name')">Skill {{ sort === 'name' ? descending ? '\u2193' : '\u2191' : '' }}</button></th>
@@ -24,7 +27,7 @@ function order(column: string) { descending.value = sort.value === column ? !des
         </th><th scope="col">Next step</th>
       </tr></thead>
       <tbody><tr v-for="row in sorted" :key="row.name">
-        <th scope="row"><NuxtLink :to="`/skills/${row.name}`">{{ row.name }}</NuxtLink></th>
+        <th scope="row"><NuxtLink :to="`/skills/${row.name}`">{{ row.name }}</NuxtLink> <LifecycleBadge v-if="offNames.has(row.name)" :lifecycle="row.registry?.lifecycle" :enabled="false" /></th>
         <td v-for="target in visibleTargets" :key="target"><UTooltip :text="installationDescription(row, target)"><UBadge :color="installationState(row, target).color" :icon="installationState(row, target).icon" :aria-label="installationState(row, target).aria" :variant="installationState(row, target).color === 'neutral' ? 'outline' : 'subtle'">{{ installationState(row, target).label }}</UBadge></UTooltip></td>
         <td><UButton v-if="rowAction(row, visibleTargets)" :to="rowAction(row, visibleTargets) === 'Manage in agents' ? `/skills/${row.name}?manage=1` : `/audit/${row.name}`" :label="rowAction(row, visibleTargets)" color="neutral" variant="outline" size="sm" /><span v-else-if="worstState(row, visibleTargets).color === 'error'" class="text-muted">Review folder manually</span></td>
       </tr></tbody>

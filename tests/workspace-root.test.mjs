@@ -53,7 +53,7 @@ describe('workspace root resolution',()=>{
     const response=JSON.parse(json.stdout);
     expect(response.ok).toBe(false);
     expect(response.errors[0]).toMatchObject({code:'no-workspace'});
-    expect(response.errors[0].message).toContain('pitbox init');
+    expect(response.errors[0].hint).toContain('pitbox init');
     expect(fs.readdirSync(dir)).toEqual([]);
   },30000);
 
@@ -171,5 +171,9 @@ describe('workspace root resolution',()=>{
    }
    const reply=run(workspace,['status','--json'],{PITBOX_ROOT:invalid});
    expect(reply.status).toBe(1);
-   expect(JSON.parse(reply.stdout).errors[0].message).toBe(`PITBOX_ROOT=${invalid} is not a Pitbox workspace (run pitbox init ${invalid})`);
+   expect(JSON.parse(reply.stdout).errors[0]).toMatchObject({
+     code:'no-workspace',message:'PITBOX_ROOT does not point to a Pitbox workspace.',
+     hint:'Run pitbox init in the intended folder, or set PITBOX_ROOT to an existing workspace.'
+   });
+   expect(reply.stdout).not.toContain(JSON.stringify(invalid).slice(1,-1));
  });

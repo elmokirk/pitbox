@@ -33,7 +33,7 @@ A Skill is a folder containing `SKILL.md` instructions for an agent. A workspace
 ## What is Pitbox?
 
 v0.1 includes a command-line tool, an optional browser app and an MCP connection that lets agents call Pitbox tools. MCP means Model Context Protocol.
-An agent is a coding tool such as Claude Code or Codex. Pitbox calls an agent integration a harness in the CLI.
+An agent is a coding tool such as Claude Code or Codex. The CLI uses the command group `pitbox harness` for agent installations.
 
 ## Why Pitbox
 
@@ -59,7 +59,7 @@ flowchart TD
   D --> E["Install copies in your agents"]
 ```
 
-Staged means copied into your workspace and waiting for review. Existing installations stay in place during import or adoption.
+Imported and adopted Skills enter Inbox for review. Open **To review** to activate a library or selected Skills in one review. See [Skill lifecycle](docs/site/guide/skill-lifecycle.md).
 Activation allows new installations. Audit installed copies against your workspace after changes.
 
 ## Features
@@ -71,9 +71,9 @@ Activation allows new installations. Audit installed copies against your workspa
 | [Find the right Skill](docs/site/reference/commands.md#search-and-description-audits) | Ranked keyword search with BM25 across names, descriptions, tags and Libraries. BM25 ranks matches by the words in your query. |
 | [Improve descriptions](docs/site/reference/commands.md#search-and-description-audits) | Inspect overlapping trigger text and [exact duplicate content](docs/site/reference/duplicate-audit.md). These checks do not measure agent quality. |
 | [Let agents request changes](docs/site/reference/mcp-tools.md) | MCP tools and [plugins](docs/site/how-to/install-plugins.md) let agents search and submit proposals for your review. |
-| [Track versions and updates](docs/site/guide/change-history.md) | Review upstream changes, keep snapshots and commit workspace changes to Git history. |
+| [Track versions and updates](docs/site/guide/change-history.md) | Follow [source checks in the local UI](docs/site/how-to/use-the-local-ui.md#update-skills-from-their-sources), keep snapshots and inspect [source provenance in Skills and the reader](docs/site/reference/source-provenance.md). |
 | [Choose where Skills run](docs/site/how-to/install-targets.md) | Install in six supported agents. Switch a Skill off without deleting its source. |
-| [Review in your browser](docs/site/how-to/use-the-local-ui.md) | Browse Skills, compare copies and confirm the same plans as the CLI. |
+| [Review in your browser](docs/site/how-to/use-the-local-ui.md) | Browse Skills, refresh the complete inventory, compare copies and confirm the same plans as the CLI. |
 | [Share selected Skills](docs/site/how-to/publish-a-pack.md) | Export a Pack as a repository others can install without Pitbox. A Pack is a saved selection of Skills. |
 
 See [Capabilities](docs/site/capabilities.md) for the matching commands and limits.
@@ -119,27 +119,27 @@ For guided setup, start with [Agent setup](docs/site/getting-started/agent-setup
 
 Read an external source before importing it. Follow [add, review and install](docs/site/getting-started/quickstart.md) for one Skill, or [bring existing Skills into Pitbox](docs/site/reference/adoption-selection.md).
 
-Start with one to three installed Skills. Adopt copies into the workspace for review while leaving their existing installations intact.
+Start with one to three installed Skills. Adopt copies into the Inbox for review while leaving their existing installations intact. In the local UI, **To review** opens the Skills view filtered to Inbox.
 Identical installed copies become one candidate. For different copies, compare them and select a source with `--path`.
 Scan findings appear in the preview. After reviewing a hand edit, `pitbox scan <skill>` clears its changed-content warning; it does not approve the edit for you.
 Adopted Skills have no known upstream source. Update checks skip them until you [record a verified source](docs/site/reference/adoption-selection.md#record-a-verified-upstream-source).
 
 For a larger collection, use [batch or selected adoption](docs/site/reference/adoption-selection.md). Installed-copy content classification ignores line endings and timestamps for conflicts.
-The UI's **Bring installed Skills…** page (`/skills/import`) lets you Review whole units, Resolve content differences and Confirm the strict plan. High findings can be left out before checking again; results offer View Skills and Import more.
-If a Skill cannot load, [fix the named file and refresh](docs/site/how-to/troubleshoot.md#skill-missing-from-the-app).
+In **Bring installed Skills…** (`/skills/import`), select whole units, resolve differences and review severity totals. Filter findings by Skill or severity, leave out individual units, and confirm once to add the selection to the Inbox. The receipt links to the Inbox.
+If a Skill cannot load, [fix the named file and refresh](docs/site/how-to/troubleshoot.md#skill-missing-from-the-app). If an import reports both eligible and refused Skills, see [partial batch results](docs/site/reference/troubleshooting.md#partial-batch-results).
 
 ## Sync and manage
 
 Scope: global skill sync; project scope follows in v0.2.
-Only active Skills can be newly installed. Follow [activation and sync](docs/site/how-to/sync-skills.md) and [installation backups and recovery](docs/site/how-to/install-targets.md#backups-before-overwriting-copies).
+Install Skills that are Active and enabled. Follow [activation and sync](docs/site/how-to/sync-skills.md) and [installation backups and recovery](docs/site/how-to/install-targets.md#backups-before-overwriting-copies).
 
 General agents is a shared folder. Installing or removing there affects Codex, Cursor, GitHub Copilot, OpenCode and Pi together.
 Claude Code uses its own folder. Other [agent-specific folders](docs/site/how-to/install-targets.md) are available when configured.
 Pi reads General agents natively; its own folder is optional for Pi-only Skills.
 
-`pitbox deactivate <skill>` removes reviewed agent copies and marks it staged again. The source folder stays where it is, even under `skills/active/`.
+`pitbox deactivate <skill>` removes reviewed agent copies and marks the Skill **Off**. Its source stays under `skills/active/`. Review activation before syncing it again.
 Retired is a separate manual lifecycle state that blocks new installs; it does not prove installed copies were removed.
-See [lifecycle and removal](docs/site/how-to/remove-a-skill.md).
+See [lifecycle and removal](docs/site/how-to/remove-a-skill.md) or [turn Pitbox off for one project](docs/site/how-to/turn-pitbox-off-for-one-project.md).
 
 Seven commands carry the compatibility promise and are marked `stable` in `pitbox --help`: `init`, `ingest-from`, `add`, `validate`, `sync`, `status` and `doctor`. Everything else is advanced and may change between releases.
 Bare `pitbox` shows status and next steps. `pitbox add <source> --skill <name>` selects one Skill. See [commands and maintenance examples](docs/site/reference/commands.md).
@@ -152,9 +152,9 @@ For a manual MCP connection, preview `pitbox connect codex`, then confirm with `
 `connect` supports Claude Code, Codex and OpenCode. Choose one route per client to avoid duplicate servers.
 Restart the client and verify its connection. Bind it to your workspace with `PITBOX_ROOT`.
 
-Agents can search, propose Skill edits and request installations. Approving a proposal applies reviewed files to the workspace.
-Lifecycle and sync approval records a decision only; installation needs a separate reviewed action.
-See [agent connections](docs/site/how-to/connect-agents.md), [request review](docs/site/how-to/review-agent-requests.md) and [MCP tools](docs/site/reference/mcp-tools.md).
+The eight MCP tools let agents search, read Skill details, propose Skill edits and request installations. Approving a proposal applies reviewed files to the workspace. Lifecycle and sync approval records a decision only; installation needs a separate reviewed action.
+For a bound project, the [Pitbox integration switch](docs/site/how-to/turn-pitbox-off-for-one-project.md) makes tools refuse calls and silences Pitbox session reminders.
+See [agent connections](docs/site/how-to/connect-agents.md), [request review](docs/site/how-to/review-agent-requests.md) and [MCP tools](docs/site/reference/mcp-tools.md), including [search scope and origin](docs/site/reference/mcp-tools.md#search-scope-and-origin).
 
 ## Workspaces: one or many
 
@@ -167,12 +167,12 @@ Read [Workspaces: one or many](docs/site/guide/workspaces.md) for discovery orde
 ## Safety model and limits
 
 Every Skill is scanned on ingest, adopt and update, and before sync.
-Strict mode shows each blocking finding with file and line, then stops. Read [grouped scan findings](docs/site/how-to/read-scan-findings.md): high by default, explicit hidden counts, severity and sort options.
+A blocked strict preview shows each blocking finding with its file and line. Read [grouped scan findings](docs/site/how-to/read-scan-findings.md): high by default, explicit hidden counts, severity and sort options.
 The scan is a tripwire, not a review; read a source before you ingest it.
 It cannot prove a Skill is safe or useful. Skills run with your agent's permissions.
 
 - Review every write plan. Use `--yes` only after review, and the printed `--expect` reference where required. A changed plan needs another review.
-- Strict sync blocks high findings and missing or stale scan receipts. After a reviewed edit, rescan before syncing. [Scan limits](docs/site/guide/security-scan.md).
+- Activation and installation block unaccepted High findings. Strict sync also requires a current scan receipt. Review findings before adding a Skill to the Inbox. [Scan limits](docs/site/guide/security-scan.md).
 - v0.1 uses copies and global agent folders. Project scope and cross-workspace ownership warnings are planned. Re-sync after source changes and audit the result.
 - The optional UI runs locally. Remote agents can reach the stdio MCP server over [SSH](docs/site/how-to/connect-remote-agents.md); team access controls are not built.
 - Git restores committed workspace files. Use separate [removal or backup recovery](docs/site/how-to/install-targets.md#backups-before-overwriting-copies) for agent installations. `0.x` JSON contracts may change; check the [changelog](CHANGELOG.md).
@@ -185,16 +185,16 @@ This scans the bundled example after installation without installing anything.
 
 ## Roadmap
 
-- v0.2: reproducible Pack installs, project scope, broader inventory, more agents and safer management across workspaces.
-- After that: shared agent definitions and MCP configuration.
-- Skill Lab as a planned add-on for evaluating Skills, outside the v0.1 package.
+- Next (v0.1.1) plans a Skill Switch column, an update badge and faster loading.
+- Later (v0.2) plans Pi and Cursor Connect, project inventory, settings in the app and verified host-side opt-out. A `pitbox bootstrap` command depends on user testing.
+- Exploring covers reusable agent definitions, MCP configuration sync and a separate Skill Lab add-on.
 
-See the [public roadmap](docs/site/roadmap.md) for scope. These are plans, not shipped features or delivery dates.
+See the [public roadmap](docs/site/roadmap.md) for the launch scope and future plans.
 
 ## Documentation
 
 - [Documentation home](docs/site/index.md), [user flows](docs/site/guide/user-flows.md) and [core concepts](docs/site/guide/core-concepts.md).
-- [Agent setup](docs/site/getting-started/agent-setup.md).
+- [Agent setup](docs/site/getting-started/agent-setup.md) and [how Pitbox works with agents](docs/site/guide/how-pitbox-works-with-agents.md).
 - [New machine setup](docs/site/how-to/new-machine.md) and [uninstall](docs/site/how-to/uninstall.md).
 - [Sync Skills](docs/site/how-to/sync-skills.md), [compare copies](docs/site/reference/diff.md) and [Packs](docs/site/how-to/publish-a-pack.md).
 - [Commands](docs/site/reference/commands.md), [JSON contract](docs/site/reference/json-contract.md), [troubleshooting](docs/site/how-to/troubleshoot.md) and [release preparation for maintainers](docs/site/how-to/release-to-npm.md).

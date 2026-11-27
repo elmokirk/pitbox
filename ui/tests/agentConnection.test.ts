@@ -38,24 +38,34 @@ describe('bounded server-only probe', () => {
     expect(await pending).toMatchObject({ server: 'blocked', clientConnection: 'unknown' })
     cleaned()
   })
+  it('keeps raw and encoded agent output out of the structured failure', async () => {
+    const supplied = 'C:/fixture home/private?token=synthetic-secret'
+    const pending = probeAgentServer('/fixture')
+    child.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: 1, error: { message: supplied + encodeURIComponent(supplied) } }) + '\n')
+    const result = await pending
+    expect(result).toMatchObject({ error: { code: 'agent-probe-protocol', message: expect.any(String), hint: expect.any(String) } })
+    expect(JSON.stringify(result)).not.toContain(supplied)
+    expect(JSON.stringify(result)).not.toContain(encodeURIComponent(supplied))
+    cleaned()
+  })
   it('rejects malformed tools', async () => {
     const pending = probeAgentServer('/fixture')
     handshake()
     response(2, { tools: [{ name: 'bad' }] })
-    expect(await pending).toMatchObject({ server: 'blocked', reason: 'Invalid server tool list.' })
+    expect(await pending).toMatchObject({ server: 'blocked', error: { code: 'agent-probe-protocol', message: 'Invalid server tool list.', hint: expect.any(String) } })
     cleaned()
   })
   it('kills a silent or unterminated response at five seconds', async () => {
     const pending = probeAgentServer('/fixture')
     child.stdout.write('{')
     await vi.advanceTimersByTimeAsync(5000)
-    expect(await pending).toMatchObject({ server: 'blocked', reason: expect.stringContaining('timed out') })
+    expect(await pending).toMatchObject({ server: 'blocked', error: { code: 'agent-probe-timeout', message: expect.stringContaining('timed out'), hint: expect.any(String) } })
     cleaned()
   })
   it.each(['stdout', 'stderr'] as const)('bounds %s even without a newline', async stream => {
     const pending = probeAgentServer('/fixture')
     child[stream].write(Buffer.alloc(65 * 1024, 120))
-    expect(await pending).toMatchObject({ server: 'blocked', reason: expect.stringContaining('limit exceeded') })
+    expect(await pending).toMatchObject({ server: 'blocked', error: { code: 'agent-probe-limit', message: expect.stringContaining('limit exceeded'), hint: expect.any(String) } })
     cleaned()
   })
   it.each(['error', 'close'])('cleans up on process %s', async event => {
@@ -67,9 +77,9 @@ describe('bounded server-only probe', () => {
 })
 
 describe('client setup', () => {
-  it('builds generic stdio configuration from the resolved package and workspace', () => {
-    expect(JSON.parse(genericStdioConfig('/synthetic workspace', '/synthetic package'))).toEqual({
-      mcpServers: { pitbox: { type: 'stdio', command: 'node', args: [path.join('/synthetic package', 'scripts', 'mcp-server.mjs')], env: { PITBOX_ROOT: '/synthetic workspace' } } }
+  it('builds generic stdio configuration with placeholders', () => {
+    expect(JSON.parse(genericStdioConfig())).toEqual({
+      mcpServers: { pitbox: { type: 'stdio', command: 'node', args: ['<pitbox-package>/scripts/mcp-server.mjs'], env: { PITBOX_ROOT: '<pitbox-workspace>' } } }
     })
   })
   it('returns one-click instructions without resolved machine paths', () => {
@@ -82,14 +92,13 @@ describe('client setup', () => {
 })
 
 describe('local API guards', () => {
-  it('serves resolved generic configuration through the guarded setup API', async () => {
+  it('serves placeholder generic configuration through the guarded setup API', async () => {
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
     vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => ({ host: 'localhost:3000' })[key as 'host'])
-    const { WORKSPACE, PACKAGE_ROOT } = await import('../server/utils/pitbox')
     const route = (await import('../server/api/agents/setup.get')).default
     const payload = route({ node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as never)
-    expect(payload.genericStdioJson).toBe(genericStdioConfig(WORKSPACE, PACKAGE_ROOT))
-    expect(payload.clients.codex.oneLiner).toBe('pitbox connect codex --json')
+    expect(payload).toHaveProperty('genericStdioJson', genericStdioConfig())
+    expect(payload).toHaveProperty('clients.codex.oneLiner', 'pitbox connect codex --json')
     expect(spawn).not.toHaveBeenCalled()
   })
   it('rejects a foreign origin before spawning a probe', async () => {
@@ -97,7 +106,8 @@ describe('local API guards', () => {
     vi.stubGlobal('createError', ({ statusMessage }: { statusMessage: string }) => new Error(statusMessage))
     vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => ({ host: 'localhost:3000', origin: 'https://foreign.example', 'content-type': 'application/json', 'content-length': '2' })[key as 'host'])
     const route = (await import('../server/api/agents/probe.post')).default
-    await expect(route({ node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as never)).rejects.toThrow('Same-origin')
+    const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as never
+    await expect(route(event)).rejects.toThrow('Same-origin')
     expect(spawn).not.toHaveBeenCalled()
   })
 })

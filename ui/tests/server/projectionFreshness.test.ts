@@ -52,6 +52,22 @@ it('preserves registry load failures for the Skills banner on disk reads and ref
   expect(await owner.track(registry(true))).toMatchObject({ load_failures: { total: 0, items: [], truncated: false } })
 })
 
+it('omits old upstream paths from cold and warm /api/registry responses', async () => {
+  const { registry } = await import('../../server/utils/pitbox')
+  await owner.track(registry())
+  await writeFile(path.join(root, 'registry/install-status.json'), JSON.stringify({
+    generated: new Date(Date.now() - 600_000).toISOString(),
+    skills: [{ name: 'alpha', author: 'Example', description: 'Example skill', source_owner: 'Example', upstream_path: 'packages/example' }],
+  }))
+  const read = (await import('../../server/api/registry.get')).default
+  const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as any
+  for (const phase of ['cold stored read', 'warm cached read']) {
+    const response = await owner.track(read(event))
+    expect(response).toMatchObject({ stale: true, skills: [{ name: 'alpha', source_owner: 'Example' }] })
+    expect.soft(response.skills[0], phase).not.toHaveProperty('upstream_path')
+  }
+})
+
 it.each(['mtime', 'size'] as const)('serves external projection changes through /api/registry without refresh (%s)', async change => {
   const file = path.join(root, 'registry/install-status.json')
   const generated = new Date(Date.now() - 600_000).toISOString()

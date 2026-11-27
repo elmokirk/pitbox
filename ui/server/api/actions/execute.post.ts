@@ -1,7 +1,7 @@
 import { stagedInstallPreview } from '../../utils/stagedInstall'
 import { installTargets } from '../../../../scripts/lib/harness-paths.mjs'
 import { WORKSPACE } from '../../utils/pitbox'
-import { actionArgs, localOnly, readIntentBody, refreshAfterAction, runSkillctl } from '../../utils/pitbox'
+import { actionArgs, localOnly, orderedWorkspaceOperation, readIntentBody, refreshAfterAction, runSkillctl } from '../../utils/pitbox'
 import { decisionNextStep, requesterLabel, requestFollowUp } from '#shared/requestFeedback'
 import { runAction } from '../../utils/editAction'
 export default defineEventHandler(async event => {
@@ -23,7 +23,8 @@ export default defineEventHandler(async event => {
     refreshAfterAction(intent.kind)
     return { actions: result.actions, warnings: result.warnings, errors: result.errors, data: result.data }
   }
-  const { result } = await runAction(intent, [...(legacy ? ['--require-plan'] : []), '--expect', body.planRef, '--yes', '--json'], 240000)
+  const run = () => runAction(intent, [...(legacy ? ['--require-plan'] : []), '--expect', body.planRef, '--yes', '--json'], 240000)
+  const { result } = await (intent.kind === 'activateBatch' ? orderedWorkspaceOperation(run) : run())
   // A verified CLI receipt must not wait for unrelated registry and audit rescans.
   refreshAfterAction(intent.kind)
   if (intent.kind === 'requestDecision' && result.data?.request) result.actions = result.actions.map(entry => ({ ...(entry as Record<string, unknown>), reason: `Requested by ${requesterLabel(result.data?.request?.requested_by)}. ${decisionNextStep(result.data?.request?.status, result.data?.request?.action)}` }))

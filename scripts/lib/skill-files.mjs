@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {TextDecoder} from 'node:util';
 import {loadWorkspace} from './workspace.mjs';
+import {isSkillName} from './skill-name.mjs';
 
 const MAX_FILES=512,MAX_DEPTH=8,TEXT_LIMIT=256*1024,IMAGE_LIMIT=1024*1024;
 const failure=message=>{throw new Error(message);};
@@ -38,7 +39,7 @@ function checked(context,target){
 }
 
 function canonical(root,name,{records}={}){
-  if(typeof name!=='string'||name.length>128||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name))failure('Invalid skill name');
+  if(!isSkillName(name))failure('Invalid skill name');
   try{
     if(fs.lstatSync(root).isSymbolicLink())failure('Linked workspace is blocked');
     const workspace=fs.realpathSync(root);

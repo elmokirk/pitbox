@@ -18,14 +18,14 @@ For a Library, remove the whole governed root and its members as one unit. Revie
 
 ## 2. Remove installed copies
 
-- **Active:** preview `pitbox deactivate your-skill --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. This removes verified copies across declared targets and marks the Skill staged.
-- **Staged or retired:** preview `pitbox deactivate your-skill --harness agents --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. Repeat for every separate installed target, such as `--harness claude-code`. Target removal keeps lifecycle unchanged; activation is unnecessary. In the app, untick verified copies through **Manage in agents** and review removal.
+- **Active:** preview `pitbox deactivate your-skill --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. This removes verified copies across declared targets and marks the Skill **Off** in its active folder.
+- **Inbox, Off or Retired:** preview `pitbox deactivate your-skill --harness agents --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. Repeat for every separate installed target, such as `--harness claude-code`. Target removal keeps lifecycle unchanged; activation is unnecessary. In the app, untick verified copies through **Manage in agents** and review removal.
 
 Use each preview's own `data.plan_ref`. General agents is a shared target: use `agents` for the whole group. Changed, broken, invalid or legacy copies need inspection before removal; do not bypass a refusal. Run `pitbox harness audit` again and confirm the intended copies are gone. See [Uninstall](uninstall.md#step-1-remove-installed-copies-by-lifecycle) and [Install targets](install-targets.md).
 
 ## 3. Delete the source folder
 
-Delete only the reviewed Skill folder, including its `skill.yaml` and `SKILL.md`. Lifecycle metadata can differ from the containing directory after deactivation or retirement; inspect the existing location rather than constructing a new path from its status.
+Delete only the reviewed Skill folder, including its `skill.yaml` and `SKILL.md`. Lifecycle metadata can differ from the containing directory after retirement; inspect the existing location rather than constructing a new path from its status.
 
 On PowerShell, substitute the actual existing workspace-relative folder, inspect the resolved target, then remove that folder:
 

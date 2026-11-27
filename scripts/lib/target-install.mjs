@@ -1,4 +1,3 @@
-// Bounded native copies for harness-own targets and reviewed conflict replacement.
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
@@ -111,7 +110,7 @@ export function replacementDiff(installed,source){
   const fingerprint=files=>sha256(JSON.stringify([...files].map(([rel,row])=>[rel,row.hash]).sort(([a],[b])=>a.localeCompare(b))));
   return {added,removed,changed,installed_sha256:fingerprint(old),workspace_sha256:fingerprint(next),counts:{added:added.length,removed:removed.length,changed:changed.length}};
 }
-export function nativeInstall(source,target,name,{workspaceRoot}={}){
+export function nativeInstall(source,target,name,{workspaceRoot,checkCopy,beforeWrite}={}){
   assertWritableTarget(target);
   const info=installTargetInfo(target),destination=path.join(info.destination,name);
   const files=treeFiles(source);
@@ -128,7 +127,9 @@ export function nativeInstall(source,target,name,{workspaceRoot}={}){
       const out=path.join(staging,rel);fs.mkdirSync(path.dirname(out),{recursive:true});
       fs.copyFileSync(file,out);
     }
+    checkCopy?.(staging);
     if(present)backup=backupInstall(workspaceRoot,name,target,destination);
+    beforeWrite?.(staging);
     fs.renameSync(staging,destination);
   }catch(error){
     if(backup&&fs.existsSync(backup)&&!fs.existsSync(destination))restoreInstall(destination,backup);

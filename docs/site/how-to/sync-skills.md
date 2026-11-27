@@ -1,12 +1,12 @@
 ---
-title: Sync Skills to Harnesses
+title: Sync Skills to Agents
 description: Choose skills and targets interactively, preview a batch, and inspect the installed mode.
 navigation:
   group: How-To
   order: 10
 ---
 
-# Sync Skills to Harnesses
+# Sync Skills to Agents
 
 Install with `npm i -g pitbox` and create a workspace with `pitbox init` first.
 
@@ -20,21 +20,23 @@ Use one authoritative workspace per global Skill set. Before switching workspace
 
 ## Select a skill and target
 
-In a terminal, run `pitbox sync` to type a skill search and select active skills with Space, then choose the target harness for each. For a known skill:
+In a terminal, run `pitbox sync` to type a skill search and select active skills with Space, then choose the target agent for each. For a known skill:
 
 ```bash
 pitbox sync pitbox --target opencode
 ```
 
-The CLI shows one plan entry per physical destination and names every harness that will load it, plus additional readers. v0.1 always requests `--copy`; native linking follows in v0.2. Only active portable Skills can sync. Copies need a re-sync after source changes.
+The CLI shows one plan entry per physical destination and names every agent that will load it, plus additional readers. v0.1 always requests `--copy`; native linking follows in v0.2. Only active portable Skills can sync. Copies need a re-sync after source changes.
 
 Text previews show each skipped installation's reason and conflict options. If every entry is skipped or already installed, there is no `Next:` apply command. Compare the copies or request a reviewed replacement instead, for example `pitbox sync pitbox --target pi --replace-divergent`. A replacement preview lists added, changed and removed files and the backup folder before approval. Copy the preview's `Next:` command to apply; successful apply output does not repeat it. Stale references name the exact command for a fresh preview. Batch previews name up to 20 Skills per batch with their actions, followed by the remaining count.
 
 Claude Code has its own folder. General agents (`agents`) serves Codex, Cursor, GitHub Copilot, OpenCode and Pi together. Available Pi, OpenCode, Cursor and GitHub Copilot own folders are separate targets; see [choose install folders](./install-targets.md).
 
-Use `--target agents` for the shared group. `pitbox deactivate your-skill --harness agents` previews group removal while keeping the Skill active. Use `--harness pi` for only the Pi copy. `deactivate-selected --skills your-skill,your-helper --harness pi,opencode` scopes a batch to those folders. Omit `--harness` for global deactivation. Real-path aliases count as shared storage and cannot be removed independently.
+Use `--target agents` for the shared group. `pitbox deactivate your-skill --harness agents` previews group removal while keeping the Skill active. Use `--harness pi` for only the Pi copy. `deactivate-selected --skills your-skill,your-helper --harness pi,opencode` scopes a batch to those folders. Omit `--harness` for global deactivation. Verified removal sets `enabled: false` and keeps the Skill in `skills/active/`. Off Skills are skipped by bulk sync. Review `pitbox activate your-skill` to turn a Skill on before syncing it. Real-path aliases count as shared storage and cannot be removed independently.
 
-Only old Codex and `~/.opencode/skills` folders remain legacy locations with manual move hints. Harness-own folders are first-class targets, listed per Skill in audit JSON.
+From **Packs**, choose **Manage in agents** to review installs. The dialog lists each excluded Skill, the Off Skill that blocks it, and the `off-skill` code. Open the blocking Skill, choose **Turn on**, confirm the review, and reopen the Pack to plan the install.
+
+Only old Codex and `~/.opencode/skills` folders remain legacy locations with manual move hints. Agent-specific folders are first-class targets, listed per Skill in audit JSON.
 
 Incomplete installation folders and broken links are marked invalid and also skipped by alignment. Both `harness audit --json` and `harness sync --json` use the same canonical destination mapping; a successful installer exit is verified against a reachable `SKILL.md`.
 
@@ -47,7 +49,7 @@ pitbox sync pitbox --target opencode --json
 pitbox sync pitbox --target opencode --yes --json
 ```
 
-The installer is pinned to `skills@1.7.4`. Its exact package is read as text by offline path contract tests. A warm npm cache is not an offline guarantee. See [supported harnesses](../reference/harnesses.md) for destinations, telemetry opt-outs and debug overrides.
+The installer is pinned to `skills@1.7.4`. Its exact package is read as text by offline path contract tests. A warm npm cache is not an offline guarantee. See [supported agents](../reference/harnesses.md) for destinations, telemetry opt-outs and debug overrides.
 
 ## Sync a batch
 
@@ -59,7 +61,7 @@ pitbox sync-all --target opencode --yes
 pitbox sync-all --target opencode --max-batches 1 --yes --json
 ```
 
-Without `--target`, `sync-all` uses each skill's compatible enabled targets. The preview lists source/target batches. Shared and Claude Code batches pass explicit names to the pinned installer; own-folder batches use bounded local copies. Progress is printed per batch. After the installer exits, each applied Skill must match its complete source bundle; a zero exit with missing references fails that batch. A failed batch is reported while the others continue; inspect `--yes --json` for `actions[]`, `errors[]` and `data.run_id`. No inactive Skill is selected.
+Without `--target`, `sync-all` uses each skill's compatible enabled targets. The preview lists source/target batches. Shared and Claude Code batches pass explicit names to the pinned installer; own-folder batches use bounded local copies. Progress is printed per batch. After the installer exits, each applied Skill must match its complete source bundle; a zero exit with missing references fails that batch. A failed batch is reported while the others continue; inspect `--yes --json` for `actions[]`, `errors[]` and `data.run_id`. Only Skills that are Active and enabled are eligible for sync.
 
 Executed batches write a receipt under ignored `private/local/sync-runs/`. To inspect or retry a partial run:
 
@@ -69,7 +71,7 @@ pitbox sync-all --resume <run-id> --json
 pitbox sync-all --resume <run-id> --yes
 ```
 
-A resume skips completed batches and retries failed or pending ones. If any installable source file, version, target plan, or requested link mode changed, it stops and asks for a fresh preview. One workspace-wide install lock prevents simultaneous `sync-all` runs, including fresh runs with different receipt IDs. The receipt is local to this checkout; cancellation takes effect between installer batches.
+A resume skips completed batches and retries failed or pending ones. If any installable source file, version, target plan, or requested link mode changed, it stops and asks for a fresh preview. One workspace-wide install lock prevents simultaneous `sync-all` runs, including fresh runs with different receipt IDs. Each batch blocks concurrent edits from its final eligibility check through verification of the installed copies. The receipt is local to this checkout; cancellation takes effect between installer batches.
 `--max-batches N` intentionally pauses after N newly processed batches. The JSON result reports `data.paused: true`, `data.pending`, and the run ID; it exits successfully when the only remaining work is that deliberate pause. Use `--resume <run-id> --yes` to continue. Each batch rechecks existing copies before installing, so a new local edit becomes a conflict instead of being overwritten.
 
 ## Recover after a failed add installation
@@ -111,9 +113,9 @@ pitbox search pitbox --json
 
 If an expected installation is missing, check the target ID in `registry/harnesses.yaml` and the `observed` or `observed_modes` output. See [troubleshooting](./troubleshoot.md) for installer failures, [commands](../reference/commands.md) for flags, and [JSON contract](../reference/json-contract.md) for the machine response.
 
-Deactivation removes only the Skill entry in each reviewed physical target, locally. Installer 1.7.4's remover can also clean an unselected canonical folder or old per-harness folders, so Pitbox does not delegate removal to it. Other copies and legacy/read folders remain untouched. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
+Deactivation removes only the Skill entry in each reviewed physical target, locally. Installer 1.7.4's remover can also clean an unselected canonical folder or old per-agent folders, so Pitbox does not delegate removal to it. Other copies and legacy/read folders remain untouched. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
 
-The picker offers General agents, Claude Code and available compatible own folders. A plan warns when a harness would see both shared and own copies.
+The picker offers General agents, Claude Code and available compatible own folders. A plan warns when an agent would see both shared and own copies.
 
 If a legacy copy blocks sync, move or delete the named Skill folder yourself after review, then repeat the displayed sync command. Pitbox never moves legacy files.
 

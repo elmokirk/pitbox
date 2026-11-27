@@ -1,6 +1,6 @@
 ---
 title: JSON contract
-description: The CLI --json envelope, exit codes, plan_ref flow, schema_version, stability tiers and the 0.x compatibility rule.
+description: The CLI JSON envelope, exit codes, plan references and compatibility rules.
 navigation:
   group: Reference
   order: 10
@@ -59,21 +59,21 @@ Apply returns `actions: [{type: "edit", target: "your-skill", result: "updated"}
 
 ## Scan data
 
-Ingest/add, all adopt forms, update, proposal-approval and sync-request-approval plan items carry `scan: {summary: {high, medium, low}, findings: [{rule, severity, file, line, excerpt}]}`. Paths are relative to the Skill, line `0` describes a whole file, secrets are masked and hidden characters escaped. Bundle items also carry `members: [{name, scan}]`. Sync, harness-sync and library-install plan items include `scan`; batch sync items include `scans: [{name, scan}]`. `scan --json` returns `data.skills: [{name, scan}]` and `data.recorded` after recording hashes. A blocked scan returns the findings in `plan` and writes no receipt.
+Ingest/add, all adopt forms, update, proposal-approval and sync-request-approval plan items carry `scan: {summary: {high, medium, low}, findings: [{rule, severity, file, line, excerpt}]}`. Paths are relative to the Skill, line `0` describes a whole file, secrets are masked and hidden characters escaped. Bundle items also carry `members: [{name, scan}]`. Sync, `harness sync` and library-install plan items include `scan`; batch sync items include `scans: [{name, scan}]`. `scan --json` returns `data.skills: [{name, scan}]` and `data.recorded` after recording hashes. A blocked scan returns the findings in `plan` and writes no receipt.
 
 Preview scan findings use source body line numbers when normalization leaves the body unchanged. Findings in generated frontmatter carry `location: "normalized frontmatter"`; their `line` refers to the normalized header.
 
-Findings also appear as `warnings` with type `scan-finding` and fields `skill`, `rule`, `severity`, `file`, `line`, `excerpt`. A Skill without a receipt produces a `scan-missing` warning ("never scanned"); a receipt that no longer matches the current bytes produces a `scan-stale` warning ("changed since its last scan"). Both name the rescan command. For harness sync, strict errors apply only to Skills selected for installation or refresh; skipped and unchanged Skills keep their warnings. Strict mode returns `scan-high`, `scan-missing` and/or `scan-stale` errors, exit `1`, and no staging or installation. Read [Security scan](../guide/security-scan.md) before treating a clean scan as evidence of safety.
+Findings also appear as `warnings` with type `scan-finding` and fields `skill`, `rule`, `severity`, `file`, `line`, `excerpt`. A Skill without a receipt produces a `scan-missing` warning ("never scanned"); a receipt that no longer matches the current bytes produces a `scan-stale` warning ("changed since its last scan"). Both name the rescan command. For `harness sync`, strict errors apply only to Skills selected for installation or refresh; skipped and unchanged Skills keep their warnings. An activation or installation blocked by High findings returns `scan-high` and exit `1`. Batch apply includes failed items with hints alongside independent results. Strict sync also checks for `scan-missing` and `scan-stale`. Read [Security scan](../guide/security-scan.md) before treating a clean scan as evidence of safety.
 
 ## Copy diffs, batch adoption and proposal application
 
 `diff --json` returns the [bounded comparison shape](diff.md) in `data`; `requests show <id> --diff --json` returns it in `data.diff` alongside `data.request`. Old side is workspace, new side is compared/proposed content. Proposal diffs include only proposed paths. `lines_added` and `lines_removed` are numbers or `null` for unknown/binary counts; mtimes are ISO UTC or `null`. `truncated`, `hunks_omitted` and per-file `hunks_truncated` distinguish partial output. Total serialized comparison output is below 512 KiB, with room reserved for the envelope.
 
-`adopt --all` previews `data.plan_ref`, `adoptable`, `skipped: [{name, reason, paths, hint?}]` and `remaining`. Skips include already-governed names, divergent copies, invalid sources and name conflicts. Apply returns `data.adopted`, skipped units and the remaining count, with an action per staged unit. `init --adopt all --json` previews creation and adoption together. Confirmation with `--yes --expect PLAN_REF` uses that combined plan reference. Initialization can succeed while subsequent adoption fails; inspect `data.adopt` and errors. JSON never prompts. See [Select installed sources](adoption-selection.md) for catalog and explicit selection fields.
+`adopt --all` previews `data.plan_ref`, `adoptable`, `skipped: [{name, reason, paths, hint?}]` and `remaining`. Skips include already-governed names, divergent copies, invalid sources and name conflicts. Apply returns `data.adopted`, skipped units and the remaining count, with an action per imported unit. `init --adopt all --json` previews creation and adoption together. Confirmation with `--yes --expect PLAN_REF` uses that combined plan reference. Initialization can succeed while subsequent adoption fails; inspect `data.adopt` and errors. JSON never prompts. See [Select installed sources](adoption-selection.md) for catalog and explicit selection fields.
 
 Proposal approval lists file statuses and the normalized candidate scan in `plan`. Apply adds `data.applied` with target, files, new_skill, lifecycle and installed_copies_older; existing Skills also report version_from/version_to. When installations exist `data.notice` explains that installed copies are older. High findings require `--allow-findings <reason>` even with `--no-strict`; the reason participates in the plan ref and is saved as `data.request.findings_override`. Other approved request kinds return `data.next_command` without applying it. See [Review agent requests](../how-to/review-agent-requests.md).
 
-## schema_version and the 0.x rule
+## Schema version and compatibility
 
 Every envelope starts with `schema_version` (an integer, currently `1`). Check it before you read anything else:
 
@@ -82,7 +82,11 @@ const env=JSON.parse(stdout);
 if(env.schema_version!==1)throw new Error(`unsupported Pitbox JSON contract ${env.schema_version}`);
 ```
 
-The version changes only when the envelope itself breaks: a field is removed, renamed or changes type. New fields, new `data` keys and new error codes are additive and keep the version. While Pitbox is 0.x, a breaking change to the envelope or to a `stable` command ships only with a [changelog](../../../CHANGELOG.md) entry; from 1.0 on it needs a major version.
+From v0.1.0 onward, the published contract evolves through additive changes. A new field is optional and has a documented default. New commands, flags, routes, tools and error codes preserve the meaning of existing ones. Consumers should handle unknown optional fields and error codes while checking `schema_version` before reading the envelope.
+
+Removing or renaming a field, changing its type or meaning, making an optional value required, or removing a command, flag, route or tool breaks compatibility. Record the change and the steps existing consumers need to take under `Breaking` in the [changelog](../../../CHANGELOG.md). Obtain the owner's approval before shipping. Change `schema_version` when the envelope itself breaks. From 1.0 onward, a breaking change also requires a major version.
+
+The same release rule applies to the published workspace layout, generated workspace files, lifecycle and provenance, MCP tools, settings, install targets, plugin identifiers and UI deep links. See [Commands](./commands.md), [MCP tools](./mcp-tools.md) and [Local workflows](./local-workflows.md).
 
 ## Exit codes
 
@@ -111,11 +115,11 @@ Every top-level command has a tier, shown in `pitbox --help` and in `pitbox --he
 
 | Tier | Commands | Promise |
 |---|---|---|
-| `stable` | `init`, `ingest-from`, `add`, `validate`, `sync`, `status`, `doctor` | Flags, exit codes and JSON fields follow the 0.x rule above: breaking changes only with a changelog entry. |
-| `advanced` | All other commands, for example `update`, `deactivate`, `harness`, `registry`, `search` | Supported and tested, but flags and `data` fields may change in any release. Changes are listed in the changelog. |
-| `experimental` | none in the public surface today | May change or be removed in any release. |
+| `stable` | `init`, `ingest-from`, `add`, `validate`, `sync`, `status`, `doctor` | Documented flags, exit codes and JSON fields follow the release compatibility rule above. |
+| `advanced` | Other commands, including `update`, `deactivate`, `harness`, `registry`, `search` | Published routes and flags follow the same release compatibility rule. Check the command reference for documented `data` fields. |
+| `experimental` | No public commands in this tier | See the individual feature's documentation for its compatibility guarantees. |
 
-The envelope fields themselves are the same for every tier; only `stable` commands also promise their `data` shape.
+The envelope fields are shared across tiers. Published `data` fields follow the compatibility rule wherever the reference documents them as part of the contract.
 
 ## Supported behavior and limits
 
@@ -167,7 +171,7 @@ Inspect `ok` and `errors[]` for the command you invoked. CLI validation and argu
 | `nested-external` | An inseparable nested external Skill needs explicit `--copy-external` and its own LICENSE |
 | `invalid-reference` | External source lacks a supported GitHub repository URL or full pinned commit; archives, other URLs and external local paths cannot export |
 | `publish-blocked` | A member or required dependency failed the publication/privacy audit; review the named blocker and eligibility command |
-| `scan-high` | High findings block strict ingest/adopt/update or sync-request approval/scan/sync. Proposal application always blocks high findings unless --allow-findings records a reason. Pack export always blocks high findings unless its existing reviewed Skill override applies; generated-file findings cannot be overridden. |
+| `scan-high` | Activation and installation block unaccepted High findings. Strict intake, update, scan and sync-request approval apply their own review checks. Proposal application always blocks high findings unless --allow-findings records a reason. Pack export always blocks high findings unless its existing reviewed Skill override applies; generated-file findings cannot be overridden. |
 | `scan-missing` | Strict sync-family command blocked because the Skill has no scan receipt yet ("never scanned"); review, run `pitbox scan <skill>`, then preview again. |
 | `scan-limit` | A per-Skill file count over 1001 regular files, directory depth 8 exceeded, or `SKILL.md` over 1 MiB. The error names the Skill and a POSIX relative path. `scan --all` continues with other Skills, records their scans, removes over-limit receipts and exits 1; split this Skill, then rerun `pitbox scan <skill>`. |
 | `scan-stale` | Strict sync-family command blocked because the Skill changed since its last scan; review, run `pitbox scan <skill>`, then preview again. |
@@ -188,10 +192,10 @@ Inspect `ok` and `errors[]` for the command you invoked. CLI validation and argu
 
 Sync previews and `harness audit` add `data.install_targets`: six entries with `id`, `label`, `destination`, `config_dir`, `available`, and `visible_to`. IDs are `claude-code`, `agents`, `pi`, `opencode`, `cursor`, `github-copilot`. Own-folder targets become available when the config directory exists, before the Skills subfolder exists. `--target codex` resolves to `agents` and prints one explanatory stderr line.
 
-Audit retains all existing fields and schema versions. Each Skill adds `targets`, keyed by all six IDs, with `kind` (`copy`, `junction`, `missing`, `broken`, `invalid`), `drift` (existing drift object or null), and `visible_to` (harness IDs). Existing `present`, `kind`, `installed`, `drift`, `coverage`, and `storage_groups` keep their shared-folder meanings; read `targets` for own-folder state. Own folders no longer appear as legacy paths.
+Audit retains all existing fields and schema versions. Each Skill adds `targets`, keyed by all six IDs, with `kind` (`copy`, `junction`, `missing`, `broken`, `invalid`), `drift` (existing drift object or null), and `visible_to` (target IDs). Existing `present`, `kind`, `installed`, `drift`, `coverage`, and `storage_groups` keep their shared-folder meanings; read `targets` for own-folder state. Own folders no longer appear as legacy paths.
 
-A `double-visibility` warning means a harness will see both shared and own-folder copies. Native own-folder copies have an empty installer `invocation`. Replacement plans use `type: replace-divergent`, `diff: {added, removed, changed, counts: {added, removed, changed}}`, and a relative `backup_dir` template. File lists include every ordinary file, including managed metadata. Exact installed and workspace fingerprints are included in the diff. `--replace-divergent` works in text or JSON mode; apply requires a matching `--expect`. Installed and source bytes and topology bind the approval.
+A `double-visibility` warning means an agent will see both shared and own-folder copies. Native own-folder copies have an empty installer `invocation`. Replacement plans use `type: replace-divergent`, `diff: {added, removed, changed, counts: {added, removed, changed}}`, and a relative `backup_dir` template. File lists include every ordinary file, including managed metadata. Exact installed and workspace fingerprints are included in the diff. `--replace-divergent` works in text or JSON mode; apply requires a matching `--expect`. Installed and source bytes and topology bind the approval.
 
 `deactivate-selected --harness target1,target2` preserves lifecycle, records `harness` in the existing private receipt for resume, and includes the individual `plan_ref` in each selected Skill's plan. Status adds `completed`. Omit `--harness` for global deactivation.
 
-See [install folders](../how-to/install-targets.md), [sync](../how-to/sync-skills.md), and [harnesses](./harnesses.md).
+See [install folders](../how-to/install-targets.md), [sync](../how-to/sync-skills.md), and [agents](./harnesses.md).

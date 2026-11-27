@@ -9,8 +9,7 @@ navigation:
 # Agent setup: start here
 
 Use this guide when a human asks you to install Pitbox or bring their installed
-Skills under management. A harness is an agent runtime, such as Claude Code or
-Codex. Keep the existing installations working while the human tries Pitbox.
+Skills under management. An agent is a coding tool such as Claude Code or Codex. Keep the existing installations working while the human tries Pitbox.
 For development of Pitbox itself, read the repository's `AGENTS.md` instead.
 
 1. **Check prerequisites without writing.** Run:
@@ -42,8 +41,8 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
      trial: **pick one to three** so review stays small. The CLI's unattended
      adoption default is **none**. Adoption copies; it leaves installed copies
      intact. Choose **all** only after reviewing the complete batch and exclusions.
-   - **Use strict scans: yes or no?** Default for this guide: **yes**, to block high
-     findings and missing or stale scan receipts before sync. The CLI's built-in
+   - **Use strict scans: yes or no?** Default for this guide: **yes**, to require a current scan receipt before sync and apply extra intake checks.
+     Activation and installation always block unaccepted High findings. The CLI's built-in
      `preferences.scan.strict` default is **false**. Use explicit `--strict` below;
      do not silently change saved settings. If the human chooses no, use
      `--no-strict` consistently where supported, and still stop on high findings
@@ -90,7 +89,7 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
    Without a workspace these commands return `no-workspace`; do not create a hidden
    workspace to make them run. For **all**, the next init preview includes installed
    adoption candidates and findings. For **pick** or **none**, create an empty
-   workspace first, then return to this inventory step. A full JSON harness audit
+   workspace first, then return to this inventory step. A full installation audit in JSON
    writes a local snapshot; use the scoped read-only audit in step 6 instead.
 
 5. **Preview creation and adoption; ask before each write.** Skip creation for an
@@ -103,7 +102,7 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
    pitbox init "~/pitbox" --adopt all --json
    ```
 
-   Show the destination, created files, Git initialization, staged candidates,
+   Show the destination, created files, Git initialization, candidates for Inbox,
    scan findings, skipped units, `remaining` and `data.plan_ref`. `init` accepts
    neither `--strict` nor `--no-strict`: inspect its findings and stop on high
    findings before confirming. After human approval, substitute this preview's
@@ -133,7 +132,7 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
    pitbox adopt your-skill --strict --require-plan --json
    ```
 
-   Show source, destination, every staged unit and its scan findings. After human
+   Show source, destination, every unit selected for adoption and its scan findings. After human
    approval, use the reference from that exact preview:
 
    ```bash
@@ -144,14 +143,14 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
    IDs and the [selected adoption flow](../reference/adoption-selection.md).
    For **all** in an existing workspace, preview
    `pitbox adopt --all --strict --require-plan --json`, then, only after human
-   approval, repeat with `--expect PLAN_REF --yes`. Each batch stages at most
-   500 Skills; review skipped and remaining units before another batch.
+   approval, repeat with `--expect PLAN_REF --yes`. Each batch copies at most
+   500 Skills into Inbox. Review skipped and remaining units before another batch.
 
-   Read the receipt after every write. Adoption stages private candidates and
+   Read the receipt after every write. Adoption copies private candidates into Inbox and
    preserves installed copies. Init can create the workspace even if its subsequent
    adoption fails; inspect the outcome before retrying adoption, not init.
 
-6. **Review, activate and sync only chosen targets.** Read the staged files and
+6. **Review, activate and sync only chosen targets.** Read the files in Inbox and
    findings with the human. Check structure:
 
    ```bash
@@ -284,7 +283,7 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
     Before sync, cancelling this trial leaves the original installed copies intact.
     After refresh or replacement, inspect receipt `backup_dir` values before
     deliberately restoring wanted files; see [Backups and recovery](../how-to/install-targets.md#backups-before-overwriting-copies).
-    Git restores committed workspace source, not harness installations or client
+    Git restores committed workspace source, not agent installations or client
     configuration. Do not deactivate everything to undo adoption: that removes
     installed copies. Follow [Uninstall](../how-to/uninstall.md) only for an agreed
     removal, preserving originals and reviewing config backups. See the

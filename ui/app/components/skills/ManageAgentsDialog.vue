@@ -10,6 +10,11 @@ import { brandFor } from '../../utils/agentBrands'
 import SkillScanBlock from './SkillScanBlock.vue'
 import LifecycleBadge from '../LifecycleBadge.vue'
 import type { ActionPreview, ActionReceipt, AuditResponse, RegistryResponse, SkillScan } from '#shared/types/pitbox'
+import { actionSummary } from '../../utils/view/actionSummary'
+import BatchReceiptItems from '../actions/BatchReceiptItems.vue'
+import ActionErrorDetails from '../actions/ActionErrorDetails.vue'
+import { actionWarnings } from '../../utils/view/actionWarnings'
+import { unlistedReceiptErrors } from '#shared/actionError'
 import { activationChanges, matrixCell, packCheck, togglePack, manageChanges, previewChanges, executeChanges, type ManageState, type MatrixCell } from '../../utils/manageAgents'
 import { useFeedback } from '../../composables/useFeedback'
 import { planSummary } from '../../utils/view/planSummary'
@@ -30,11 +35,13 @@ const auditQuery = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'har
 watch(busy, value => emit('busy', value))
 const plans = ref<ActionPreview[]>([])
 const receipts = ref<ActionReceipt[]>([])
+const receiptSummary = computed(() => actionSummary(receipts.value, props.activateOnly ? 'activate' : 'manage'))
 const targets = computed(() => independentInstallTargets(state.value?.install_targets || [], state.value?.skills))
 const activationSelection = ref<string[]>([])
+const eligibleNames = computed(() => props.names.filter(name => !state.value?.warnings?.some(warning => warning.skill === name)))
 const activationRows = computed(() => [...new Set(props.names)].map(name => {
   const lifecycle = state.value?.skills.find(skill => skill.name === name)?.registry?.lifecycle
-  const reason = lifecycle === 'in-progress' ? '' : lifecycle === 'active' ? 'already active' : lifecycle ? 'Skill is not staged' : 'Skill is unavailable'
+  const reason = lifecycle === 'inbox' ? '' : lifecycle === 'active' ? 'already active' : lifecycle ? 'Skill is outside Inbox' : 'Skill is unavailable'
   return { name, lifecycle, reason }
 }))
 const changes = computed(() => {
@@ -52,11 +59,11 @@ async function load(refresh = false) {
   cells.value = []
   activationSelection.value = []
   try {
-    const data = await $fetch<ManageState>('/api/manage-state', { query: { names: props.names.join(','), ...(refresh ? { refresh: '1' } : {}) } })
+    const data = await $fetch<ManageState>('/api/manage-state', { query: { names: props.names.join(','), ...(props.pack ? { pack: '1' } : {}), ...(refresh ? { refresh: '1' } : {}) } })
     if (current !== generation || !open.value) return
     state.value = data
     activationSelection.value = activationRows.value.filter(row => !row.reason).map(row => row.name)
-    cells.value = props.names.flatMap(name => targets.value.map(target => matrixCell(data.skills.find(skill => skill.name === name) || { name }, target)))
+    cells.value = eligibleNames.value.flatMap(name => targets.value.map(target => matrixCell(data.skills.find(skill => skill.name === name) || { name }, target)))
   } catch (cause) { if (current === generation) error.value = feedback.failure('Load agent installations', cause) }
   finally { if (current === generation) loading.value = false }
 }
@@ -84,7 +91,6 @@ async function confirm() {
   if (busy.value || receipts.value.length) return
   busy.value = true
   receipts.value = await executeChanges(plans.value, plan => $fetch<ActionReceipt>('/api/actions/execute', { method: 'POST', body: { intent: plan.intent, plan_ref: plan.plan_ref } }))
-  if (receipts.value.some(receipt => receipt.errors.length)) feedback.failure('Manage in agents', new Error('Changes stopped after a failure. Remaining changes did not run.'))
   await verify()
   emit('done')
 }
@@ -98,7 +104,7 @@ async function verify() {
     if (registryQuery.error.value || auditQuery.error.value) throw registryQuery.error.value || auditQuery.error.value
     if (!registryQuery.data.value || registryQuery.data.value.stale || !auditQuery.data.value || auditQuery.data.value.stale) throw new Error('Current installation verification is unavailable')
     verification.value = 'verified'
-    if (!receipts.value.some(receipt => receipt.errors.length)) feedback.success('Installations verified', 'Changes applied and the installation check completed.')
+    if (receiptSummary.value?.color === 'success') feedback.success('Installations verified', 'Changes applied and the installation check completed.')
   } catch (cause) {
     verification.value = 'failed'
     error.value = feedback.failure('Installation verification unavailable', cause)
@@ -109,7 +115,6 @@ function scanColor(plan: ActionPreview) {
   return !summary || summary.high || ('critical' in summary && summary.critical) ? 'text-error' : summary.medium ? 'text-warning' : 'text-info'
 }
 function field(entry: unknown, key: string) { return entry && typeof entry === 'object' ? (entry as Record<string, unknown>)[key] : undefined }
-// sync-all batches carry a scan per Skill; show each once, readable, before confirmation.
 function planScans(plan: ActionPreview) {
   const scans = plan.plan.flatMap(entry => Array.isArray(field(entry, 'scans')) ? field(entry, 'scans') as Array<{ name: string; scan?: SkillScan }> : [])
   return [...new Map(scans.filter(item => item.scan).map(item => [item.name, item])).values()]
@@ -118,18 +123,19 @@ function reviewRows(plan: ActionPreview) { return plan.plan.flatMap(entry => Arr
 function results(receipt: ActionReceipt): unknown[] { return Array.isArray(receipt.data?.skill_results) ? receipt.data.skill_results : receipt.actions }
 </script>
 <template>
-  <component v-if="open" :is="embedded ? InlineDialog : resolveComponent('UModal')" v-model:open="open" :title="receipts.length ? 'Action results' : reviewing ? 'Review agent changes' : activateOnly ? 'Activate selected' : 'Choose harnesses'" description="Choose where each Skill is installed. Review exact paths before confirming." :dismissible="!busy" :close="busy ? { disabled: true } : true" :ui="{ content: 'sm:max-w-6xl z-[50]', overlay: 'z-[50]' }">
+  <component v-if="open" :is="embedded ? InlineDialog : resolveComponent('UModal')" v-model:open="open" :title="receipts.length ? 'Action results' : reviewing ? 'Review agent changes' : activateOnly ? 'Activate selected' : 'Choose agents'" :description="receipts.length ? undefined : reviewing ? 'Check the changes for each Skill.' : activateOnly ? 'Select the Skills to activate.' : 'Choose where each Skill is installed.'" :dismissible="!busy" :close="busy ? { disabled: true } : true" :ui="{ content: 'sm:max-w-6xl z-[50]', overlay: 'z-[50]' }">
     <template #body>
       <div class="sb-action-row"><UButton label="Refresh installed copies" color="neutral" variant="outline" :disabled="loading || busy || reviewing && !receipts.length" @click="receipts.length ? verify() : load(true)" /></div>
       <UAlert v-if="error" color="error" title="Agent changes need attention" :description="error" />
       <LoadingSkeleton v-if="loading" label="Loading installed copies" shape="table" :rows="2" :columns="7" />
-      <template v-else-if="!reviewing && state">
+      <UAlert v-for="warning in state?.warnings" :key="warning.skill" color="warning" :title="warning.message" :description="`${warning.hint} (${warning.code})`" />
+      <template v-if="!loading && !reviewing && state">
         <template v-if="activateOnly">
-          <p class="mb-3">{{ changes.length }} staged {{ changes.length === 1 ? 'Skill' : 'Skills' }} selected for activation.</p>
+          <p class="mb-3">{{ changes.length }} {{ changes.length === 1 ? 'Skill' : 'Skills' }} in Inbox selected for activation.</p>
           <div class="overflow-x-auto">
             <table class="sb-table">
               <caption class="sr-only">Selected Skills and activation eligibility</caption>
-              <thead><tr><th scope="col">Select</th><th scope="col">Skill</th><th scope="col">Lifecycle</th><th scope="col">Activation</th></tr></thead>
+              <thead><tr><th scope="col">Select</th><th scope="col">Skill</th><th scope="col">Status</th><th scope="col">Activation</th></tr></thead>
               <tbody><tr v-for="row in activationRows" :key="row.name">
                 <td><UCheckbox :aria-label="`Activate ${row.name}`" :model-value="activationSelection.includes(row.name)" :disabled="busy || !!row.reason" @update:model-value="activationSelection = $event === true ? [...activationSelection, row.name] : activationSelection.filter(name => name !== row.name)" /></td>
                 <th scope="row" class="text-left break-words">{{ row.name }}</th>
@@ -139,13 +145,13 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
             </table>
           </div>
         </template>
-        <div v-if="!activateOnly" class="overflow-x-auto">
+        <div v-if="!activateOnly && eligibleNames.length" class="overflow-x-auto">
           <table class="matrix w-full text-sm">
             <caption class="sr-only">Skills and agent install folders</caption>
             <thead><tr><th scope="col" class="matrix-skill text-left p-3">Skill</th><th v-for="target in targets" :key="target.id" scope="col" class="matrix-cell p-3"><AgentTargetLabel :target="target.id" :path="target.destination" short /></th></tr></thead>
             <tbody>
               <tr v-if="pack"><th scope="row" class="text-left p-3">Pack: {{ pack }}</th><td v-for="target in targets" :key="target.id" class="matrix-cell p-3"><UCheckbox class="justify-center" :aria-label="`${pack}: ${brandFor(target.id).label}`" :model-value="packCheck(column(target.id))" :disabled="busy || column(target.id).every(cell => !!cell.reason)" @update:model-value="toggleColumn(target.id, $event)" /></td></tr>
-              <tr v-for="name in names" :key="name">
+              <tr v-for="name in eligibleNames" :key="name">
                 <th scope="row" class="p-3 text-left">{{ name }}</th>
                 <td v-for="target in targets" :key="target.id" class="matrix-cell p-3">
                   <template v-if="cell(name, target.id)">
@@ -158,7 +164,7 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
             </tbody>
           </table>
         </div>
-        <p v-if="!changes.length" class="mt-2 text-sm text-muted">No changes yet</p>
+        <p v-if="!changes.length" class="mt-2 text-sm text-muted">{{ eligibleNames.length ? 'No changes yet' : 'No Skills are available to install.' }}</p>
         <TargetChangeSummary v-for="target in changedTargets" :key="target.id" :target="target.id" :installs="summary(target.id, 'manageInstall')" :removals="summary(target.id, 'manageRemove')" />
       </template>
       <template v-if="reviewing && !receipts.length">
@@ -174,26 +180,29 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
               <p v-if="field(entry, 'path') || field(entry, 'destination')" class="destination-line text-sm text-muted">Folder: <code class="block break-all">{{ field(entry, 'path') || field(entry, 'destination') }}</code></p>
               <details><summary>Reviewed plan and paths</summary><pre class="sb-code whitespace-pre-wrap">{{ JSON.stringify(entry, null, 2) }}</pre></details>
             </div>
-            <p v-for="(warning, i) in plan.warnings" :key="i" class="sb-notice"><AgentTargetText :text="String(field(warning, 'message') || JSON.stringify(warning))" /></p>
+            <p v-for="(warning, i) in actionWarnings(plan.warnings)" :key="i" class="sb-notice break-words"><AgentTargetText :text="String(field(warning, 'message') || JSON.stringify(warning))" /></p>
           </article>
         </section>
       </template>
         <section v-if="receipts.length" role="status">
-          <h3>Results</h3>
           <UBadge v-if="verification === 'checking'" color="neutral" variant="subtle">Changes recorded. Checking installations…</UBadge>
-          <UBadge v-else-if="verification === 'verified'" color="success" variant="subtle">Installations verified</UBadge>
           <UBadge v-else-if="verification === 'failed'" color="warning" variant="subtle">Changes recorded; installation verification is unavailable. Retry the check.</UBadge>
-          <p v-if="receipts.some(receipt => receipt.errors.length)" class="text-error">Changes stopped after a failure. Remaining changes, including subsequent installations, did not run. Refresh and review again.</p>
           <article v-for="(receipt, index) in receipts" :key="index" class="my-3">
             <h4>{{ plans[index]?.intent.kind === 'activate' ? 'Activation result' : plans[index]?.intent.kind === 'manageRemove' ? 'Removal result' : 'Installation result' }}</h4>
-            <p v-for="(result, i) in results(receipt)" :key="i"><AgentTargetText :text="String(field(result, 'name') || field(result, 'target') || 'Item')" />: <AgentTargetText :text="String(field(result, 'result') || 'Result recorded')" /></p>
-            <p v-for="(item, i) in receipt.errors" :key="`error-${i}`" class="text-error"><AgentTargetText :text="String(field(item, 'message') || JSON.stringify(item))" /></p>
-            <p v-for="(warning, i) in receipt.warnings" :key="`warning-${i}`" class="sb-notice"><AgentTargetText :text="String(field(warning, 'message') || JSON.stringify(warning))" /></p>
-            <details><summary>Complete receipt</summary><pre class="sb-code whitespace-pre-wrap">{{ JSON.stringify(receipt, null, 2) }}</pre></details>
+            <BatchReceiptItems v-if="Array.isArray(receipt.data?.items)" :items="receipt.data.items" :activation="plans[index]?.intent.kind === 'activate'" />
+            <p v-for="(result, i) in (Array.isArray(receipt.data?.items) ? [] : results(receipt))" :key="i"><AgentTargetText :text="String(field(result, 'name') || field(result, 'target') || 'Item')" />: <AgentTargetText :text="String(field(result, 'result') || 'Result recorded')" /></p>
+            <ActionErrorDetails v-for="(item, i) in unlistedReceiptErrors(receipt)" :key="`error-${i}`" show-item :error="{
+              skill: String(field(item, 'skill') || ''), source: String(field(item, 'source') || ''),
+              message: String(field(item, 'message') || 'The action could not complete.'),
+              hint: String(field(item, 'hint') || 'Review the current state before retrying.'),
+              code: String(field(item, 'code') || 'request-failed')
+            }" />
           </article>
+          <p v-for="(warning, i) in actionWarnings(receipts.flatMap(receipt => receipt.warnings))" :key="i" class="sb-notice break-words"><AgentTargetText :text="String(field(warning, 'message') || JSON.stringify(warning))" /></p>
         </section>
     </template>
     <template #footer>
+      <UBadge v-if="receiptSummary" role="status" :color="receiptSummary.color" class="mr-auto">{{ receiptSummary.text }}</UBadge>
       <UButton label="Close" color="neutral" variant="outline" :disabled="busy" @click="open = false" />
       <UButton v-if="!reviewing" label="Review changes" :loading="busy" :disabled="loading || !changes.length || busy" @click="review" />
       <UButton v-else-if="!receipts.length" label="Back" variant="outline" :disabled="busy" @click="reviewing = false" />
@@ -202,7 +211,6 @@ function results(receipt: ActionReceipt): unknown[] { return Array.isArray(recei
   </component>
 </template>
 <style scoped>
-/* Header and checkbox share one centred axis per target; fixed layout gives every target column the same width. */
 .matrix { table-layout: fixed; min-width: 720px; }
 .matrix-skill { width: 14rem; overflow-wrap: anywhere; }
 .matrix-cell { text-align: center; vertical-align: top; }

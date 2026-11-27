@@ -1,0 +1,10 @@
+[
+  {
+    "route": "/skills/fixture-active",
+    "trigger": "Turn off in all agents",
+    "title": "Turn off Skills in all agents",
+    "primary": "Turn off 1 Skill",
+    "cancel": "Cancel",
+    "write": true
+  }
+]

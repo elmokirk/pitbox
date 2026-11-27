@@ -1,4 +1,3 @@
-// Internal release-workflow checks. No credentials, network access or build steps.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';

@@ -30,8 +30,8 @@ beforeAll(async () => {
   await writeFile(path.join(root, 'registry/install-status.json'), JSON.stringify({
     generated: new Date().toISOString(),
     skills: [
-      { name: 'demo', description: 'Fixture description', author: 'example', path: 'skills/active/demo', lifecycle: 'in-progress' },
-      { name: 'clean', description: 'Fixture description', author: 'example', path: 'skills/active/clean', lifecycle: 'in-progress' }
+      { name: 'demo', description: 'Fixture description', author: 'example', path: 'skills/active/demo', lifecycle: 'inbox' },
+      { name: 'clean', description: 'Fixture description', author: 'example', path: 'skills/active/clean', lifecycle: 'inbox' }
     ]
   }))
   const home = path.join(root, 'home')

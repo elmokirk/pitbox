@@ -23,8 +23,8 @@ it('CLI, MCP snapshot, badges and logo states agree for every installation state
     // A staged, unversioned divergent copy must remain yellow, just like an active one.
     for(const i of [2,7]){
       const manifest=path.join(source(i),'skill.yaml');
-      fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: in-progress'));
-      const staged=path.join(f.root,'skills','in-progress','meta',name(i));
+      fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: inbox'));
+      const staged=path.join(f.root,'skills','inbox','meta',name(i));
       fs.mkdirSync(path.dirname(staged),{recursive:true});fs.renameSync(source(i),staged);
     }
     writeSkill(path.join(target.destination,'foreign-copy'),'foreign-copy');
@@ -51,7 +51,15 @@ it('CLI, MCP snapshot, badges and logo states agree for every installation state
     expect(uiState(audit.skills.find(row=>row.name===name(2)),target.id)).toMatchObject({label:'Differs from workspace',color:'warning',shape:'ring'});
     const replies=f.mcp([{method:'initialize'},{method:'tools/call',params:{name:'drift_report'}}]);
     const snapshot=JSON.parse(replies[1].result.content[0].text);
-    expect(snapshot.skills).toEqual(audit.skills);
+    expect(snapshot.skills).toEqual(audit.skills.map(({realpaths,...row})=>({
+      ...row,copy_ids:realpaths.map(()=>expect.stringMatching(/^[a-f0-9]{24}$/))
+    })));
+    const json=JSON.stringify(snapshot).toLowerCase();
+    expect(json).not.toMatch(/(?:^|["\s])[a-z]:[/\\]|"(?:\\{2}|\/(?!\/))/i);
+    for(const dir of [f.home,f.root]){
+      expect(json).not.toContain(JSON.stringify(dir).slice(1,-1).toLowerCase());
+      expect(json).not.toContain(dir.replaceAll('\\','/').toLowerCase());
+    }
   }finally{f.cleanup();}
 });
 

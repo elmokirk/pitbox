@@ -1,5 +1,5 @@
-// pitbox init [path]: create a minimal Git-versioned workspace with the example operator Skill. Never touches a harness.
 import {spawnSync} from 'node:child_process';
+import {defaultSettings} from '../lib/settings.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -7,10 +7,10 @@ import readline from 'node:readline/promises';
 import {stdin as input,stdout as output} from 'node:process';
 import {fileURLToPath} from 'node:url';
 import {GIT_BIN,PACKAGE_DIR,checkPlanReference,defaultWorkspace,fail,isWorkspace,previewOrConfirm,report} from '../lib/cli/core.mjs';
-import {inspectSkill,recordScans} from '../lib/scan-state.mjs';
+import {assertAcceptedFindings,assertReviewedBytes,exactScanHash,inspectSkill,recordScans} from '../lib/scan-state.mjs';
 import {writeManifest} from '../lib/manifest.mjs';
 import {atomicWriteFile,withProjectionLock} from '../lib/concurrency.mjs';
-import {CATEGORIES,loadWorkspace,recordForDir,registryText,repoMapText} from '../lib/workspace.mjs';
+import {CATEGORIES,LIFECYCLES,loadWorkspace,recordForDir,registryText,repoMapText} from '../lib/workspace.mjs';
 import {scanHarnessSkills} from '../lib/harness-paths.mjs';
 
 const USAGE='pitbox init [path] [--adopt all|none] [--json] [--yes]';
@@ -44,7 +44,6 @@ function nextSteps(target){
   ];
 }
 
-// Installed Skills that are not governed by the new workspace yet (adoption candidates).
 function adoptionCandidates(target){
   const governed=new Set(loadWorkspace(target,{withBundleHashes:false}).map(record=>record.manifest?.name).filter(Boolean));
   const names=new Set(scanHarnessSkills().filter(candidate=>!governed.has(candidate.name)).map(candidate=>candidate.name));
@@ -55,7 +54,6 @@ function adoptArgs(target,interactive){
   return {env:{...process.env,PITBOX_ROOT:target},stdio:interactive?'inherit':['ignore','pipe','pipe'],encoding:interactive?undefined:'utf8',timeout:600000};
 }
 
-// The end-of-init offer: stage every installed Skill now, or leave it for later (default No).
 async function offerAdoptionText(target,adopt){
   const found=adoptionCandidates(target);
   if(!found)return;
@@ -67,14 +65,13 @@ async function offerAdoptionText(target,adopt){
       return;
     }
     const rl=readline.createInterface({input,output});
-    try{run=['y','yes'].includes((await rl.question(`Found ${found} Skill${found===1?'':'s'} installed in your agents. Bring them into Pitbox as staged Skills now? [y/N] `)).trim().toLowerCase());}
+    try{run=['y','yes'].includes((await rl.question(`Found ${found} Skill${found===1?'':'s'} installed in your agents. Bring them into Inbox now? [y/N] `)).trim().toLowerCase());}
     finally{rl.close();}
   }
   if(!run){
     console.log('Later: pitbox adopt --all (or one by one with pitbox adopt <name>)');
     return;
   }
-  // The child runs the adopt --all preview and asks again before applying.
   const interactive=process.stdin.isTTY&&process.stdout.isTTY;
   if(!interactive){const result=runAdoptionJson(target);if(result.errors?.length)fail(result.errors.map(e=>e.message).join('; '));console.log(`PASS adopted ${result.data?.adopt?.adopted||0} Skill(s).`);return;}
   const child=spawnSync(process.execPath,[CLI,'adopt','--all'],adoptArgs(target,true));
@@ -140,33 +137,55 @@ export async function initCommand(given,extra,opts){
   ];
   const adoption=adopt==='all'?previewInitAdoption():null;
   if(adoption)checkPlanReference(opts,adoption.data?.plan_ref);
-  // previewOrConfirm already prints the plan; repeating it here said everything twice.
   const lines=['No harness is touched.',...(adoption?.lines||[])];
   if(await previewOrConfirm(opts,{command:'init',plan:[...plan,...(adoption?.plan||[])],warnings:adoption?.warnings||[],data:{path:target,...(adoption?.data?.plan_ref?{plan_ref:adoption.data.plan_ref}:{})}},'Create this workspace?',lines)!=='apply')return;
 
-  for(const category of CATEGORIES){
-    fs.mkdirSync(path.join(target,'skills','active',category),{recursive:true});
-    fs.writeFileSync(path.join(target,'skills','active',category,'.gitkeep'),'');
+  for(const lifecycle of LIFECYCLES){
+    for(const category of CATEGORIES){
+      const directory=path.join(target,'skills',lifecycle,category);
+      fs.mkdirSync(directory,{recursive:true});
+      fs.writeFileSync(path.join(directory,'.gitkeep'),'');
+    }
   }
+  for(const stage of ['raw','processed'])fs.mkdirSync(path.join(target,'ingest',stage),{recursive:true});
   fs.mkdirSync(path.join(target,'registry'),{recursive:true});
   fs.writeFileSync(path.join(target,'.gitignore'),GITIGNORE);
-  fs.writeFileSync(path.join(target,'registry','pitbox.settings.json'),JSON.stringify({schema_version:1,preferences:{}},null,2)+'\n');
-  fs.cpSync(path.join(PACKAGE_DIR,'examples','skills','pitbox'),path.join(target,...EXAMPLE_SKILL.split('/')),{recursive:true});
-  withProjectionLock(path.join(target,'private/local/ui-actions.lock'),()=>{
-    const record=recordForDir(target,path.join(target,...EXAMPLE_SKILL.split('/')),{withBundleHashes:false});
-    writeManifest(record,record.manifest);
-  });
-  // Same generators as registry build; skills.yaml is also what makes the folder a recognized workspace.
+  fs.writeFileSync(path.join(target,'registry','pitbox.settings.json'),JSON.stringify(defaultSettings(),null,2)+'\n');
+  const prepared=fs.mkdtempSync(path.join(target,'registry','.pitbox-seed-'));
+  let seed=path.join(target,EXAMPLE_SKILL),seedError;
+  try{
+    fs.cpSync(path.join(PACKAGE_DIR,'examples','skills','pitbox'),prepared,{recursive:true});
+    withProjectionLock(path.join(target,'private/local/ui-actions.lock'),()=>{
+      const record=recordForDir(target,prepared,{withBundleHashes:false});
+      writeManifest(record,record.manifest);
+      const reviewedHash=exactScanHash(prepared);
+      try{assertAcceptedFindings(prepared,'pitbox',{expectedHash:reviewedHash,workspaceRoot:target});}
+      catch(error){
+        if(error.code!=='scan-high')throw error;
+        seedError={code:error.code,skill:error.skill,message:error.message,hint:error.hint};
+        seed=path.join(target,'skills/inbox/meta/pitbox');
+        const current=recordForDir(target,prepared,{withBundleHashes:false});
+        writeManifest(current,{...current.manifest,lifecycle:'inbox'},undefined,{stamp:false});
+      }
+      if(!seedError)assertReviewedBytes(prepared,'pitbox',reviewedHash);
+      fs.renameSync(prepared,seed);
+    });
+  }finally{fs.rmSync(prepared,{recursive:true,force:true});}
   atomicWriteFile(path.join(target,'registry','skills.yaml'),registryText(target,loadWorkspace(target)));
   atomicWriteFile(path.join(target,'REPO_MAP.md'),repoMapText(target,loadWorkspace(target)));
-
-  recordScans([inspectSkill(path.join(target,...EXAMPLE_SKILL.split('/')),'pitbox')],{workspaceRoot:target});
+  recordScans([inspectSkill(seed,'pitbox')],{workspaceRoot:target});
 
   const git=spawnSync(GIT_BIN,['init'],{cwd:target,encoding:'utf8'});
   const gitResult=git.status===0?'initialized':'skipped';
   const warnings=git.status===0?[]:[{type:'git-unavailable',message:'git init did not run; install Git and run git init in the workspace to version it.'}];
   const actions=[{type:'create',target,result:'created'},{type:'git-init',target,result:gitResult}];
   const steps=nextSteps(target);
+  if(seedError){
+    report(opts,{command:'init',actions,warnings,errors:[seedError],data:{path:target,git:gitResult}},
+      ['Workspace created. The pitbox Skill stays in the Inbox.',`pitbox: ${seedError.message}`,`TIP: ${seedError.hint} (${seedError.code})`]);
+    process.exitCode=1;
+    return;
+  }
   if(opts.json){
     let adoptErrors=[],adoptWarnings=[],adoptData=null,adoptActions=[];
     if(adopt==='all'){

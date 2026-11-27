@@ -4,13 +4,34 @@ import fs from 'node:fs';
 const NPX_RE = /^npx\s+(?:-y\s+)?(?:skills(?:@[\w.-]+)?|@[\w/-]+\/skills)\s+add\s+(\S+)(.*)$/i;
 const GH_URL_RE = /^https?:\/\/(?:www\.)?github\.com\/([^/\s]+)\/([^/\s]+?)(?:\/tree\/([^/\s]+)(?:\/(.*))?)?\/?$/i;
 
-export function normalizeInput(raw){
-  const src = String(raw || '').trim().replace(/^["']|["']$/g, '');
-  if (!src) return { kind: 'empty', error: 'no input' };
+export function sanitizeOriginUrl(value,{allowLocalPath=false}={}){
+  if(typeof value!=='string')return value;
+  const trimmed=value.trim();
+  const http=/^https?:/i.test(trimmed);
+  const parsed=trimmed.startsWith('//')?URL.parse('https:'+trimmed):URL.parse(trimmed);
+  if(/\p{Cc}/u.test(trimmed)||((http||/^[a-z][\w+.-]*:\/\//i.test(trimmed))&&!parsed)){
+    throw Object.assign(new Error('Source URL is invalid'),{
+      code:'url-other',hint:'Use a valid HTTPS source URL without control characters'
+    });
+  }
+  const clean=http?trimmed.split(/[?#]/,1)[0].trimEnd():trimmed;
+  const hasCredentials=parsed?.username||parsed?.password;
+  const hasDelimiters=/[?#]/.test(clean);
+  const localPath=hasDelimiters&&allowLocalPath&&(!parsed||/^[a-z]:[/\\]/i.test(clean))&&fs.existsSync(clean);
+  if(hasCredentials||(hasDelimiters&&!localPath)){
+    throw Object.assign(new Error(hasCredentials?'Source URL contains credentials':'Source URL contains a query or fragment'),{
+      code:'url-credentials',hint:hasCredentials?'remove credentials; use a credential helper':'Remove the query and fragment from the source URL'
+    });
+  }
+  return clean;
+}
 
-  const npx = src.match(NPX_RE);
+export function normalizeInput(raw){
+  const input=String(raw||'').trim().replace(/^["']|["']$/g,'').trim();
+  const npx=input.match(NPX_RE);
   if (npx) {
-    const ref = npx[1];
+    const ref = sanitizeOriginUrl(npx[1],{allowLocalPath:true});
+    const src = input.replace(npx[1],()=>ref);
     const flags = npx[2].trim().split(/\s+/).filter(Boolean);
     let selectedSkill = null;
     for (let i = 0; i < flags.length; i++) {
@@ -32,9 +53,12 @@ export function normalizeInput(raw){
     }
     const inner = normalizeInput(ref);
     if(inner.selectedSkill&&selectedSkill&&inner.selectedSkill!==selectedSkill)return {kind:'invalid',error:`Source Skill "${inner.selectedSkill}" conflicts with --skill "${selectedSkill}"; choose the same Skill in both places`,original:src};
-    if (inner.kind === 'github' || inner.kind === 'path' || inner.kind === 'zip') return { ...inner, selectedSkill:selectedSkill??inner.selectedSkill, via: 'npx-command', original: src };
-    return { kind: 'npx-ref', ref, via: 'npx-command', original: src };
+    if (inner.kind === 'github' || inner.kind === 'path' || inner.kind === 'zip') return { ...inner, selectedSkill:selectedSkill??inner.selectedSkill, via: 'npx-command', original:src };
+    return { kind: 'npx-ref', ref, via: 'npx-command', original:src };
   }
+
+  const src=sanitizeOriginUrl(input,{allowLocalPath:true});
+  if(!src)return {kind:'empty',error:'no input'};
 
   const catalog = src.match(/^https?:\/\/(?:www\.)?skills\.sh\/([^/\s]+)\/([^/\s]+)\/([^/?#\s]+)\/?$/i);
   if (catalog) {
@@ -73,4 +97,9 @@ export function normalizeInput(raw){
   }
 
   return { kind: 'not-found', error: `input not found and not a recognized pattern: ${src}`, original: src };
+}
+
+export function intakeSourceForOutput(value){
+  try{return normalizeInput(value).original;}
+  catch{return undefined;}
 }

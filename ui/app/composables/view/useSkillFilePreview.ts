@@ -17,7 +17,6 @@ export const TEXT_LIMIT = 256 * 1024
 export const LISTING_LIMIT_TEXT = '512 files and depth 8'
 const IMAGE_MIMES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif']
 
-/** Why a selected entry needs no request (SKILL.md, blocked or oversized), or ''. */
 export function localPreviewReason(path: string, entry?: { kind: string; size?: number; reason?: string }) {
   if (path === 'SKILL.md') return ''
   if (entry?.kind === 'blocked') return entry.reason || 'This entry is blocked and cannot be read.'
@@ -26,7 +25,6 @@ export function localPreviewReason(path: string, entry?: { kind: string; size?: 
   return `File exceeds the ${isImage ? '1 MiB image' : '256 KiB text'} preview limit.`
 }
 
-/** A data URL for a well-formed, bounded image response, else ''. */
 export function validImageSrc(file?: SkillFilePreview) {
   const data = file?.imageBase64
   if (file?.kind !== 'image' || !IMAGE_MIMES.includes(file.mime || '')

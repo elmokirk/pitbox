@@ -161,7 +161,7 @@ it.each(['nested/ordinary-skill',String.raw`nested\ordinary-skill`])('imports an
     const applied=f.run(subPath,[...args,'--yes','--expect',plan.data.plan_ref]);
     expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     expect(JSON.parse(applied.stdout).actions[0].target).toBe('ordinary-skill');
-    const manifest=fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/ordinary-skill/skill.yaml'),'utf8');
+    const manifest=fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/ordinary-skill/skill.yaml'),'utf8');
     expect(manifest).toContain('upstream_path: nested/ordinary-skill');expect(manifest).toContain('origin_ref: '+f.commit);
     f.unchanged({applied:true});
   }finally{f.cleanup();}

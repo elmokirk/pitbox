@@ -1,7 +1,6 @@
 import type { AuditResponse, AuditSkill, StorageGroup } from '#shared/types/pitbox'
 import { brandFor } from './agentBrands'
 
-// The CLI supplies group membership from the verified installer table.
 export function storageOptions(ids: string[], groups: StorageGroup[] = []) {
   const seen = new Set<string>()
   return ids.flatMap(id => {
@@ -30,7 +29,6 @@ export function isLinkedTarget(row: TargetRows[number] | undefined, id: string) 
 export function independentInstallTargets<T extends { id: string; available: boolean; linked_to?: string }>(targets: T[], rows: TargetRows = []): T[] {
   return targets.filter(target => target.available && !target.linked_to && !rows.some(row => isLinkedTarget(row, target.id)))
 }
-// Available install targets in matrix order; audits without target data fall back to the per-harness counts.
 export function auditTargetIds(audit?: Pick<AuditResponse, 'install_targets' | 'harnesses' | 'storage_groups'> & { skills?: AuditSkill[] } | null) {
   return audit?.install_targets
     ? independentInstallTargets(audit.install_targets, audit.skills).map(target => target.id)

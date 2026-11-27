@@ -25,7 +25,6 @@ const showEditor = ref(route.query.fromSelection === '1')
 const overlapMembers = ref<string[]>([...selection.names.value])
 const detailError = ref('')
 const query = ref(typeof route.query.pack === 'string' ? route.query.pack : '')
-// Keep the list on screen while a refresh runs; only the first load replaces it.
 const loading = computed(() => pending.value && !data.value)
 const visible = computed(() => (data.value?.packs || []).filter(pack => pack.name.toLowerCase().includes(query.value.toLowerCase())))
 const reviewBusy = ref(false)
@@ -113,13 +112,13 @@ function packMenu(pack: Pack) {
       :dismissible="action.phase.value !== 'executing' && !reviewBusy"
       :close="action.phase.value === 'executing' || reviewBusy ? { disabled: true } : true"
       :ui="{ content: 'sm:max-w-4xl' }"
-      description="Choose Skills from your canonical collection. Membership does not change installations."
+      :description="action.phase.value === 'idle' ? 'Choose Skills from your collection. Pack membership does not change installations.' : undefined"
     >
       <template #body>
         <ActionPlanDialog v-if="action.phase.value !== 'idle'" :action="action" :embedded="true" @busy="reviewBusy = $event" @back="showEditor = true" />
         <div v-show="action.phase.value === 'idle'">
         <LoadingSkeleton v-if="registryPending" label="Loading available Skills" shape="table" :rows="5" :columns="3" />
-        <UAlert v-else-if="registryError" color="error" title="Skill inventory unavailable" :description="registryError.message" />
+        <UAlert v-else-if="registryError" color="error" title="Skills list unavailable" :description="registryError.message" />
         <template v-else-if="registry">
           <PackEditor
             :key="editorKey"
@@ -140,8 +139,8 @@ function packMenu(pack: Pack) {
       <template #body><p>{{ deleting?.members.length }} Skills belong to this Pack.</p><p>Only the Pack is deleted. Its Skills and their installations stay untouched.</p></template>
       <template #footer><UButton color="neutral" variant="outline" label="Cancel" @click="deleting = null" /><UButton color="error" label="Confirm deletion" @click="reviewDeletion" /></template>
     </UModal>
-    <UModal :open="!!sharing" title="Share as repository" :dismissible="!sharingBusy" :close="sharingBusy ? { disabled: true } : true" description="Export a Pack for your team." @update:open="value => { if (!value) sharing = null }"><template #body><ManageAgentsDialog v-if="sharing && sharingManage" v-model:open="sharingManage" :names="sharing.members" :pack="sharing.name" :embedded="true" @busy="sharingBusy = $event" /><PackNextSteps v-else-if="sharing" :name="sharing.name" :members="sharing.members" @install="sharingManage = true" /></template></UModal>
-    <ManageAgentsDialog v-if="managedPack" v-model:open="manageOpen" :names="managedPack.members" :pack="managedPack.name" />
+    <UModal :open="!!sharing" :title="sharingManage ? 'Manage in agents' : 'Share as repository'" :dismissible="!sharingBusy" :close="sharingBusy ? { disabled: true } : true" :description="sharingManage ? undefined : 'Export a Pack for your team.'" @update:open="value => { if (!value) sharing = null }"><template #body><ManageAgentsDialog v-if="sharing && sharingManage" :key="sharing.name" v-model:open="sharingManage" :names="sharing.members" :pack="sharing.name" :embedded="true" @busy="sharingBusy = $event" /><PackNextSteps v-else-if="sharing" :name="sharing.name" :members="sharing.members" @install="sharingManage = true" /></template></UModal>
+    <ManageAgentsDialog v-if="managedPack" :key="managedPack.name" v-model:open="manageOpen" :names="managedPack.members" :pack="managedPack.name" />
     <ActionPlanDialog v-if="!showEditor" :action="action" />
   </section>
 </template>

@@ -24,7 +24,7 @@ function fixture({bundle=false,pack=false}={}){
   Object.assign(f.env,{GIT_CONFIG_COUNT:'2',GIT_CONFIG_KEY_0:`url.${pathToFileURL(repo).href}.insteadOf`,GIT_CONFIG_VALUE_0:'https://github.com/example/renamed-skills.git',GIT_CONFIG_KEY_1:`url.${pathToFileURL(repo).href}.insteadOf`,GIT_CONFIG_VALUE_1:'https://github.com/example/renamed-skills'});
   const source='https://github.com/example/renamed-skills'+(pack?'':'/tree/main/'+folder);
   f.apply(['ingest-from',source,'--rename','local-tool']);
-  const local=path.join(f.root,'skills/in-progress/knowledge/local-tool');
+  const local=path.join(f.root,'skills/inbox/knowledge/local-tool');
   const invoke=args=>spawnSync(process.execPath,[cli,...args],{cwd:f.base,env:f.env,encoding:'utf8',timeout:60000});
   return {...f,repo,folder,source,local,commit,invoke};
   }catch(error){f.cleanup();throw error;}

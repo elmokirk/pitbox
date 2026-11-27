@@ -3,6 +3,7 @@ import { WORKSPACE } from '../utils/pitbox'
 import { skillFile } from '../../../scripts/lib/skill-files.mjs'
 import { parse as parseYaml } from 'yaml'
 import { parseSkill } from '../../../scripts/lib/workspace.mjs'
+import { readProvenance } from '../../../scripts/lib/install-status.mjs'
 export default defineEventHandler(async event => {
   localOnly(event)
   const name = queryValue(getQuery(event).name, 'skill name')
@@ -12,7 +13,7 @@ export default defineEventHandler(async event => {
   const frontmatter = parseSkill(text)?.frontmatter || {}
   let manifest: Record<string, any> = {}
   try { const data = skillFile(WORKSPACE, name, 'skill.yaml'); if (data && data.kind === 'text' && 'content' in data) manifest = parseYaml(data.content) || {} } catch { /* Optional overview metadata stays unavailable for malformed bundles. */ }
-  return { ...skill, skill_md: text, trigger_name: typeof frontmatter.name === 'string' ? frontmatter.name : skill.name,
+  return { ...skill, ...readProvenance(manifest.provenance_meta, WORKSPACE, { includeUpstreamPath: true }), skill_md: text, trigger_name: typeof frontmatter.name === 'string' ? frontmatter.name : skill.name,
     description: typeof frontmatter.description === 'string' ? frontmatter.description : '',
     summary: typeof manifest?.summary === 'string' ? manifest.summary : undefined,
     updated: manifest?.provenance_meta?.updated_at || manifest?.provenance_meta?.ingested_at || skill.updated || skill.added || null,

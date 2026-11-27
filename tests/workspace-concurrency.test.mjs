@@ -127,6 +127,42 @@ it('holds the canonical lock from sync revalidation through the last installed b
   expect(f.run(['ops','log','100']).data.entries.filter(entry=>entry.command==='edit')).toEqual([]);
 });
 
+it('keeps a confirmed Off edit from racing a bulk installation',async()=>{
+  const f=fixture(),name='sample-skill',bundle=path.join(f.root,'skills/active/meta',name);
+  const manifest=path.join(bundle,'skill.yaml'),proposal=path.join(f.base,'off.yaml');
+  const destination=path.join(f.home,'.pi/agent/skills',name);
+  const original=fs.readFileSync(manifest,'utf8').replace('targets: [codex, opencode]','targets: [codex, opencode, pi]');
+  fs.writeFileSync(manifest,original);
+  fs.writeFileSync(proposal,original+'enabled: false\n');
+  fs.appendFileSync(path.join(f.root,'registry/harnesses.yaml'),'  pi: {enabled: true}\n');
+  fs.mkdirSync(path.dirname(destination),{recursive:true});
+  const edit=['edit',name,'--file','skill.yaml','--content-file',proposal];
+  const reviewedEdit=[...edit,'--yes','--expect',f.run(edit).data.plan_ref];
+  const {plan_ref}=f.run(['sync-all','--skills',name,'--target','pi']).data;
+  for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME'])vi.stubEnv(key,f.env[key]);
+  vi.resetModules();
+  const {syncAllCommand}=await import('../scripts/commands/sync.mjs');
+  const copy=fs.copyFileSync;
+  let attemptedEdit;
+  vi.spyOn(fs,'copyFileSync').mockImplementation((from,to,...rest)=>{
+    if(!attemptedEdit&&String(to).includes('.pitbox-install-'))attemptedEdit=raw(f,reviewedEdit);
+    return copy(from,to,...rest);
+  });
+  const output=vi.spyOn(console,'log').mockImplementation(()=>{});
+  const exitCode=process.exitCode;
+  try{
+    await syncAllCommand({skills:name,target:'pi',yes:true,json:true,expect:plan_ref});
+    const {ok,actions}=JSON.parse(output.mock.calls.at(-1)[0]);
+    const current=loadWorkspace(f.root).find(record=>record.manifest.name===name);
+    expect.soft(current.manifest.enabled===false&&fs.existsSync(destination)).toBe(false);
+    expect.soft(attemptedEdit).toMatchObject({ok:false,errors:[{message:expect.stringMatching(/wait for it to finish and retry/i)}]});
+    expect.soft(ok).toBe(true);
+    expect.soft(actions[0]).toMatchObject({result:'completed',applied:[name]});
+    expect(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8')).toBe(fs.readFileSync(path.join(bundle,'SKILL.md'),'utf8'));
+  }finally{process.exitCode=exitCode;}
+});
+
+
 it('applies a proposal once, rejects overlapping and duplicate approvals and makes progress on an independent Skill',async()=>{
   const f=fixture(),id=proposal(f),args=['requests','approve',id],plan=f.run(args).data.plan_ref;
   const bundle=path.join(f.root,'skills/active/meta/sample-skill');

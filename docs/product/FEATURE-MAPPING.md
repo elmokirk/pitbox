@@ -12,7 +12,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Local browser UI | Start the built server on loopback, using this workspace. | ✅ `pitbox ui --no-open` | ✅ Registry at the printed local URL |
 | Version check | CLI build and version info. | ✅ `pitbox version` | ✕ (CLI-only by design) |
 | Workspace init | Create a new Git-versioned workspace with the example Skill; default ~/pitbox; never touches a harness. | ✅ `pitbox init [path] --adopt all\|none` | ✕ (CLI-only by design) |
-| Security scan | Static per-Skill findings; private hash receipts, strict high/stale blocking and explicit rescan after edits. | ✅ `pitbox scan your-skill` or `pitbox scan --all` | ✕ (CLI-only; scan data also travels in existing plans) |
+| Security scan | Static per-Skill findings, private hash receipts and rescan after edits. Activation and installation block unaccepted High findings. Strict sync also blocks stale receipts. | ✅ `pitbox scan your-skill` or `pitbox scan --all` | ✕ (CLI-only; scan data also travels in existing plans) |
 | Workspace validate | Structural validation of the registry. | ✅ `pitbox validate` | ✕ (CLI-only by design) |
 | Status overview | Governed skills with their versions. | ✅ `pitbox status` | ✕ (CLI-only by design) |
 | Doctor | Read-only health checks with fix hints: workspace, registry freshness, six target folders, bounded MCP stdio handshake, UI build, machine-local ignore coverage, backup/log size and private Packs; Node 22.20+ failure, ignored link setting and active/ignored installer override warnings. | ✅ `pitbox doctor` | ✕ (CLI-only by design) |
@@ -20,7 +20,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Metadata sync | Refresh registry metadata from skill.yaml files. | ✅ `pitbox metadata-sync --all` | ✕ (CLI-only by design) |
 | Registry build | Rebuild the full registry projection. | ✅ `pitbox registry build --with-libraries` | ✕ (no standalone control; inventory reads may regenerate a projection when missing or explicitly refreshed) |
 | Registry check | Consistency check of registry versus disk. | ✅ `pitbox registry check` | ✕ (CLI-only by design) |
-| Registry report | Full registry inventory, joined to audit modes before filtering/pagination. | ✅ `pitbox registry report --all` | ✅ SkillTable, column chooser and install-mode filters (app/pages/index.vue) |
+| Registry report | Full registry inventory, joined to audit modes before filtering/pagination. | ✅ `pitbox registry report --all` | ✅ SkillTable, column chooser and install-mode filters; provenance table columns (Declared author, Verified owner, Library, Prefix, Source date) and Skill reader fields (Declared author, Verified owner, Library, Prefix, Source date, Source link, origin badge, upstream-folder tooltip) (app/pages/index.vue) |
 | Skill bundle files | Canonical bounded file listing, including references/assets/scripts; links blocked, truncation explicit. | ✅ `pitbox skill-files your-skill --json` | ✅ SkillReaderDialog → SkillBundleViewer folder tree |
 | Skill file preview | Bounded bundle-relative read; Markdown/text or recognized local images, no execution or link escape. | ✅ `pitbox skill-file your-skill --file references/guide.md --json` | ✅ SkillBundleViewer right preview; shared modal/permalink reader |
 | Edit Skill | Review text edits, scan and patch version; lifecycle unchanged. | ✅ `pitbox edit your-skill --file references/guide.md --content-file <file>` or `--description <text>` | ✅ SkillTextEditor with reviewed save and installed-target rollout |
@@ -29,14 +29,14 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Batch sync | Install selected skills into selected harnesses, resumable in CLI. | ✅ `pitbox sync-all --skills your-skill,your-helper --target claude-code,codex` | ✅ ActionMenu → InstallTargetsDialog → ActionPlanDialog (app/pages/index.vue); resume is CLI-only |
 | Deactivate one | Review-based global deactivation of one skill. | ✅ `pitbox deactivate your-skill` | ✅ Skill detail deactivate action (pages/skills/[name].vue) |
 | Deactivate selected | Batch deactivation with review; --harness also removes staged or turned-off copies without changing lifecycle. | ✅ `pitbox deactivate-selected --skills your-skill,your-helper [--harness pi,opencode]` | ✅ ActionMenu → ActionPlanDialog (app/pages/index.vue) |
-| Activate | Promote an in-progress candidate to active, or reactivate a deactivated bundle in place. | ✅ `pitbox activate your-skill` | ✅ SourceIntake + skill detail (pages/ingest.vue, pages/skills/[name].vue) |
-| Adopt | Adopt an outside installation into the registry. | ✅ `pitbox adopt your-skill` or `pitbox adopt --all --catalog` / `--sources` | ✅ AdoptionSelectionDialog from Skills inventory/first run and Installations → Not in workspace → Bring installed Skills… (full catalog): whole units, explicit sources, audited comparison and strict reviewed batch; AuditMatrix single adopt (pages/audit.vue) |
+| Activate | Promote an inbox candidate to active, or reactivate a deactivated bundle in place. | ✅ `pitbox activate your-skill` | ✅ SourceIntake + skill detail (pages/ingest.vue, pages/skills/[name].vue) |
+| Adopt | Adopt an outside installation into the registry. | ✅ `pitbox adopt your-skill` or `pitbox adopt --all --catalog` / `--sources` | ✅ Import page from Skills inventory/first run and Installations → Not in workspace → Bring installed Skills… (full catalog): whole units, explicit sources, audited comparison, finding filters, exclusions, and one Inbox confirmation; AuditMatrix single adopt (pages/audit.vue) |
 | Update | Check and apply source updates, single or all; keep lifecycle and rescan. | ✅ `pitbox update --all` or `pitbox update your-skill --from <installed-copy> --no-sync` | ✅ Skills: UpdateCheckDialog checks and applies a reviewed batch; Resolve: Keep this installed version (app/pages/audit/[name].vue) |
 | Harness sync | Align harness installations with the registry. | ✅ `pitbox harness sync --align` | ✕ (CLI-only by design) |
 | Pack repository export | Generate audited standalone Skills and marketplace files, compare with --check. | ✅ `pitbox pack export <name> --repo <owner>/<name> --out <dir>` | ✕ (CLI-only by design) |
 | **Ingest & Intake** | | | |
 | Quick add | Same ingest plan for repository or selected Skill. | ✅ `pitbox add <owner>/<repo>[/<skill>] [--skill <name>]` | ✕ (CLI-only alias) |
-| Ingest from source | Stage a GitHub or skills.sh URL, folder, ZIP or .skill file for review. | ✅ `pitbox ingest-from <source>` | ✅ SourceIntake (pages/ingest.vue) |
+| Ingest from source | Stage a GitHub or skills.sh URL, folder, ZIP or .skill file for review. A mixed intake keeps eligible Skills confirmable alongside per-item scan-limit and invalid-name refusals. | ✅ `pitbox ingest-from <source>` | ✅ SourceIntake (pages/ingest.vue) |
 | **Packs** | | | |
 | Pack list | List private packs. | ✅ `pitbox pack list` | ✅ PacksWorkspace (pages/packs/index.vue) |
 | Pack show | Pack members and description. | ✅ `pitbox pack show your-pack` | ✅ PackEditor (pages/packs/index.vue) |
@@ -58,7 +58,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Settings set | Change a settings key. | ✅ `pitbox settings set <key> <value>` | ✕ (CLI-only by design) |
 | **Libraries** | | | |
 | Library list | List installed skill libraries. | ✅ `pitbox library list` | ✕ (CLI-only by design) |
-| Library install | Install a library bundle. | ✅ `pitbox library install your-library` | ✕ (CLI-only by design) |
+| Library install | Install a library bundle and report verified destinations. | ✅ `pitbox library install your-library` | ✕ (CLI-only by design) |
 | **Connect & Agents** | | | |
 | Requests list | Human-approval queue filed by agents. | ✅ `pitbox requests list` | ✅ RequestQueue (pages/ingest.vue) |
 | Request detail | One request with its questions and answers. | ✅ `pitbox requests show <id> --diff` | ✅ RequestQueue (pages/ingest.vue) |
@@ -77,8 +77,7 @@ Where every Pitbox capability lives: each CLI route, MCP tool and UI view on one
 | Skill detail for agents | Live registry entry plus first 4000 SKILL.md characters; refuses files over 1 MiB, never writes projections. | `skill_detail` | ✕ (UI mirrors this via its own skill-detail API) |
 | Request follow-up for agents | Read pending, approved, denied or expired status by ID, owner and request reasons, derived completion and next step; approval alone does not execute lifecycle or sync actions. | `request_status` | ✕ (UI reads requests through its own API) |
 | Propose a skill | File a candidate draft into the human approval queue; the agent names itself, no registration step. | `propose_skill` | ✅ Inbox (RequestQueue.vue) |
-| Request a lifecycle change | Request activate, deactivate, sync or unsync; never mutates directly. | `lifecycle_request` | ✅ Inbox (RequestQueue.vue) |
-| Request an install | Request installing a registry skill into named harness targets. | `sync_request` | ✅ Inbox (RequestQueue.vue) |
+| Request a lifecycle change | Queue activate, deactivate, sync or unsync for owner review. Use `action: "sync"` to request installation into named targets. | `lifecycle_request` | ✅ Inbox (RequestQueue.vue) |
 | Drift report | Read the cached harness audit without writes; includes stale and CLI refresh hints. | `drift_report` | ✕ (UI audit view refreshes the same projection) |
 
 ## Frontend-only features

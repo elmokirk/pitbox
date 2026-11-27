@@ -1,11 +1,11 @@
 <script setup lang="ts">
-// Content placeholder shaped like what will appear; action buttons keep their own `loading` state.
+import LoadingSpinner from './LoadingSpinner.vue'
 withDefaults(defineProps<{ label: string; shape?: 'table' | 'lines' | 'detail' | 'files'; rows?: number; columns?: number }>(), { shape: 'lines', rows: 3, columns: 4 })
 const width = (index: number) => `${[92, 78, 64, 85, 70][index % 5]}%`
 </script>
 <template>
   <div role="status" aria-busy="true" class="loading-skeleton" :data-shape="shape">
-    <span class="sr-only">{{ label }}</span>
+    <div class="flex items-center gap-2 mb-3"><LoadingSpinner />{{ label }}</div>
     <div v-if="shape === 'table'" class="grid gap-3">
       <div v-for="row in rows" :key="row" class="grid gap-4" :style="{ gridTemplateColumns: `2fr repeat(${columns - 1}, 1fr)` }">
         <USkeleton v-for="column in columns" :key="column" class="h-5" />

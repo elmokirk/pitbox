@@ -21,7 +21,7 @@ it('keeps the multi-Skill file limit and offers a narrow selector that succeeds 
     const selected=f.run(['add',source,'--skill','first-skill','--rename','selected-tool']);
     expect(selected.plan).toContainEqual(expect.objectContaining({type:'stage',target:'selected-tool'}));
     expect(fs.readFileSync(path.join(f.root,'registry/skills.yaml'))).toEqual(before);
-    expect(fs.existsSync(path.join(f.root,'skills/in-progress'))).toBe(false);
+    expect(fs.readdirSync(path.join(f.root,'skills/inbox'),{recursive:true,withFileTypes:true}).filter(entry=>!entry.isDirectory()&&entry.name!=='.gitkeep')).toEqual([]);
   }finally{f.cleanup();}
 },60000);
 
@@ -48,9 +48,9 @@ it.each([false,true])('collapses byte-identical selected copies before rename an
       applied=spawnSync(process.execPath,[cli,...tokens],{cwd:f.base,env:f.env,encoding:'utf8'});
       expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     }
-    const dir=path.join(f.root,'skills/in-progress/knowledge/selected-dupe');
+    const dir=path.join(f.root,'skills/inbox/knowledge/selected-dupe');
     expect(fs.readFileSync(path.join(dir,'SKILL.md'),'utf8')).toContain('name: selected-dupe');
-    expect(fs.existsSync(path.join(f.root,'skills/in-progress/knowledge/dupe'))).toBe(false);
+    expect(fs.existsSync(path.join(f.root,'skills/inbox/knowledge/dupe'))).toBe(false);
     const collision=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:f.base,env:f.env,encoding:'utf8'});
     expect(collision.status).toBe(1);
     expect(JSON.parse(collision.stdout).errors[0].code).toBe('all-collided');

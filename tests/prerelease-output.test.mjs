@@ -45,8 +45,8 @@ describe('pre-release output',()=>{
 
   it('B6 prints executable activation confirmation',()=>{
     const f=fixture(),manifest=path.join(f.skill,'skill.yaml');
-    fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: in-progress'));
-    const target=path.join(f.root,'skills/in-progress/meta/sample-skill');
+    fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: inbox'));
+    const target=path.join(f.root,'skills/inbox/meta/sample-skill');
     fs.mkdirSync(path.dirname(target),{recursive:true});fs.renameSync(f.skill,target);
     const result=f.run('activate','sample-skill');
     expect(result.status,output(result)).toBe(0);

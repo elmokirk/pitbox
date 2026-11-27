@@ -1,0 +1,29 @@
+{
+  "categories": ["business", "creative", "engineering", "knowledge", "meta", "misc", "pm", "productivity"],
+  "manifest": {
+    "schema_version": 1,
+    "name": "pitbox",
+    "version": "",
+    "author": "",
+    "category": "meta",
+    "library": null,
+    "lifecycle": "active",
+    "publication": "",
+    "artifact_type": "skill",
+    "runtime_scope": "",
+    "privacy": {},
+    "customization": {},
+    "dependencies": [],
+    "targets": []
+  },
+  "registry": {"schema_version": 1, "skills": [{"name": "pitbox", "fingerprint_version": 4}]},
+  "operationsKeys": ["actor", "agent", "command", "harnesses", "machine", "result", "skill", "ts"],
+  "installTargets": {
+    "agents": ".agents/skills",
+    "claude-code": ".claude/skills",
+    "pi": ".pi/agent/skills",
+    "opencode": ".config/opencode/skills",
+    "cursor": ".cursor/skills",
+    "github-copilot": ".copilot/skills"
+  }
+}

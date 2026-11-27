@@ -72,7 +72,7 @@ it.skipIf(process.platform!=='win32').each(windowsShells)('generated Next comman
       const applied=execute();
       assertShellExit(applied,0,`${_name} apply, folder ${index}`);
       expect(JSON.parse(fs.readFileSync(record,'utf8'))).toEqual([...args,'--yes','--expect',ref]);
-      expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge',name,'SKILL.md'),'utf8')).toContain('name: '+name);
+      expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge',name,'SKILL.md'),'utf8')).toContain('name: '+name);
       expect(fs.readFileSync(adjacent,'utf8')).toBe('unchanged');
       expect(snapshot(source)).toEqual(sourceBefore);
       expect(snapshot(f.home)).toEqual(homeBefore);
@@ -113,7 +113,7 @@ it.skipIf(process.platform!=='win32')('Windows refuses unsafe text commands whil
       fs.unlinkSync(extra);
       const applied=invoke([...args,'--yes','--expect',preview.data.plan_ref]);
       expect(applied.status,applied.stdout+applied.stderr).toBe(0);
-      expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge',name,'SKILL.md'),'utf8')).toContain('name: '+name);
+      expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge',name,'SKILL.md'),'utf8')).toContain('name: '+name);
       expect(snapshot(source)).toEqual(sourceBefore);
       expect(snapshot(f.home)).toEqual(homeBefore);
       expect(fs.readdirSync(f.base).sort()).toEqual(siblings);
@@ -203,7 +203,7 @@ it('F1/F3/F6/F7 text reviews apply the displayed Next commands',()=>{
     const source=path.join(f.base,'upstream');writeSkill(source,'local-tool');
     applyText(['add',source]);fs.appendFileSync(path.join(source,'SKILL.md'),'\nReviewed update.\n');
     applyText(['update','local-tool','--from',source,'--no-sync','--force']);
-    expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/local-tool/SKILL.md'),'utf8')).toContain('Reviewed update.');
+    expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/local-tool/SKILL.md'),'utf8')).toContain('Reviewed update.');
     for(const decision of ['approve','deny']){
       const id='prop-text-'+decision,file=path.join(f.root,'registry/_requests',id+'.json');
       fs.mkdirSync(path.dirname(file),{recursive:true});
@@ -274,7 +274,7 @@ it('renamed GitHub imports keep their local name through batch text review and a
     f.apply(['add','example/skills','--skill','original-tool','--rename','local-tool']);
     fs.appendFileSync(path.join(repo,'skills/original-tool/SKILL.md'),'\nReviewed upstream edit.\n');commit();
     reviewAndApply(f,['update','--all','--check','--no-sync','--force']);
-    const text=fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/local-tool/SKILL.md'),'utf8');
+    const text=fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/local-tool/SKILL.md'),'utf8');
     expect(text).toContain('name: local-tool');expect(text).toContain('Reviewed upstream edit.');
   }finally{f.cleanup();}
 },30000);
@@ -286,7 +286,7 @@ it('selected duplicate copies preserve rename through the printed text apply',()
     const source=path.join(f.base,'duplicate-source');
     for(const folder of ['one','two'])writeSkill(path.join(source,folder),'duplicate-tool');
     reviewAndApply(f,['add',source,'--skill','duplicate-tool','--rename','selected-tool']);
-    expect(fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/selected-tool/SKILL.md'),'utf8')).toContain('name: selected-tool');
+    expect(fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/selected-tool/SKILL.md'),'utf8')).toContain('name: selected-tool');
   }finally{f.cleanup();}
 },30000);
 
@@ -296,6 +296,6 @@ it.each(['ingest-from','add'])('F1 %s text preview stages the Skill using its pr
     f.apply(['init',f.root]);
     const source=path.join(f.base,'source with spaces');writeSkill(source,'new-tool');
     reviewAndApply(f,[command,source]);
-    expect(fs.existsSync(path.join(f.root,'skills/in-progress/knowledge/new-tool/SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(f.root,'skills/inbox/knowledge/new-tool/SKILL.md'))).toBe(true);
   }finally{f.cleanup();}
 },30000);

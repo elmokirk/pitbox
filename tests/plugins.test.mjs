@@ -28,7 +28,7 @@ describe('native plugins',()=>{
   });
   it('operator Skill lists current harness IDs and all stable commands',()=>{
     const text=read('examples/skills/pitbox/SKILL.md');
-    const ids=[...text.match(/^Harness ids: (.+)$/m)[1].split(' (')[0].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
+    const ids=[...text.match(/^Target IDs: (.+)$/m)[1].split(' (')[0].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
     expect(ids.every(id=>id==='agents'||Object.hasOwn(HARNESS_PATHS,id))).toBe(true);
     const stable=[...text.match(/stable` \((.+?)\), `advanced/m)[1].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
     expect(stable.sort()).toEqual(Object.keys(COMMAND_TIERS).filter(id=>COMMAND_TIERS[id]==='stable').sort());

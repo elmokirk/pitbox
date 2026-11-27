@@ -20,7 +20,8 @@ import { useActionPlan } from '../../composables/useActionPlan'
 import { canActivate } from '../../utils/view/skillPath'
 import { confirmDiscard } from '../../utils/skillEdit'
 import { severityColor } from '../../utils/severity'
-import { skillSource } from '../../utils/skillSource'
+import { skillSource, sourceLayerLabel } from '../../utils/skillSource'
+import { sourceDate } from '../../utils/view/sourceDate'
 
 const props = defineProps<{ name: string; standalone?: boolean; manage?: boolean }>()
 const emit = defineEmits<{ dirty: [value: boolean]; busy: [value: boolean] }>()
@@ -30,7 +31,6 @@ const { data: packs } = useLazyFetch<PacksResponse>('/api/packs', { key: 'packs'
 const { data: audit } = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit' })
 const installation = computed(() => audit.value?.skills.find(skill => skill.name === name.value))
 const findings = computed(() => installation.value ? auditTargetIds(audit.value).filter(target => installationState(installation.value!, target).rank > 1) : [])
-// Installed targets with their state (drift dot), in matrix order; null falls back to the registry list.
 const availableIn = computed(() => {
   const row = audit.value?.skills.find(skill => skill.name === name.value)
   return row && audit.value?.install_targets ? installChips(row, auditTargetIds(audit.value)).filter(chip => !['missing', 'not_installed', 'linked'].includes(chip.state)) : null
@@ -70,12 +70,13 @@ const source = computed(() => skillSource({ name: props.name, origin: data.value
       <div v-show="standalone || (!installOpen && action.phase.value === 'idle')">
       <div class="reader-heading">
         <div><h2>{{ data.name }}</h2><div class="reader-badges">
-          <UBadge color="neutral" size="md">{{ data.layer || 'Unclassified origin' }}</UBadge>
+          <UBadge color="neutral" size="md">{{ sourceLayerLabel(data.layer) }}</UBadge>
           <UBadge color="neutral" size="md">{{ data.version }}</UBadge>
-          <LifecycleBadge :lifecycle="data.lifecycle" />
+          <LifecycleBadge :lifecycle="data.lifecycle" :enabled="data.enabled" />
         </div></div>
-        <UButton v-if="data.lifecycle === 'active'" icon="i-lucide-layout-grid" label="Manage in agents" @click="installOpen = true" />
-        <UButton v-else-if="data.lifecycle === 'in-progress' && canActivate(data)" label="Activate this Skill" @click="action.preview({ kind: 'activate', name: data.name })" />
+        <UButton v-if="data.lifecycle === 'active' && data.enabled === false" label="Turn on" @click="action.preview({ kind: 'activate', name: data.name })" />
+        <UButton v-else-if="data.lifecycle === 'active'" icon="i-lucide-layout-grid" label="Manage in agents" @click="installOpen = true" />
+        <UButton v-else-if="data.lifecycle === 'inbox' && canActivate(data)" label="Activate this Skill" @click="action.preview({ kind: 'activate', name: data.name })" />
       </div>
       <section class="reader-overview" aria-label="What it does">
         <h3>What it does</h3><dl class="meta">
@@ -86,12 +87,19 @@ const source = computed(() => skillSource({ name: props.name, origin: data.value
         </dl><p v-if="data.summary">{{ data.summary }}</p>
       </section>
       <dl class="meta reader-context">
-        <dt>Last changed</dt><dd>{{ (data.updated || data.added)?.slice(0, 10) || 'Not recorded' }} by {{ data.updated_by || 'unknown (before v0.1)' }}<span v-if="data.updated_by?.startsWith('mcp:')"> (reported by the client)</span></dd>
+        <dt>Declared author</dt><dd class="truncate">{{ data.declared_author }}</dd>
+        <dt>Verified owner</dt><dd class="truncate">{{ data.source_owner }}</dd>
+        <dt>Source</dt><dd><a v-if="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">{{ source.label }}</a><span v-else>{{ source.label }}</span>
+          <UTooltip v-if="data.upstream_path" :text="data.upstream_path"><UButton icon="i-lucide-info" color="neutral" variant="ghost" size="xs" aria-label="Upstream folder information" class="ml-1" /></UTooltip>
+          <NuxtLink v-if="source.repository" :to="{ path: '/', query: { source: source.repository } }" class="block mt-2 underline">Find Skills from this source</NuxtLink>
+        </dd>
+        <dt>Library</dt><dd>{{ data.library || 'Standalone' }}</dd>
+        <dt>Prefix</dt><dd class="truncate">{{ data.prefix }}</dd>
+        <dt>Source date</dt><dd><time :datetime="data.changed_at || data.ingested_at">{{ sourceDate(data) }}</time></dd>
         <dt>Available in</dt><dd class="flex flex-wrap gap-3"><template v-if="availableIn"><InstallStateLabel v-for="chip in availableIn" :key="chip.harness" :chip="chip" /></template><template v-else><AgentTargetLabel v-for="tool in fallbackAgents" :key="tool" :target="tool" /></template><StatusBadge v-if="!(availableIn || fallbackAgents).length">No agents yet</StatusBadge></dd>
         <dt>Area</dt><dd>{{ data.category || 'Not set' }}</dd>
         <dt>Tags</dt><dd class="flex flex-wrap items-center gap-2"><UBadge v-for="tag in data.labels || []" :key="tag" color="neutral" variant="outline">{{ tag }}</UBadge><span v-if="!data.labels?.length">None</span><UButton aria-label="Edit tags" icon="i-lucide-pencil" color="neutral" variant="ghost" size="sm" @click="tagsOpen = true" /></dd>
         <dt>In Packs</dt><dd><NuxtLink v-for="pack in memberships" :key="pack.name" :to="{ path: '/packs', query: { pack: pack.name } }" class="mr-3 underline">{{ pack.name }}</NuxtLink><span v-if="!memberships.length">None</span></dd>
-        <dt>Source</dt><dd><a v-if="source.href" :href="source.href" target="_blank" rel="noopener noreferrer">{{ source.label }}</a><span v-else>{{ source.label }}</span><NuxtLink v-if="source.repository" :to="{ path: '/', query: { source: source.repository } }" class="block mt-2 underline">Find Skills from this source</NuxtLink></dd>
       </dl>
       <section v-if="installation && findings.length" aria-label="Installation findings" class="reader-disclosure">
         <h3>Installation findings</h3>
@@ -113,9 +121,18 @@ const source = computed(() => skillSource({ name: props.name, origin: data.value
       </UCollapsible>
       <UCollapsible class="reader-disclosure">
         <UButton label="Source and provenance" color="neutral" variant="ghost" trailing-icon="i-lucide-chevron-down" />
-        <template #content><dl class="meta"><dt>Author</dt><dd>{{ data.author || 'Not recorded' }}</dd><dt>Author handle</dt><dd>{{ data.author_handle || 'Not recorded' }}</dd><dt>Source layer</dt><dd>{{ data.layer || 'Unclassified' }}</dd><dt>Origin</dt><dd>{{ data.origin || 'Unknown' }}</dd><dt>Library</dt><dd>{{ data.library || 'Standalone' }}</dd><dt>Publication</dt><dd>{{ data.publication || 'Unknown' }}</dd></dl></template>
+        <template #content>
+          <dl class="meta">
+            <dt>Author</dt><dd>{{ data.author || 'Not recorded' }}</dd>
+            <dt>Author handle</dt><dd>{{ data.author_handle || 'Not recorded' }}</dd>
+            <dt>Last changed</dt><dd>{{ (data.updated || data.added)?.slice(0, 10) || 'Not recorded' }} by {{ data.updated_by || 'unknown (before v0.1)' }}<span v-if="data.updated_by?.startsWith('mcp:')"> (reported by the client)</span></dd>
+            <dt>Source layer</dt><dd>{{ sourceLayerLabel(data.layer) }}</dd>
+            <dt>Origin</dt><dd>{{ data.origin || 'Unknown' }}</dd>
+            <dt>Publication</dt><dd>{{ data.publication || 'Unknown' }}</dd>
+          </dl>
+        </template>
       </UCollapsible>
-      <UButton v-if="data.lifecycle === 'active'" color="error" variant="outline" icon="i-lucide-power-off" label="Turn off in all agents" class="mt-6" @click="action.preview({ kind: 'deactivate', names: [data.name] })" />
+      <UButton v-if="data.lifecycle === 'active' && data.enabled !== false" color="error" variant="outline" icon="i-lucide-power-off" label="Turn off in all agents" class="mt-6" @click="action.preview({ kind: 'deactivate', names: [data.name] })" />
       </div>
     </template>
     <TagEditorDialog v-if="tagsOpen" v-model:open="tagsOpen" :names="[name]" @saved="refresh()" />
@@ -135,7 +152,7 @@ const source = computed(() => skillSource({ name: props.name, origin: data.value
 .reader-overview h3 { font-weight: 600; }
 .reader-disclosure { border-top: 1px solid var(--sb-line); padding: 14px 0; font-size: 13px; }
 .installation-finding { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 12px; }
-.meta { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 12px; margin: 16px 0; font-size: 14px; }
+.meta { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; margin: 16px 0; font-size: 14px; }
 .meta dt { color: var(--sb-muted); }
 .meta dd { min-width: 0; overflow-wrap: anywhere; }
 .reader-context { margin-block: 24px; }

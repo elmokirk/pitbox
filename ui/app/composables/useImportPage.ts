@@ -59,14 +59,15 @@ export function useImportPage() {
       highNames.value.includes(unit.name),
     );
   }
-  async function leaveHigh() {
-    for (const row of highRows.value) selection.select(row.name, false);
-    await selection.review();
-    await focusPrimary();
+  async function reviewSelection() {
+    if (!selection.canReview.value) return
+    await action.preview({ kind: 'adoptSelected', sourceIds: [...selection.sourceIds.value], acceptFindings: true })
   }
-  async function viewSkills() {
-    await refreshNuxtData(["registry", "harness-audit"]);
-    await navigateTo("/");
+  async function exclude(names: string[]) {
+    for (const name of names) selection.select(name, false)
+    if (selection.canReview.value) await reviewSelection()
+    else step.value = 1
+    await focusPrimary()
   }
   async function importMore() {
     await selection.load();
@@ -194,7 +195,7 @@ export function useImportPage() {
     if (selection.canReview.value) {
       step.value = 3;
       top.value = 0;
-      await selection.review();
+      await reviewSelection();
     }
   }
   function move(event: KeyboardEvent, index: number) {
@@ -239,8 +240,7 @@ export function useImportPage() {
     remembered,
     selectReady,
     rowStatus,
-    leaveHigh,
-    viewSkills,
+    exclude,
     importMore,
     resolve,
     pickNewest,

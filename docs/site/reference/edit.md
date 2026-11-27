@@ -44,6 +44,6 @@ The local UI uses the same command and stores temporary proposal bytes under `re
 - **Only bounded text files can be edited:** choose a regular UTF-8 file within 256 KiB. Executable/image formats and binary content are read-only.
 - **High findings:** review the findings before supplying an explicit override reason through the CLI. The UI shows the blocked scan and diff with confirmation disabled.
 - **Invalid bundle-relative file path:** use a path such as `references/guide.md`, without absolute paths, parent traversal or links.
-- **No rollout offered:** no supported installed target was detected. Activate staged Skills before installing them.
+- **No rollout offered:** no supported installed target was detected. Activate Skills in Inbox before installing them.
 
 Related: [Local UI](../how-to/use-the-local-ui.md), [JSON contract](json-contract.md), [Security scan](../guide/security-scan.md), [Sync Skills](../how-to/sync-skills.md).

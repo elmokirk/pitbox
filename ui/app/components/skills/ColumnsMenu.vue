@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLUMNS_STORAGE_KEY, parseStoredColumns, TABLE_COLUMNS } from '../../utils/skillTableColumns'
+import { COLUMNS_STORAGE_KEY, COLUMNS_STORAGE_VERSION, parseStoredColumns, TABLE_COLUMNS } from '../../utils/skillTableColumns'
 import { columnLabel } from '../../utils/view/tableColumns'
 import { useTableColumns } from '../../composables/view/useTableColumns'
 
@@ -11,8 +11,7 @@ function readStored() {
 }
 onMounted(() => { columns.value = parseStoredColumns(readStored()) })
 watch(columns, (value) => {
-  // Blocked storage keeps the usable in-session state.
-  try { localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(value)) }
+  try { localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify({ version: COLUMNS_STORAGE_VERSION, columns: value })) }
   catch { /* ignored */ }
 }, { deep: true })
 

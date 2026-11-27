@@ -22,12 +22,13 @@ describe('adopting one installed ungoverned Skill',()=>{
       expect(JSON.parse(inventory.stdout).data.candidates.some(candidate=>candidate.name==='ungoverned-example')).toBe(true);
       const preview=invoke('ungoverned-example','--json');
       expect(preview.status,preview.stdout+preview.stderr).toBe(0);
-      expect(JSON.parse(preview.stdout).plan[0].target).toContain('skills/in-progress/knowledge/ungoverned-example');
+      expect(JSON.parse(preview.stdout).plan[0].target).toContain('skills/inbox/knowledge/ungoverned-example');
       expect(invoke('ungoverned-example').status).toBe(0);
       const approved=invoke('ungoverned-example','--yes','--json');
       expect(approved.status,approved.stdout+approved.stderr).toBe(0);
       expect(JSON.parse(approved.stdout).actions[0].target).toBe('ungoverned-example');
-      expect(fs.existsSync(path.join(workspace,'skills','in-progress','knowledge','ungoverned-example','SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(workspace,'skills','inbox','knowledge','ungoverned-example','SKILL.md'))).toBe(true);
+      expect(fs.readFileSync(path.join(workspace,'skills/inbox/knowledge/ungoverned-example/skill.yaml'),'utf8')).toMatch(/^lifecycle: inbox$/m);
       expect(fs.existsSync(path.join(installed,'SKILL.md'))).toBe(true);
     }finally{fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   },20000);

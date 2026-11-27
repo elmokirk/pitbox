@@ -46,7 +46,7 @@ it('routes existing manifest mutations through the single writer; direct writes 
   const allowed=new Set([
     "scripts/commands/edit.mjs:fs.writeFileSync(path.join(candidate,'skill.yaml'),manifestDoc.toString());",
     "scripts/commands/ingest.mjs:atomicWriteFile(path.join(skillDir,'skill.yaml'),YAML.stringify(manifest,{lineWidth:0}));",
-    "scripts/commands/requests.mjs:writeYaml(path.join(temp,'skill.yaml'),{...rec.manifest,version});"
+    "scripts/commands/requests.mjs:writeYaml(path.join(temp,'skill.yaml'),withSafeOrigin({...rec.manifest,version}));"
   ]);
   const scan=directory=>fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?scan(path.join(directory,entry.name)):[path.join(directory,entry.name)]);
   for(const file of scan(fileURLToPath(new URL('../scripts/',import.meta.url)))){

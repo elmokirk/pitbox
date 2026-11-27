@@ -21,8 +21,8 @@ it('offers branded plugin guidance and collapsed links that resolve to shipped d
   const stub = { props: ['description', 'label'], setup: (props: any, { slots }: any) => () => h('div', [props.description, props.label, slots.body?.(), slots.footer?.(), slots.default?.()]) }
   for (const name of ['UModal', 'USelect', 'UButton', 'UIcon']) app.component(name, stub)
   const html = await renderToString(app)
-  expect(html).toContain('npm install -g pitbox')
-  expect(html).toContain('npm link')
+  expect(html).not.toContain('npm install -g pitbox')
+  expect(html).not.toContain('npm link')
   expect(html).toContain('how-to/install-plugins.md')
   expect(html).toContain('how-to/connect-hermes.md')
   expect(html).toMatch(/<details[^>]*>\s*<summary>Other agents and remote hosts<\/summary>/)
@@ -41,7 +41,7 @@ it('offers branded plugin guidance and collapsed links that resolve to shipped d
 
 it('renders the generic stdio example from the setup API only inside the closed disclosure', async () => {
   for (const [name, value] of Object.entries({ computed, ref, watch })) vi.stubGlobal(name, value)
-  const example = JSON.stringify({ mcpServers: { pitbox: { command: 'node', args: ['/synthetic-package/scripts/mcp-server.mjs'], env: { PITBOX_ROOT: '/synthetic-workspace' } } } })
+  const example = JSON.stringify({ mcpServers: { pitbox: { command: 'node', args: ['<pitbox-package>/scripts/mcp-server.mjs'], env: { PITBOX_ROOT: '<pitbox-workspace>' } } } })
   const fetch = vi.fn().mockResolvedValue({ clients: {}, genericStdioJson: example });vi.stubGlobal('$fetch', fetch)
   const renderer = createRenderer<any, any>({
     createElement: tag => ({ tag, props: {}, children: [] }), createText: text => ({ text }), createComment: () => ({}),

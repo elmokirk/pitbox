@@ -1,9 +1,6 @@
 import {textSha256} from './hashing.mjs';
 import {parseFrontmatterLoose, compareSemVer, normalizeVersion} from './naming.mjs';
 
-// Pure drift detection. Compare an installed harness copy against the
-// registry WITHOUT touching the filesystem: inputs are precomputed.
-// Returns null when no drift, else {direction, kind, installed_version, registry_version}.
 // Versions are semantically normalized before compare (2.17 == 2.17.0); the raw
 // strings are reported. Precedence: version mismatch
 // wins, content drift only applies to same-version pairs (edit-without-bump).
@@ -21,8 +18,6 @@ export function detectDrift({installedVersion=null,registryVersion=null,installe
   return null;
 }
 
-// Content probe: extract installed SKILL.md version + sha256 from raw text.
-// BOM/CRLF tolerant. Returns {version, sha}; nulls when unreadable.
 export function installedSkillProbe(text){
   const t=String(text||'');
   let version=null,sha=null;
@@ -46,10 +41,6 @@ export function installationState({kind='missing',governed=false,declared=false,
   return drift.installed_version==null?'differs':'changed';
 }
 
-// renamed-away heuristic: ungoverned dir whose name is a prefix-variant
-// of a governed member name. WARN-only, marked heuristic in audit output.
-// Conservative: only flags dir names that are a strict PREFIX of a governed name
-// (e.g. dir 'nuxt-library' vs governed 'nuxt-library-ui'): dropped-suffix renames.
 export function renamedAwayCandidate(dirName,governedNames){
   const d=String(dirName||'').toLowerCase();
   if(!d||!governedNames?.length)return false;

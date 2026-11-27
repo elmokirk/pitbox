@@ -33,7 +33,9 @@ beforeEach(() => {
     const flags=args.indexOf('--require-plan'), identity=args.slice(0,flags), plan_ref=crypto.createHash('sha256').update(JSON.stringify(identity)).digest('hex');
     const mode=fs.existsSync(at('mode'))?JSON.parse(fs.readFileSync(at('mode'),'utf8')):null;
     let result={schema_version:1,command:'ingest-from',ok:true,plan:[{type:'ingest',name:args[args.indexOf('--rename')+1],upstream_name:'upstream-tool',origin_url:'https://github.com/example/source',origin_ref:'fixture-commit'}],actions:[],warnings:[],errors:[],data:{plan_ref}};
-    if(mode) result={...result,ok:!!mode.ok,errors:mode.ok?[]:[{code:mode.code,message:mode.code==='plan-changed'?'plan changed':'Fixture refusal'}],data:{plan_ref,conflicts:mode.conflicts,secret:'must-not-cross-bridge',path:'C:/private/fixture'}};
+    if(mode) result={...result,ok:!!mode.ok,errors:mode.ok?[]:[{code:mode.code,message:mode.code==='plan-changed'?'plan changed':'Fixture refusal'}],data:{plan_ref,conflicts:mode.conflicts,items:mode.items,secret:'must-not-cross-bridge',path:'C:/private/fixture'}};
+    if(mode?.limited) { result.plan=[]; result.errors=[mode.items[0].error]; }
+    if(mode?.partial) { result.plan=[{type:'stage',target:'healthy-skill'}]; result.errors=[mode.items[0].error]; if(args.includes('--yes')) result.actions=[{type:'stage',target:'healthy-skill'}]; }
     if(args.includes('--yes')&&args[args.indexOf('--expect')+1]!==plan_ref) result={...result,ok:false,errors:[{code:'plan-changed',message:'plan changed'}]};
     if(args.includes('--yes')&&result.ok) {result.actions=[{type:'ingest',result:'staged'}];fs.writeFileSync(at('receipt'),JSON.stringify(result.plan[0]));}
     console.log(JSON.stringify(result));process.exitCode=result.ok?0:1;
@@ -170,3 +172,50 @@ it('starts fresh discovery for a joiner after all previous subscribers cancel', 
  const result=await fresh
  expect(result.discovery_errors[0]).toEqual({code:'invalid-frontmatter',message:'Inspection incomplete; repair the source or leave this unit out.'})
 },15000)
+
+it('rejects malformed batch receipts before returning them through the action bridge', async () => {
+  const { runSkillctl } = await import('../../server/utils/pitbox')
+  for (const item of [
+    { skill: 'sample-skill', status: 'failed', error: { code: 'failed', message: 'Check the source' } },
+    { skill: 'sample-skill', status: 'FAILED', error: { code: 'failed', message: 'Check the source', hint: 'Preview intake again' } },
+    { skill: '../untrusted', status: 'succeeded' }
+  ]) {
+    fs.writeFileSync(path.join(root, 'mode'), JSON.stringify({ ok: true, items: [item] }))
+    await expect(owner.track(runSkillctl(['ingest-from', 'https://github.com/example/source', '--json'])))
+      .rejects.toMatchObject({ statusCode: 502, data: { code: 'request-failed', message: 'Malformed batch receipt', hint: expect.stringMatching(/\S/) } })
+  }
+})
+
+it('forwards a reviewed healthy intake item with its limited sibling through both actions', async () => {
+  const failed = { skill: 'deep-skill', status: 'failed', error: {
+    code: 'scan-limit', message: 'This Skill is too deep.', hint: 'Reduce its folder depth.'
+  } }
+  const intent = { kind: 'ingest', source: 'https://github.com/example/source' }
+  const preview = (await import('../../server/api/actions/preview.post')).default
+  const execute = (await import('../../server/api/actions/execute.post')).default
+  fs.writeFileSync(path.join(root, 'mode'), JSON.stringify({ partial: true, items: [failed] }))
+  body = { intent }
+  const reviewed = await owner.track(preview(event))
+  expect(reviewed).toMatchObject({ plan: [{ type: 'stage', target: 'healthy-skill' }], items: [failed] })
+  const items = [{ skill: 'healthy-skill', status: 'succeeded' }, failed]
+  fs.writeFileSync(path.join(root, 'mode'), JSON.stringify({ partial: true, items: [failed, items[0]] }))
+  body = { intent, plan_ref: reviewed.plan_ref }
+  await expect(owner.track(execute(event))).resolves.toMatchObject({
+    actions: [{ type: 'stage', target: 'healthy-skill' }], errors: [failed.error], data: { items: [failed, items[0]] }
+  })
+})
+
+it('refuses intake when its only Skill exceeds the scan limit and preserves the diagnostic', async () => {
+  const failed = { skill: 'deep-skill', status: 'failed', error: {
+    skill: 'deep-skill', code: 'scan-limit', message: 'This Skill exceeds the folder depth limit.', hint: 'Reduce its folder depth and review again.'
+  } }
+  const intent = { kind: 'ingest', source: 'https://github.com/example/source' }
+  const preview = (await import('../../server/api/actions/preview.post')).default
+  fs.writeFileSync(path.join(root, 'mode'), JSON.stringify({ limited: true, items: [failed] }))
+  body = { intent }
+  const error = await owner.track(preview(event)).catch(cause => cause)
+  expect(error).toMatchObject({ statusCode: 422, data: { items: [failed], errors: [failed.error] } })
+  expect(error.data).not.toHaveProperty('plan_ref')
+  expect(error.data).not.toHaveProperty('plan')
+  expect(error.data).not.toHaveProperty('actions')
+})

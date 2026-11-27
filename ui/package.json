@@ -9,6 +9,7 @@
     "lint": "node scripts/check.mjs lint",
     "preview": "node scripts/serve.mjs",
     "test": "node scripts/check.mjs test",
+    "test:ux": "node --test tests/visual/capture.check.mjs && playwright test --config tests/ux/playwright.config.mjs",
     "typecheck": "node scripts/check.mjs typecheck",
     "postinstall": "nuxt prepare"
   },
@@ -25,6 +26,7 @@
     "vue-router": "^5.3.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@eslint/js": "^10.0.1",
     "@types/markdown-it": "^14.2.0",
     "@types/node": "^24.19.0",

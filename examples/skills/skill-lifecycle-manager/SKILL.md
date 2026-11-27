@@ -16,22 +16,22 @@ Every mutating command below previews its plan first. Run it without `--yes`, sh
 ## State model
 
 ```
-intake (ingest/raw) -> in-progress -> active (synced) -> deprecated
+intake (ingest/raw) -> inbox -> active (synced) -> deprecated
                              ^                    |
                              +----- deactivate ---+
 ```
 
 - `intake`: untouched source, nothing is transformed without the ingest step.
-- `in-progress`: governed and valid, but not installed into harnesses and not trigger-loaded.
+- `inbox`: governed and valid, but not installed into harnesses and not trigger-loaded.
 - `active`: eligible for harness sync; the registry records which harnesses actually hold a copy.
 - Skills with privacy flags (`personal_context`, `personal_workflow`, `personal_dependencies`) stay private and never bulk-sync.
 
 ## SOP: ingest new skills
 
-1. Bring the source in with `pitbox ingest-from <source>` (Git URL, archive or local path). `pitbox status` lists the staged Skills as `in-progress`; review each, then `pitbox activate <name>` after its preview.
+1. Bring the source in with `pitbox ingest-from <source>` (Git URL, archive or local path). `pitbox status` lists the staged Skills as `inbox`; review each, then `pitbox activate <name>` after its preview.
 2. Detect duplicates before accepting: the same skill name twice (across or inside sources) -> resolve with the user, rename with a family prefix (for example `your-library-`), document the rename. `pitbox duplicate-audit` lists existing collisions.
-3. Placement: standalone skills land in `skills/in-progress/<category>/<name>`; a library whose members reference parent-relative files (`../../shared/`) stays a nested tree. Never flatten a library whose links would break.
-4. Every skill gets a `skill.yaml` with `lifecycle: in-progress` and `publication: private`; category and library match `registry/libraries.yaml`.
+3. Placement: standalone skills land in `skills/inbox/<category>/<name>`; a library whose members reference parent-relative files (`../../shared/`) stays a nested tree. Never flatten a library whose links would break.
+4. Every skill gets a `skill.yaml` with `lifecycle: inbox` and `publication: private`; category and library match `registry/libraries.yaml`.
 5. Validate: `pitbox validate`, then mirror frontmatter with `pitbox metadata-sync <skill|--all>`. Stop and report on any error.
 
 ## SOP: provenance tagging
@@ -58,7 +58,7 @@ Commands:
 
 ## SOP: review and activation
 
-1. Review a candidate in `skills/in-progress/`: description trigger quality (one positive and one adjacent-negative case), scope, runtime claims. `pitbox trigger-audit` shows overlapping descriptions.
+1. Review a candidate in `skills/inbox/`: description trigger quality (one positive and one adjacent-negative case), scope, runtime claims. `pitbox trigger-audit` shows overlapping descriptions.
 2. Activate: `pitbox activate <skill>`, then `pitbox registry check`.
 3. Version rule: any SKILL.md behavior change needs a version bump before the registry rebuild (the baseline fingerprint check fails otherwise).
 

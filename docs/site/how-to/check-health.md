@@ -21,6 +21,14 @@ Doctor reports Node, Git and the pinned installer, validates Skills, checks that
 
 Every health entry in JSON `data.checks` includes `id`, `status` (`pass`, `warn`, `fail`, or advisory `info`), `message` and `hint`. Any failure returns exit code 1; warnings alone return 0. Existing installer and tool fields remain available.
 
+## Integration settings
+
+In `pitbox doctor --json`, `data.integration.binding.source` shows how Doctor selected the project. It is `environment` for `PITBOX_PROJECT`, `detected` for a project discovered from the working directory, or `unbound` when Doctor uses global settings. An unbound run includes a **Project not detected** warning with a recovery hint.
+
+`data.integration.effective` maps supported setting keys to their `value`, `source` layer and relative `file` when a file supplied the value. For example, when `preferences.integration.enabled` is false with source `local`, the local settings file restricted the integration. Disabling integration or reminders is a valid configuration and does not make Doctor fail.
+
+If Doctor cannot resolve the project binding or read a settings layer, `data.integration` is `null` and Doctor exits 1. Check `errors` for the code, message, recovery hint and source. Text output shows both integration values on success and the error and recovery hint on failure. See [Settings troubleshooting](../reference/settings.md#troubleshooting).
+
 Doctor also checks Git ignore coverage for machine-local state, including backups, requests, settings and logs. It warns above 100 MiB of backups or 10 MiB of operations log. Pack membership remains ignored and private by default; its informational hint explains how an owner can explicitly track it in a private repository. Doctor never changes ignore rules or tracks files.
 
 The installer availability probe is offline with a 15-second timeout. If the pinned installer is absent, `offline: skipped` is a warning. Git and the MCP handshake have five-second timeouts. Only `pitbox doctor --check-updates` opts into an npm latest-version query (ten-second timeout); an unavailable registry remains a warning.

@@ -1,10 +1,34 @@
-// Read-only registry projection builder shared by the report command and agent tools.
 import {loadWorkspace,validateWorkspace} from './workspace.mjs';
 import {withWorkspaceRead} from './concurrency.mjs';
 import {scanHarnessInstallations} from './harness-paths.mjs';
 import {normalizeLabels,tagVocabulary} from './labels.mjs';
 import {isLegacyInstallId,isUnusableInstall,parseSkillLoose} from './cli/core.mjs';
+import {redact} from './redact.mjs';
 import path from 'node:path';
+
+export function readProvenance(meta,root,{includeUpstreamPath=false}={}){
+  const text=(value,limit)=>{
+    if(typeof value!=='string'||!value.trim())return undefined;
+    const safe=redact(value,{root,hideUrls:true}).replace(/[\u0000-\u001f\u007f]/g,' ').trim();
+    return safe.length>limit?safe.slice(0,limit-1)+'…':safe;
+  };
+  const date=value=>{
+    if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT/.test(value))return undefined;
+    const day=value.slice(0,10);
+    const midnight=new Date(day+'T00:00:00.000Z');
+    if(!Number.isFinite(midnight.getTime())||midnight.toISOString().slice(0,10)!==day)return undefined;
+    const timestamp=new Date(value);
+    return Number.isFinite(timestamp.getTime())?timestamp.toISOString():undefined;
+  };
+  const locator=includeUpstreamPath&&typeof meta?.upstream_path==='string'?meta.upstream_path:undefined;
+  const upstream_path=locator&&locator.length<=512&&text(locator,512)===locator?locator:undefined;
+  const declared_author=text(meta?.declared_author,96);
+  const source_owner=text(meta?.source_owner,96);
+  const prefix=text(meta?.prefix,96);
+  const changed_at=date(meta?.changed_at);
+  const ingested_at=date(meta?.ingested_at);
+  return {declared_author,source_owner,...(includeUpstreamPath?{upstream_path}:{}),prefix,changed_at,ingested_at};
+}
 
 // Summarize existing validation without exposing YAML parser excerpts or input values.
 function loadFailures(records,validation){
@@ -52,14 +76,16 @@ function readInstallStatus(root,includeSkillText){
     return {
       name:m.name,description:typeof description==='string'?description:'',version:String(m.version),
       author:m.author,category:m.category,library:m.library,lifecycle:m.lifecycle,
+      ...(m.enabled!==undefined?{enabled:m.enabled}:{}),
       publication:m.publication,artifact_type:m.artifact_type,path:record.relDir,
       installed_in:targets.filter(id=>!isLegacyInstallId(id)&&usable(id)),
       legacy_installed_in:targets.filter(id=>isLegacyInstallId(id)&&usable(id)),
       invalid_installed_in:targets.filter(id=>!usable(id)),
-      layer:meta?.layer??null,author_handle:meta?.author_handle??null,origin:meta?.origin??null,
+      layer:typeof meta?.layer==='string'?meta.layer:null,author_handle:meta?.author_handle??null,origin:meta?.origin??null,
       origin_tool:meta?.origin_tool??null,labels:meta?.labels??[],custom:meta?.custom??{},
       added:meta?.ingested_at??null,updated:meta?.updated_at??meta?.ingested_at??null,
       updated_by:meta?.updated_by??'unknown (before v0.1)',origin_url:meta?.origin_url??null,
+      ...readProvenance(meta,root),
       ...(includeSkillText?{skill_md_excerpt:record.skillText?.slice(0,4000)||'',...(record.loadError?{skill_md_error:record.loadError.message}:{})}:{})
     };
   });

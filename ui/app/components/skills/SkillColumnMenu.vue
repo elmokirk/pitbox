@@ -19,7 +19,7 @@ function label(value: string) { return props.column === 'lifecycle' ? lifecycleL
 </script>
 <template>
   <UPopover>
-    <UButton color="neutral" variant="ghost" size="xs" :label="columnLabel(column)" :trailing-icon="appConfig.ui.icons.chevronDown" :aria-label="`${columnLabel(column)} column options`" />
+    <UButton color="neutral" variant="ghost" size="xs" class="column-options" :label="columnLabel(column)" :trailing-icon="appConfig.ui.icons.chevronDown" :aria-label="`${columnLabel(column)} column options`" />
     <template #content>
       <div class="p-3 w-72 max-h-80 overflow-auto grid gap-2" :aria-label="`${columnLabel(column)} options`">
         <UButton color="neutral" variant="ghost" label="Sort ascending" icon="i-lucide-arrow-up" @click="emit('sort', { column, direction: 'asc' })" />

@@ -1,6 +1,6 @@
 ---
 title: Settings
-description: "Every configurable key in pitbox.settings.json"
+description: Inspect and change global and project Pitbox settings.
 navigation:
   group: Reference
   order: 40
@@ -8,7 +8,18 @@ navigation:
 
 # Settings
 
-> All configurable keys in `registry/pitbox.settings.json` (gitignored, instance layer).
+`pitbox settings show` prints the raw global settings. Use `pitbox settings show --effective` to see the values in effect, their source layer and any warnings.
+
+| Layer | File |
+|---|---|
+| Default | Built into Pitbox |
+| Global | `registry/pitbox.settings.json` in your Pitbox workspace |
+| Project | `.pitbox/settings.json` in your project |
+| Local | `.pitbox/settings.local.json` in your project |
+
+Files use `schema_version: 1`. The project and local layers accept only the two integration booleans. A false value at any layer stays false. Pitbox ignores other project and local settings and reports a warning.
+
+The CLI uses `--project-dir` first, then `PITBOX_PROJECT`, then the nearest real `.pitbox` directory within your home. The local MCP server uses `PITBOX_PROJECT` from its registration.
 
 ## Example settings
 
@@ -16,6 +27,7 @@ navigation:
 {
   "schema_version": 1,
   "preferences": {
+    "integration": {"enabled": true, "session_reminder": true},
     "ingest": {
       "prefix_with_library_name": true,
       "auto_bundle_root": true, // reserved; settings set refuses this key
@@ -43,11 +55,22 @@ Reserved keys may remain in older files; the comments above mark them for refere
 
 ## Key reference
 
+### `integration`
+
+| Key | Default | Effect |
+|---|---|---|
+| `enabled` | `true` | False blocks Pitbox agent tools and suppresses reminders. |
+| `session_reminder` | `true` | False suppresses the session reminder while leaving tools available when integration is enabled. |
+
+### Planned settings
+
+`settings set` rejects `preferences.discovery.suggestions` (planned range 0?10, default 3, with 0 disabling suggestions), `preferences.discovery.min_score`, `preferences.usage.enabled` (planned default false) and `preferences.install_guard` (planned values `off`, `warn`, `block`).
+
 ### `ingest`
 
 | Key | Default | What |
 |---|---|---|
-| `prefix_with_library_name` | `true` | Suggest family prefix for library members at install |
+| `prefix_with_library_name` | `false` | Suggest family prefix for library members at install |
 | `auto_bundle_root` | `true` | Reserved; not currently read by the CLI. `settings set` refuses it. |
 | `internal_drop_folder` | `true` | Reserved; not currently read by the CLI. `settings set` refuses it. |
 | `library_ask_on_rootless` | `true` | Ask whether to bundle rootless multi-skill sources |
@@ -65,7 +88,7 @@ v0.1 always uses `--copy`. The removed `preferences.sync.link_kind` setting is i
 
 | Key | Default | What |
 |---|---|---|
-| `strict` | `false` | Block high scan findings before ingest/adopt/update and sync; also block missing/changed scan hashes before sync. Proposal approval blocks high findings even without strict mode, unless reviewed with an explicit findings reason. Accepts `true` or `false`. `--strict` enables blocking and `--no-strict` overrides the workspace default for one invocation. |
+| `strict` | `false` | Block unaccepted High findings before intake and strict update. Require a current scan receipt before sync. Activation and installation always block unaccepted High findings. Proposal approval blocks high findings even without strict mode, unless reviewed with an explicit findings reason. Accepts `true` or `false`. `--strict` enables blocking and `--no-strict` overrides the workspace default for one invocation. |
 
 ```bash
 pitbox settings set preferences.scan.strict true --json
@@ -102,11 +125,28 @@ pitbox settings set preferences.propose.rate_limit_per_agent 10 --yes
 pitbox settings show
 ```
 
-Every change is ops-logged (`pitbox ops log`).
-`settings set` accepts only keys with current runtime behavior. It rejects unknown or reserved paths and invalid values before writing. Preview the effective value with `--json`, then use `--yes --json` in non-interactive scripts.
+Global changes are recorded in `pitbox ops log`.
+`settings set` accepts only keys with current runtime behavior. It rejects unknown or reserved paths and invalid values before writing. Preview the proposed write with `--json`. For project and local changes applied with `--yes`, pass `--expect` with the preview's `data.plan_ref`. Pitbox adds a project-root Git ignore rule before it writes the local settings file.
+
+## Troubleshooting
+
+- **Project not detected**. Set `PITBOX_PROJECT` in the agent registration or use `--project-dir` with the local CLI. With no binding, Pitbox applies global settings.
+| Error code | Recovery |
+|---|---|
+| `invalid-project-binding` | Use an existing project directory with `--project-dir`, or correct `PITBOX_PROJECT` in the trusted agent registration. Use a real directory without symbolic links or junctions. |
+| `invalid-manifest` | Run `pitbox doctor --json` to identify the layer in `errors[].source`. Repair the file named in the error as a regular version 1 JSON file, with JSON booleans for integration settings. Run Doctor again. |
+| `invalid-settings-input` | Check the key, value and allowed scope in this reference. Use one of the two integration keys for project or local scope. Preview the corrected command. |
+| `settings-confirmation-required` | Review the printed plan. Confirm in a terminal, or repeat with `--yes` and the plan reference passed to `--expect`. |
+| `settings-plan-changed` | Preview again and review the new plan. For a project or local write with `--yes`, pass the new preview's `data.plan_ref` to `--expect`. |
+| `settings-busy` | Wait for the active settings write to finish and preview again. If it persists, check that the workspace's `private/local` directory is writable. |
+| `settings-write-failed` | Check that the target directory and files are writable and that no relevant entry is a link. For local writes, inspect the project's `.gitignore` as well. Preview again to see any remaining steps. |
+| `PITBOX_DISABLED_IN_PROJECT` | Run `pitbox settings show --effective` for the intended project and check which layer sets `preferences.integration.enabled` to `false`. Ask the owner to change that layer if the tools should be enabled. |
+
+If the CLI reports `no-workspace`, run from an initialized Pitbox workspace or set `PITBOX_ROOT`. If it reports `failed` for an unsupported or incomplete flag, check the [command reference](commands.md) and retry with the supported flags.
 
 ## Related pages
 
 - [Commands](./commands.md) for settings commands.
 - [Connect agents](../how-to/connect-agents.md) for the proposal rate limit.
 - [Core concepts](../guide/core-concepts.md) for link modes.
+- [Turn Pitbox off for one project](../how-to/turn-pitbox-off-for-one-project.md) for opt-out and verification.

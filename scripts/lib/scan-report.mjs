@@ -1,3 +1,4 @@
+import {redact} from './redact.mjs';
 const levels=['high','medium','low'];
 export function scanOptions(opts={}){
  const severity=opts.severity??'high',sort=opts.sort??'severity';
@@ -26,7 +27,7 @@ export function scanReport(all,opts={}, {isTTY=process.stdout.isTTY,env=process.
  lines.push(`${level[0].toUpperCase()+level.slice(1)} findings`);
  for(const name of [...new Set(visible.map(f=>f.skill||'generated'))]){
  lines.push(text(name));
- for(const f of visible.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(f.excerpt).slice(0,100)}`,level));
+ for(const f of visible.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(redact(f.excerpt??'',{hideUrls:true})).slice(0,100)}`,level));
  }lines.push('');
  }
  if(suppressed.medium||suppressed.low)lines.push(`${suppressed.medium} medium and ${suppressed.low} low findings hidden. Show with --severity ${suppressed.medium?'medium':'low'}.`,'');

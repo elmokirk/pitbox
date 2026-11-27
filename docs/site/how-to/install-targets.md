@@ -8,7 +8,7 @@ navigation:
 
 # Choose install folders
 
-Use one workspace copy and choose exactly which folders receive it. Installation requires an active Skill and a compatible target. Target-specific removal also accepts staged and retired Skills with verified copies. Preview each operation, review its paths, then repeat it with `--yes --expect PLAN_REF`, replacing `PLAN_REF` with `data.plan_ref` from the JSON preview.
+Use one workspace copy and choose exactly which folders receive it. Sync requires a Skill that is Active and enabled, plus a compatible target. Target-specific removal also accepts Skills in Inbox or Retired Skills with verified copies. Preview each operation, review its paths, then repeat it with `--yes --expect PLAN_REF`, replacing `PLAN_REF` with `data.plan_ref` from the JSON preview.
 
 | Target | Folder | Available when |
 |---|---|---|
@@ -19,7 +19,7 @@ Use one workspace copy and choose exactly which folders receive it. Installation
 | `cursor` | `~/.cursor/skills` | `~/.cursor` exists |
 | `github-copilot` | `~/.copilot/skills` | `~/.copilot` exists |
 
-Pitbox creates the `skills` subfolder on the first installation. General agents is read by Codex, Cursor, GitHub Copilot, OpenCode and Pi. `--target codex` selects `agents` and prints a note on stderr. Removing from `agents` affects all five readers. A plan warns when a Skill will remain in both General agents and a harness's own folder.
+Pitbox creates the `skills` subfolder on the first installation. General agents is read by Codex, Cursor, GitHub Copilot, OpenCode and Pi. `--target codex` selects `agents` and prints a note on stderr. Removing from `agents` affects all five readers. A plan warns when a Skill will remain in both General agents and an agent's own folder.
 
 ## Shared folder or the agent's own folder
 
@@ -46,7 +46,7 @@ refreshes, removals and adoption through the alias are refused; manage the canon
 folder instead. In the row menu, **Manage in agents** is the single path for target
 removal: untick the destination, review the shared-folder warning, then confirm.
 
-Run `pitbox doctor --json` to check links without changing them. If the harness
+Run `pitbox doctor --json` to check links without changing them. If the agent
 already reads the shared folder, remove only the directory junction with `rmdir`
 on Windows, or only the link with `rm` on POSIX after checking its destination.
 Pi reads `~/.agents/skills` natively. Never recursively delete the shared folder.
@@ -58,7 +58,7 @@ pitbox sync your-skill --target pi --json
 pitbox sync your-skill --target pi --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-Own-folder installation uses a bounded local copy, without the upstream installer. Shared and Claude Code installations continue to use the pinned installer. `data.invocation` is empty for local copies. Without `--target`, batch sync keeps the compatible enabled shared-folder defaults. Library install and harness alignment keep those defaults too.
+Own-folder installation uses a bounded local copy, without the upstream installer. Shared and Claude Code installations continue to use the pinned installer. `data.invocation` is empty for local copies. Without `--target`, batch sync keeps the compatible enabled shared-folder defaults. Library install and alignment across agent folders keep those defaults too.
 
 ## Install or remove a selection
 
@@ -70,7 +70,7 @@ pitbox deactivate-selected --skills your-skill,your-helper --harness pi,opencode
 pitbox deactivate-selected --skills your-skill,your-helper --harness pi,opencode --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-Target-scoped removal also accepts staged (`in-progress`) and retired (`deprecated`) Skills with installed copies. It keeps lifecycle unchanged. Other targets keep their files. Omit `--harness` for global deactivation, which still requires an active Skill and returns it to Staged for review. Batch execution returns a receipt ID; read it with `deactivate-selected --status RUN_ID --json`, or retry incomplete Skills with `--resume RUN_ID --yes --json`. Resume retains the reviewed target selection. Divergent, broken or invalid copies block removal. A selected batch lists blocked Skills and skips them instead of deleting them.
+Target-scoped removal also accepts Skills in Inbox (`inbox`) and Retired Skills (`deprecated`) with installed copies. It keeps lifecycle unchanged. Other targets keep their files. Omit `--harness` for global deactivation, which keeps the active Skill in its folder and sets it Off. Batch execution returns a receipt ID; read it with `deactivate-selected --status RUN_ID --json`, or retry incomplete Skills with `--resume RUN_ID --yes --json`. Resume retains the reviewed target selection. Divergent, broken or invalid copies block removal. A selected batch lists blocked Skills and skips them instead of deleting them.
 
 ## Keep the workspace version after a conflict
 
@@ -87,7 +87,7 @@ The plan lists added, removed and changed files with counts, and `backup_dir` un
 
 Every copied installation is preserved before refresh, explicit replacement or update re-sync. Native installs move the old folder first; across filesystems they copy it fully before removing it. External installer refreshes copy the old folder before running, leaving it available to the installer. If the installer fails or produces a mismatching bundle, Pitbox restores that old copy and retains its backup. Links are not backed up; plans say so.
 
-After a successful write, Pitbox keeps the latest three backups per Skill and target **and every backup younger than fourteen days**. Four refreshes today therefore keep four backups. Receipts list `backup_dir` and `pruned_backups`: single sync/update uses `data.backups`, batch sync uses each action's `backups`, and harness alignment uses its action's `backups`. To recover an edit, inspect the backup and copy the wanted files back deliberately before previewing the next sync.
+After a successful write, Pitbox keeps the latest three backups per Skill and target **and every backup younger than fourteen days**. Four refreshes today therefore keep four backups. Receipts list `backup_dir` and `pruned_backups`: single sync/update uses `data.backups`, batch sync uses each action's `backups`, and alignment across agent folders uses its action's `backups`. To recover an edit, inspect the backup and copy the wanted files back deliberately before previewing the next sync.
 
 On first backup, Pitbox writes `registry/_backups/.gitignore` containing `*`, protecting older workspaces too. New workspaces also ignore `registry/_backups/` at the root. Ignore rules cannot untrack files already committed; review those separately.
 
@@ -100,4 +100,4 @@ On first backup, Pitbox writes `registry/_backups/.gitignore` containing `*`, pr
 - Native copy refused: links, special files, more than 10,000 files, depth over 32, or total size over 64 MiB need manual review. Replacement does not follow links. Backup paths must remain inside the workspace. Cross-volume writes fall back to copy-then-remove; a failed backup stops the overwrite.
 - Installer failed or verification failed: the prior copied installation is restored. Inspect the error's backup path and resolve the installer problem before retrying. If restoration itself fails, keep the backup and restore it manually.
 
-See [sync Skills](./sync-skills.md), [supported harnesses](../reference/harnesses.md), [JSON contract](../reference/json-contract.md), and [troubleshooting](./troubleshoot.md).
+See [sync Skills](./sync-skills.md), [supported agents](../reference/harnesses.md), [JSON contract](../reference/json-contract.md), and [troubleshooting](./troubleshoot.md).

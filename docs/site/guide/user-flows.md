@@ -25,9 +25,10 @@ Agent and install target labels show a logo and short name throughout the UI, in
 | Word | Meaning |
 |---|---|
 | Workspace | Your Git-versioned Pitbox folder. It holds the one canonical copy of every Skill. |
-| Staged for review | In the workspace, waiting for your review (`lifecycle: in-progress`). Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. |
+| Off | Workspace source stays active with `enabled: false`. The Skill is excluded from installation and update rollout. Review activation to turn it on, then review sync separately. |
+| Inbox | In the workspace, waiting for your review (`lifecycle: inbox`). Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. |
 | Active | Allowed to be installed (`lifecycle: active`). |
-| Retired | Manually marked `lifecycle: deprecated`; kept and blocked from new installs. Existing copies may remain. Turn off returns a Skill to Staged for review instead. |
+| Retired | Manually marked `lifecycle: deprecated`; kept and blocked from new installs. Existing copies may remain. |
 | Install target | A Skills folder Pitbox writes to: Claude Code (`~/.claude/skills`), General agents (`~/.agents/skills`, read by Codex, Cursor, GitHub Copilot, OpenCode and Pi), and the own folders of Pi, OpenCode, Cursor and GitHub Copilot when those agents are set up on your machine. |
 | Pack | A named list of Skills. Installing a Pack installs its members. |
 
@@ -39,19 +40,19 @@ flowchart TD
   B --> C{Bring your installed Skills into Pitbox?}
   C -- "Later (default)" --> D[Installations lists them as Not in your workspace yet]
   C -- "Yes in CLI init" --> E[Preview: identical copies grouped, differing copies skipped]
-  C -- "Bring them in in the app" --> S[Select whole units and choose differing sources]
+  C -- "Bring installed Skills in the app" --> S[Select whole units and choose differing sources]
   S --> R[Review selected units and strict scan]
   R --> F{Confirm}
   E --> F
-  F -- yes --> G[All staged. Your installed files stay untouched]
+  F -- yes --> G[Selected Skills copied into Inbox. Your installed files stay untouched]
   F -- no --> D
   D --> H[Pick one: Bring into workspace]
   G --> I[Review a Skill, then Activate this Skill]
   H --> I
 ```
 
-- UI: on first start the Skills page offers `Bring them in as staged Skills` or `Later`. Bring them in opens the full installed-source catalog with nothing selected. Choose whole units and sources, then review the strict scan and confirm.
-- CLI: `pitbox init --adopt all` previews workspace creation and the adoption plan together, including skipped differing copies and scan findings. Copy its final `Next:` command to create and stage. Or later `pitbox adopt --all`; one at a time `pitbox adopt <name>` or `pitbox adopt --path <folder>`.
+- UI: on first start the Skills page offers **Bring installed Skills** or **Later**. **Bring installed Skills** opens the full installed-source catalog with nothing selected. Choose whole units and sources, then review the strict scan and confirm.
+- CLI: `pitbox init --adopt all` previews workspace creation and the adoption plan together, including skipped differing copies and scan findings. Copy its final `Next:` command to create the workspace and copy Skills into Inbox. Or later `pitbox adopt --all`; one at a time `pitbox adopt <name>` or `pitbox adopt --path <folder>`.
 - CLI adoption without a selection skips differing copies. In the app, compare and choose a source before reviewing the selected batch. See [Select installed sources](../reference/adoption-selection.md).
 
 ## 2. Add a Skill from a source
@@ -63,15 +64,15 @@ flowchart TD
   C --> D[Preview: download, unpack, security scan]
   D --> E[Review files and scan findings]
   E --> F{Confirm}
-  F -- yes --> G[Staged Skill]
+  F -- yes --> G[Skill in Inbox]
   G --> H[Activate this Skill]
 ```
 
 - UI: Inbox, Add a source. `npx skills add https://github.com/<owner>/<repo> --skill <name>` is understood as is; nothing you paste is executed.
-- UI file upload: choose a ZIP or .skill file, check the displayed filename, then select **Upload and review**. Pitbox uploads the file and opens its import review immediately. Confirm that review to stage the Skill. A failed upload keeps your selection for retry.
+- UI file upload: choose a ZIP or .skill file, check the displayed filename, then select **Upload and review**. Pitbox uploads the file and opens its import review immediately. Confirm that review to import the Skill into Inbox. A failed upload keeps your selection for retry.
 - CLI: `pitbox ingest-from <link-or-file> --skill <name>` (omit `--skill <name>` to review every Skill in the source) or `pitbox add <owner>/<repo>`.
 - Finding badges and summary counts use blue for low, yellow for medium or warning, and red for high or critical. The same colours appear in Skill details, import reviews, activation reviews and agent request reviews.
-- Review scan findings before activation. Activation changes lifecycle; installation enforces the sync scan policy. Strict sync blocks high findings and stale receipts. See [Security scan](security-scan.md).
+- Review scan findings before activation. Activation and installation block unaccepted High findings. Strict sync also blocks stale receipts. See [Security scan](security-scan.md).
 
 ## 3. Choose where Skills are installed
 
@@ -83,10 +84,10 @@ flowchart TD
   D --> E[Summary: +installs, -removals per target]
   E --> F[One review with exact paths]
   F --> G{Confirm}
-  G -- yes --> H[Activate staged Skills, removals, then installs; receipt and notification]
+  G -- yes --> H[Activate Skills from Inbox, remove copies, then install; receipt and notification]
 ```
 
-- Staged cells can be checked: the review activates those Skills before installing them. Disabled cells explain incompatible targets or copies changed outside Pitbox (resolve those in Installations).
+- Select a target for a Skill in Inbox to review its activation and installation together. Disabled cells explain incompatible targets or copies changed outside Pitbox (resolve those in Installations).
 - Use the row menu **Manage in agents** for removal; untick the target and confirm the reviewed plan. Linked target folders show **Same folder as General agents** (or the target name), count once and must be managed through that folder.
 - Unticking General agents removes the Skill for Codex, Cursor, GitHub Copilot, OpenCode and Pi at once; the review says so. If a Skill sits in General agents and in an agent's own folder, the review warns that the agent sees two copies.
 - CLI: `pitbox sync-all --skills a,b --target claude-code,pi` previews installation; `pitbox deactivate-selected --skills a,b --harness pi` previews removal from Pi only. Each prints PLAN lines and the exact apply command in its final `Next:` line. See [Choose install folders](../how-to/install-targets.md).
@@ -153,9 +154,9 @@ Local edits briefly retry a busy Windows directory rename while keeping the revi
 - `sync --replace-divergent` works in text mode without `--require-plan` or `--json`. Its apply command keeps `--replace-divergent` and adds the required `--expect`. The replaced copy is backed up.
 - `activate <name> --json` previews activation; `activate <name> --yes --expect PLAN_REF` applies it (replace PLAN_REF with `data.plan_ref` from the preview). See `activate --help`.
 
-## Review staged Skills and Pack members in one dialog
+## Review Skills in Inbox and Pack members in one dialog
 
-In **Manage in agents**, tick a staged Skill to activate and install it together.
+In **Manage in agents**, select a target for a Skill in Inbox to activate and install it together.
 The review lists **Activate** (with scan findings), **Removals**, then **Installations**.
 One confirmation runs that order. Each activation has its own CLI plan reference;
 the flow stops on the first failure and shows completed receipts. A failed later

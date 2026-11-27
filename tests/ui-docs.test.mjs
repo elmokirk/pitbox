@@ -14,6 +14,15 @@ it('documents the final local UI feedback and advisory external Skill routing',(
   }
 });
 
+it.each(['use-the-local-ui', 'manage-skills-in-ui'])('documents provenance columns in %s', page => {
+  const text = fs.readFileSync(new URL(`../docs/site/how-to/${page}.md`, import.meta.url), 'utf8');
+  for (const column of ['Declared author', 'Verified owner', 'Library', 'Prefix', 'Source date']) {
+    expect.soft(text, column).toContain(`**${column}**`);
+  }
+  expect.soft(text).toMatch(/Use \*\*Columns\*\* to show \*\*Version\*\*/);
+  expect.soft(text).toMatch(/\[[^\]]+\]\(\.\.\/reference\/source-provenance\.md\)/);
+});
+
 it('links the published local-UI guide and removes obsolete product claims and landing files',()=>{
   for(const file of ['docs/site/index.md','docs/site/capabilities.md']){
     const text=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
@@ -39,4 +48,27 @@ it('keeps published docs, README and CHANGELOG free of encoding damage',()=>{
   const walk=p=>{const full=new URL('../'+p,import.meta.url);if(fs.statSync(full).isDirectory())for(const name of fs.readdirSync(full))walk(p+'/'+name);else if(/\.(md|mjs|ts|vue)$/.test(p))files.push(p);};
   roots.forEach(walk);
   for(const file of files)expect(fs.readFileSync(new URL('../'+file,import.meta.url),'utf8'),file).not.toMatch(/[ÂÃâ][\u0080-\u00ff\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u203a\u20ac\u2122]/);
+});
+
+it('documents import filters, explicit High acceptance, and Inbox recovery',()=>{
+  for(const file of ['docs/site/index.md','docs/site/how-to/use-the-local-ui.md','docs/site/reference/adoption-selection.md','docs/product/FEATURE-MAPPING.md']){
+    const text=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
+    for(const claim of ['Review findings','Leave out','Accept High findings','View Inbox','Reload catalog']){
+      expect.soft(text,file).toContain(claim);
+    }
+    expect.soft(text,file).not.toMatch(/High findings block the batch|Confirm the strict plan|View Skills and Import more/);
+  }
+});
+
+it('resolves import review links to the adoption reference heading',()=>{
+  const heading='Review findings before adding to Inbox';
+  const reference=new URL('../docs/site/reference/adoption-selection.md',import.meta.url);
+  expect(fs.readFileSync(reference,'utf8').split(/\r?\n/)).toContain(`## ${heading}`);
+  const anchor=heading.toLowerCase().replaceAll(' ','-');
+  for(const file of ['docs/site/index.md','docs/site/how-to/use-the-local-ui.md','docs/product/FEATURE-MAPPING.md']){
+    const source=new URL('../'+file,import.meta.url);
+    const links=[...fs.readFileSync(source,'utf8').matchAll(/\]\(([^()\s]*adoption-selection\.md#[^()\s]+)\)/g)]
+      .map(match=>new URL(match[1],source).href);
+    expect(links,file).toContain(`${reference.href}#${anchor}`);
+  }
 });

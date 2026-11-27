@@ -4,6 +4,7 @@ export interface RegistrySkill {
   description?: string
   version?: string
   lifecycle?: string
+  enabled?: boolean
   category?: string
   library?: string | null
   artifact_type?: string
@@ -13,6 +14,11 @@ export interface RegistrySkill {
   origin?: string | null
   origin_tool?: string | null
   author_handle?: string | null
+  declared_author?: string
+  source_owner?: string
+  prefix?: string
+  changed_at?: string
+  ingested_at?: string
   labels?: string[]
   publication?: string
   /** ISO time the Skill entered the workspace (ingest/adopt). */
@@ -32,7 +38,7 @@ export interface TagUsage { label: string; count: number }
 export interface SkillLoadFailures { total: number; items: Array<{ name: string; path: string; code: string; message: string }>; truncated: boolean }
 export interface RegistryResponse { generated?: string; stale?: boolean; skills: RegistrySkill[]; load_failures?: SkillLoadFailures; tag_vocabulary?: TagUsage[]; workspace?: { name: string; skillCount: number } }
 export interface SearchResponse { query: string; results: Array<{ name: string; description: string; score: number }> }
-export interface SkillDetail extends RegistrySkill { skill_md: string; scan?: SkillScan; trigger_name?: string; summary?: string; source_url?: string }
+export interface SkillDetail extends RegistrySkill { upstream_path?: string; skill_md: string; scan?: SkillScan; trigger_name?: string; summary?: string; source_url?: string }
 
 export interface StorageGroup { id: string; label: string; destination: string; members: string[] }
 
@@ -70,15 +76,16 @@ export type ActionIntent =
   | { kind: 'editDescription'; name: string; description: string }
   | { kind: 'manageInstall' | 'manageRemove'; names: string[]; targets: string[]; activateFirst?: true }
   | { kind: 'adoptAll' }
-  | { kind: 'adoptSelected'; sourceIds: string[] }
+  | { kind: 'adoptSelected'; sourceIds: string[]; acceptFindings?: boolean }
   | { kind: 'updateAll' }
   | { kind: 'replaceDivergent'; name: string; target: string }
   | { kind: 'sync'; names: string[]; targets: string[] }
   | { kind: 'deactivate'; names: string[] }
   | { kind: 'unsync'; name: string; target: string }
   | { kind: 'activate'; name: string }
+  | { kind: 'activateBatch' } & ({ names: string[] } | { library: string })
   | { kind: 'editLabels'; labels: Record<string, string[]> }
-  | { kind: 'ingest'; source: string; skill?: string; rename?: string }
+  | { kind: 'ingest'; source: string; skill?: string; rename?: string; acceptFindings?: boolean }
   | { kind: 'keepInstalled'; name: string; path: string }
   | { kind: 'adopt'; name: string; path?: string }
   | { kind: 'requestDecision'; id: string; decision: 'approve' | 'deny'; answers?: string[]; reason?: string }
@@ -89,7 +96,7 @@ export type ActionPhase = 'idle' | 'editing' | 'previewing' | 'ready' | 'executi
 export interface ActionPreview { blocked?: boolean; plan: unknown[]; warnings: unknown[]; plan_ref: string; intent: ActionIntent; requested_mode?: string; invocation?: string[]; scan?: SkillScan; previous_targets?: string[]; adoption?: { adoptable: number; skipped: Array<{ name: string; reason: string }>; remaining: number } }
 export interface UpdateCheckSummary { total: number; checked: number; repos: string[]; errors: Array<{ code?: string; message: string }> }
 export interface ActionPreview { update?: UpdateCheckSummary }
-export interface ActionPreview { conflicts?: import('../importConflicts').ImportConflicts }
+export interface ActionPreview { items?: unknown[]; conflicts?: import('../importConflicts').ImportConflicts }
 export interface UpdateCheckRow { target: string; source?: string; from_version?: string; changed?: boolean; added_files?: number; changed_files?: number; removed_files?: number; scan?: SkillScan; resync_backups?: Array<{ target: string; backup_dir: string | null }> }
 export interface ActionReceipt { actions: unknown[]; warnings: unknown[]; errors: unknown[]; data?: Record<string, unknown> }
 

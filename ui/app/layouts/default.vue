@@ -6,6 +6,9 @@ const { collapsed, toggle } = useSidebarState()
 const route = useRoute()
 const connectOpen = ref(false)
 const helpOpen = ref(false)
+let connectInvoker: HTMLElement | null = null
+function openConnect(event: MouseEvent) { connectInvoker = event.currentTarget as HTMLElement; connectOpen.value = true }
+watch(connectOpen, async open => { if (!open) { await nextTick(); connectInvoker?.focus() } })
 let helpInvoker: HTMLElement | null = null
 function openHelp(event: MouseEvent) { helpInvoker = event.currentTarget as HTMLElement; helpOpen.value = true }
 watch(helpOpen, async open => { if (!open) { await nextTick(); helpInvoker?.focus() } })
@@ -20,8 +23,9 @@ const links = [
   { to: '/audit', label: 'Installations', icon: 'i-lucide-monitor' },
   { to: '/ingest', label: 'Inbox', icon: 'i-lucide-inbox' }
 ]
-const active = (to: string) => to === '/' ? route.path === '/' || route.path.startsWith('/skills/') : route.path === to
-const pageTitle = computed(() => route.path === '/skills/import' ? 'Bring installed Skills' : route.path.startsWith('/audit/') ? String(route.params.name || 'Compare Skill') : route.path.startsWith('/skills/') ? 'Skill details' : links.find(link => active(link.to))?.label || 'Pitbox')
+const inboxReview = computed(() => route.path === '/' && route.query.review === '1')
+const active = (to: string) => inboxReview.value ? to === '/ingest' : to === '/' ? route.path === '/' || route.path.startsWith('/skills/') : route.path === to
+const pageTitle = computed(() => inboxReview.value ? 'Inbox review' : route.path === '/skills/import' ? 'Bring installed Skills' : route.path.startsWith('/audit/') ? String(route.params.name || 'Compare Skill') : route.path.startsWith('/skills/') ? 'Skill details' : links.find(link => active(link.to))?.label || 'Pitbox')
 useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
 </script>
 
@@ -40,7 +44,7 @@ useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
           class="sb-nav-item"
           :class="{ 'is-active': active(link.to) }"
           :aria-label="link.label"
-          :aria-current="active(link.to) ? 'page' : undefined"
+          :aria-current="active(link.to) ? 'page' : 'false'"
         >
           <UIcon :name="link.icon" class="size-4" /><span class="sb-sidebar-label">{{ link.label }}</span>
         </NuxtLink>
@@ -48,7 +52,7 @@ useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
       </nav>
       <div class="sb-sidebar-footer">
         <UTooltip text="Guide and status legend" :disabled="!collapsed"><UButton icon="i-lucide-circle-help" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Guide and legend'" aria-label="Guide and status legend" @click="openHelp" /></UTooltip>
-        <UTooltip text="Connect agents" :disabled="!collapsed"><UButton icon="i-lucide-plug" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Connect agents'" aria-label="Connect agents" @click="connectOpen = true" /></UTooltip>
+        <UTooltip text="Connect agents" :disabled="!collapsed"><UButton icon="i-lucide-plug" color="neutral" variant="ghost" :label="collapsed ? undefined : 'Connect agents'" aria-label="Connect agents" @click="openConnect" /></UTooltip>
         <small class="sb-sidebar-label">Local workspace · Private by default</small>
       </div>
     </aside>
@@ -60,7 +64,7 @@ useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
           <UIcon name="i-lucide-hard-drive" class="size-4" />{{ chipText }}
         </div>
         <UColorModeButton color="neutral" variant="ghost" />
-        <UButton class="md:hidden" icon="i-lucide-plug" color="neutral" variant="ghost" aria-label="Connect agents" @click="connectOpen = true" />
+        <UButton class="md:hidden" icon="i-lucide-plug" color="neutral" variant="ghost" aria-label="Connect agents" @click="openConnect" />
       </header>
       <main :id="mainId" class="sb-main sb-page-container" tabindex="-1"><slot /></main>
     </div>

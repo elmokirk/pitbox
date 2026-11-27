@@ -1,4 +1,3 @@
-// Help and version output for the pitbox CLI.
 import fs from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {envelope,emit} from '../json-envelope.mjs';
@@ -58,7 +57,7 @@ const HELP_SECTIONS={
     ['sync [name]','Choose skills and harness targets in a terminal'],
     ['sync-all [--target id]','Preview/run a batch; --skills scopes selected names'],
     ['deactivate-selected --skills a,b','Remove selected Skills; --harness scopes folders; receipts support resume'],
-    ['activate <name>','Promote governed staged unit after reviewed plan'],
+    ['activate <name>','Review activation for one or more names, or use --library <id>'],
     ['pack list|show|create|update|delete','Curate private explicit Pack members'],
     ['pack export <name> --repo <owner>/<name> --out <dir>','Generate a standalone Skills repository and Claude marketplace'],
     ['requests list','List pending agent requests and proposals'],
@@ -67,7 +66,7 @@ const HELP_SECTIONS={
     ['harness sync','Preview/align installed harness skills'],
     ['deactivate <name>','Remove installations and disable the skill'],
     ['library list','List governed skill libraries'],
-    ['library install <id>','Scan and preview library members; --strict blocks high findings and missing/stale receipts']
+    ['library install <id>','Scan and preview library members; installation blocks unaccepted High findings']
   ],
   'Inspect & maintain':[
     ['registry check','Verify generated registry'],
@@ -93,6 +92,10 @@ const HELP_DETAILS={
   activate:[
     'pitbox activate <name> --json',
     'pitbox activate <name> --yes --expect <plan_ref>',
+    'pitbox activate <name...> --json',
+    'pitbox activate <name...> --yes --expect <plan_ref>',
+    'pitbox activate --library <id> --json',
+    'pitbox activate --library <id> --yes --expect <plan_ref>',
     'Review the preview and use its data.plan_ref to apply. --require-plan is not supported. Activation does not install the Skill.'
   ],
   edit:[
@@ -105,13 +108,13 @@ const HELP_DETAILS={
   harness:[
     'pitbox harness audit [--skill <name>] [--json]',
     '--skill reads one Skill without writing the global audit snapshot.',
-    'pitbox harness sync [--target <harness>] [--skill <name>] [--strict|--no-strict] [--json] [--yes]',
-    'Scan current Skills in the preview before aligning installations. --strict blocks high findings and missing/stale receipts.',
+    'pitbox harness sync [--target <harness>] [--skill <name>] [--strict|--no-strict] [--json] [--yes --expect <plan_ref>]',
+    'Scan current Skills before aligning installations. Apply blocks unaccepted High findings; --strict also requires current scan receipts.',
     '--no-strict overrides preferences.scan.strict. JSON previews and apply results include scan warnings.'
   ],
   library:[
     'pitbox library install <id> [--strict|--no-strict] [--json] [--yes]',
-    'Scan current members in the preview. --strict blocks high findings and missing/stale receipts; --no-strict overrides preferences.scan.strict.',
+    'Scan current members in the preview. Installation blocks unaccepted High findings. --strict also requires current scan receipts.',
     'JSON previews and apply results include scan warnings. Existing divergent copies still need separate review.',
     'Audit COVERAGE counts physical declared targets (shared agents counts once); DRIFT shows content or version differences.',
     'partial: installed in some declared targets; registry-only: no managed installation; ungoverned: not in the workspace.'
@@ -130,11 +133,12 @@ const HELP_DETAILS={
     'pack list|show|create|update|delete curate the workspace Pack definitions.'
   ],
   add:[
-    'pitbox add <source> [--skill <name> | -s <name>] [--rename <name>] [--install <targets|default>] [--strict] [--json] [--yes --expect <plan_ref>]',
+    'pitbox add <source> [--skill <name> | -s <name>] [--rename <name>] [--install <targets|default> | --accept-findings] [--strict] [--json] [--yes --expect <plan_ref>]',
     'Alias for ingest-from: owner/repo/skill selects the same Skill as --skill; conflicting selections are refused. Use a GitHub tree URL for deeper paths. JSON and non-terminal calls stage only unless --install is given.',
     'In a terminal, add offers activation and the existing sync target picker after staging (default yes). Decline to see the activate and sync commands for later.',
     '--install claude-code,agents reviews stage, activate and sync together; --install default uses enabled workspace targets. A value is required. Apply with --yes --expect <plan_ref>.',
-    'Scan gates remain in force. Success names the written workspace root and installed harness folders.'
+    '--accept-findings records explicit High-finding acceptance for the reviewed Inbox import. Preview with the flag and apply with --yes --expect; omit --install.',
+    'Activation and installation block unaccepted High findings. Success names the written workspace root and installed harness folders.'
   ],
   provenance:[
     'pitbox provenance set <name> --publication eligible --json',
@@ -180,7 +184,7 @@ const HELP_DETAILS={
       '<data.plan_ref> --yes --json.',
     'Targets: claude-code, agents, pi, opencode, cursor, github-copilot. Own folders appear when their harness config folder exists. Codex maps to agents.',
     '--replace-divergent previews in text or JSON and requires --expect on apply; it backs up the installed copy before replacement.',
-    'Scans current content; warns on missing or changed scan hashes. --strict blocks; pitbox scan <skill> records a new hash. --no-strict overrides the workspace default.'
+    'Sync warns on missing or changed scan hashes. --strict blocks those cases. Installation always blocks unaccepted High findings. Run pitbox scan <skill> after reviewing edits.'
   ],
   deactivate:[
     'pitbox deactivate <name> [--harness <id|agents>] [--json]',
@@ -191,15 +195,15 @@ const HELP_DETAILS={
     'pitbox ingest-from <source> [--skill <name> | -s <name>] [--rename <name>] [--category X] [--json]',
     'For a local UI: preview with --require-plan --json; execute with --require-plan --expect '+
       '<data.plan_ref> --yes --json. Fetched source must still match.',
-    'Every staged Skill is scanned. --strict blocks high findings and collisions; --no-strict overrides preferences.scan.strict.'
+    'Every imported Skill is scanned. --strict blocks unaccepted High findings and collisions. --accept-findings records a reviewed Inbox acceptance.'
   ],
   adopt:[
     'pitbox adopt <installed-name> [--json]',
-    'pitbox adopt --all [--json]: preview staging every ungoverned installed Skill (in-progress); byte-identical '+
+    'pitbox adopt --all [--json]: preview staging every ungoverned installed Skill (inbox); byte-identical '+
       'same-name copies collapse to one, divergent copies are skipped with a choose-one hint, and at most 500 Skills stage per run.',
     'For a local UI: preview with --require-plan --json; execute with --require-plan --expect '+
       '<data.plan_ref> --yes --json.',
-    'Both installed-name and --path forms scan every Skill before approval. --strict blocks high findings; --no-strict overrides the workspace default.'
+    'Use --accept-findings on the preview and reviewed apply to record explicit acceptance for Inbox import. --strict otherwise blocks High findings.'
   ],
   requests:[
     'pitbox requests show <id> [--diff] --json',
@@ -208,7 +212,7 @@ const HELP_DETAILS={
       '<data.plan_ref> --yes --json.',
     '--diff on show compares the proposed files with the Skill\'s current workspace copy (all added for a new Skill).',
     'Approval scans proposal files or the current sync-request Skill first. Approving a proposal writes its files into '+
-      'the Skill (new Skills stage as in-progress); a high scan finding blocks the apply unless --allow-findings records a reason. '+
+      'the Skill (new Skills stage as inbox); a high scan finding blocks the apply unless --allow-findings records a reason. '+
       'Other kinds record the decision and the receipt names the command to run next; --strict also blocks missing/stale sync-request receipts.'
   ],
   diff:[
@@ -229,7 +233,7 @@ const HELP_DETAILS={
     'pitbox sync-all [--skills <name,...>] [--target <harness,...>] [--json] [--yes]',
     'Selected skills require --expect <data.plan_ref> on initial execution.',
     '--status <run-id> reads a local receipt; --resume <run-id> retries incomplete batches.',
-    'Scans selected Skills and warns on missing or changed scan hashes. --strict blocks; --no-strict overrides the workspace default.'
+    'Installation blocks unaccepted High findings. --strict also checks for missing or changed scan hashes.'
   ],
   update:[
     'Preview prints source path, changed files, a short SKILL.md diff and workspace-newer or direction-unknown warnings; every installed-copy apply requires --yes --expect <data.plan_ref>. Multiple divergent harness sources require review.',
@@ -240,7 +244,7 @@ const HELP_DETAILS={
     'pitbox update --all --yes --expect <plan_ref> applies the checked batch; --no-sync leaves installed copies for later review.',
     'Batch high findings block before any updates unless --allow-findings <review-reason> is supplied on both check and apply.',
     'See docs/site/reference/update-all.md for batch scope and recovery.',
-    'The whole updated Skill is scanned. --strict blocks high findings; --no-strict overrides preferences.scan.strict.'
+    'Strict mode blocks High findings before the workspace update. Re-sync always blocks unaccepted High findings. --no-strict overrides the workspace setting.'
   ],
   search:[
     'pitbox search <query> [--all] [--library <id>] [--layer <layer>] [--json]',

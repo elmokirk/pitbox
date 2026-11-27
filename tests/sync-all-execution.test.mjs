@@ -2,8 +2,8 @@ import {describe,it,expect} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawn,spawnSync} from 'node:child_process';
-import {fileURLToPath} from 'node:url';
-import {createWorkspaceFixture} from './fixtures/workspace.mjs';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 function harnessRunner(root){
@@ -16,6 +16,46 @@ function harnessRunner(root){
 function invoke(root,env,...args){return spawnSync(process.execPath,[cli,'sync-all',...args],{encoding:'utf8',timeout:30000,env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...env}});}
 
 describe('resumable safe sync batches',()=>{
+  it.each(['sample-skill','sample-helper'])('refuses a confirmed batch after %s is turned Off',async name=>{
+    const root=createWorkspaceFixture();
+    try{
+      if(name==='sample-helper')nestHelperInBundle(root);
+      const runner=harnessRunner(root);
+      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...runner};
+      const args=['--skills','sample-skill','--target','agents'];
+      const preview=invoke(root,runner,...args,'--json');
+      expect(preview.status,preview.stdout+preview.stderr).toBe(0);
+      const {plan_ref}=JSON.parse(preview.stdout).data;
+      const program='Object.defineProperty(process.stdin,"isTTY",{value:true});await import(process.argv[1]);';
+      const child=spawn(process.execPath,['--input-type=module','-e',program,pathToFileURL(cli).href,'sync-all',...args],{env,stdio:['pipe','pipe','pipe']});
+      const result=await new Promise((resolve,reject)=>{
+        let stdout='',stderr='',confirmed=false;
+        child.stderr.on('data',chunk=>stderr+=chunk);
+        child.stdout.on('data',chunk=>{
+          stdout+=chunk;
+          if(confirmed||!stdout.includes('[y/N]'))return;
+          confirmed=true;
+          const off=spawnSync(process.execPath,[cli,'deactivate',name,'--yes','--json'],{env,encoding:'utf8',timeout:10000});
+          if(off.status!==0){child.kill();reject(new Error(off.stdout+off.stderr));return;}
+          child.stdin.end('y\n');
+        });
+        child.once('error',reject);
+        child.once('close',status=>resolve({status,stdout,stderr}));
+      });
+      expect(result.stdout,result.stderr).toContain('[y/N]');
+      expect(result.status).toBe(1);
+      expect(result.stderr).toMatch(/plan-stale.*sample-skill/i);
+      expect(result.stderr).toContain(name);
+      expect(result.stderr).toMatch(/preview again/i);
+      const apply=invoke(root,runner,...args,'--yes','--expect',plan_ref,'--json');
+      expect(apply.status,apply.stdout+apply.stderr).toBe(1);
+      expect(JSON.parse(apply.stdout).errors[0]).toMatchObject({
+        code:'plan-stale',message:expect.stringContaining(name),hint:expect.stringMatching(/preview again/i)
+      });
+      expect(fs.existsSync(runner.PITBOX_TEST_INVOCATIONS)).toBe(false);
+      expect(fs.existsSync(path.join(root,'.agents/skills/sample-skill'))).toBe(false);
+    }finally{fs.rmSync(root,{recursive:true,force:true});}
+  },30000);
   it('pauses after a bounded number of batches and resumes on Windows and POSIX',()=>{
     const root=createWorkspaceFixture();
     try{

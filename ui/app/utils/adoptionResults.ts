@@ -29,6 +29,7 @@ export function adoptionRows(
   source: any[],
   skipped: Array<{ name: string; reason: string }>,
   finished = false,
+  acceptsHigh = false,
 ): ImportRow[] {
   return [
     ...source
@@ -44,7 +45,7 @@ export function adoptionRows(
           if (node.scan?.summary?.high)
             affected.push(node.name || node.target || r.target);
           for (const finding of node.scan?.findings || []) {
-            const duplicate = findings.some(
+            const duplicate = findings.find(
               (previous) =>
                 (previous.member === (node === r ? undefined : node.name || node.target) || node !== r && previous.member === undefined && previous.file?.endsWith(`/${node.name}/${finding.file}`)) && previous.rule === finding.rule &&
                 previous.line === finding.line &&
@@ -53,10 +54,7 @@ export function adoptionRows(
                 (previous.file === finding.file ||
                   previous.file?.endsWith(`/${node.name}/${finding.file}`)),
             );
-            if (duplicate && node !== r) {
-              const previous = findings.find(f => f.rule === finding.rule && f.line === finding.line);
-              if (previous) previous.member = node.name || node.target;
-            }
+            if (duplicate && node !== r) duplicate.member = node.name || node.target;
             if (duplicate)
               summary[finding.severity] = Math.max(
                 0,
@@ -70,17 +68,18 @@ export function adoptionRows(
         const grouped: any[] = [];
         for (const finding of findings) {
           const previous = grouped.find(f => f.member === finding.member && findingReason(f) === findingReason(finding) && f.severity === finding.severity && (f.excerpt || f.message) === (finding.excerpt || finding.message));
-          if (previous) { previous.count++; if (finding.member) previous.member = finding.member; }
-          else grouped.push({ ...finding, count: 1 });
+          const location = { file: finding.file, line: finding.line };
+          if (previous) previous.locations.push(location);
+          else grouped.push({ ...finding, locations: [location] });
         }
         return {
           name: String(r.target || r.name || "Skill"),
           status:
-            r.error || summary.high
+            r.error || (summary.high && !acceptsHigh)
               ? "Blocked"
               : finished
-                ? "Added"
-                : "Will be added",
+                ? "Added to Inbox"
+                : summary.high ? "High findings" : "Will be added",
           reason: String(
             r.error ||
               (summary.high
@@ -109,7 +108,7 @@ export function adoptionRows(
 export function adoptionBuckets(rows: ImportRow[]) {
   return Object.fromEntries(
     [
-      "Added",
+      "Added to Inbox",
       "Outcome unknown",
       "Will be added",
       "Left out",

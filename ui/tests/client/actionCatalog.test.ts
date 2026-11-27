@@ -4,7 +4,7 @@ import { actionCatalog, missingFromRegistry, type SkillAction, type SkillActionS
 const skills: SkillActionSkill[] = [
   { name: 'alpha-skill', lifecycle: 'active' },
   { name: 'beta-skill', lifecycle: 'active' },
-  { name: 'candidate-skill', lifecycle: 'in-progress' },
+  { name: 'candidate-skill', lifecycle: 'inbox' },
 ]
 const activeNames = ['alpha-skill', 'beta-skill']
 

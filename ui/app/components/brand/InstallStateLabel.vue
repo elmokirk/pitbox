@@ -6,7 +6,7 @@ defineProps<{ chip: InstallChip; compact?: boolean }>()
 </script>
 <template>
   <UTooltip :text="chip.text">
-    <span class="install-state" role="img" :aria-label="chip.text" :data-state="chip.state" :data-shape="chip.state === 'unknown' ? 'outline' : INSTALLATION_STATES[chip.state].shape"><AgentTargetLabel :target="chip.harness" :compact="compact" /><span class="state-dot" aria-hidden="true">{{ chip.state === 'broken' || chip.state === 'invalid' ? '×' : '' }}</span></span>
+    <span data-testid="install-state-label" class="install-state" role="img" :aria-label="chip.text" :data-state="chip.state" :data-shape="chip.state === 'unknown' ? 'outline' : INSTALLATION_STATES[chip.state].shape"><AgentTargetLabel :target="chip.harness" :compact="compact" /><span class="state-dot" aria-hidden="true">{{ chip.state === 'broken' || chip.state === 'invalid' ? '×' : '' }}</span></span>
   </UTooltip>
 </template>
 <style scoped>

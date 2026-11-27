@@ -27,14 +27,14 @@ describe('proposal review and application',()=>{
       const result=f.approve(...args);expect(result.status).toBe(1);
       expect(result.body.errors[0].message).toMatch(field==='description: [broken'?/frontmatter.*description/s:/description must be a non-empty string/);
       expect(fs.readFileSync(f.file)).toEqual(before);
-      expect(fs.existsSync(path.join(f.root,'skills/in-progress/engineering/new-skill'))).toBe(false);
+      expect(fs.existsSync(path.join(f.root,'skills/inbox/engineering/new-skill'))).toBe(false);
     }
   });
   it('uses misc for a new proposal without a category',()=>{
     const f=fixture();delete f.draft.category;f.save();
     const preview=f.approve(),applied=f.approve('--yes','--expect',preview.body.data.plan_ref);
     expect(applied.status,applied.stdout).toBe(0);
-    expect(applied.body.data.applied.target).toBe('skills/in-progress/misc/new-skill');
+    expect(applied.body.data.applied.target).toBe('skills/inbox/misc/new-skill');
     expect(f.run('validate').status).toBe(0);
   });
   it('shows new-file diff and stages a new Skill after the exact reviewed plan',()=>{
@@ -45,8 +45,9 @@ describe('proposal review and application',()=>{
     expect(preview.body.plan[0].scan).toBeDefined();
     const applied=f.approve('--require-plan','--expect',preview.body.data.plan_ref,'--yes');
     expect(applied.status,applied.stdout).toBe(0);
-    expect(applied.body.data.applied).toMatchObject({new_skill:true,lifecycle:'in-progress',target:'skills/in-progress/engineering/new-skill'});
+    expect(applied.body.data.applied).toMatchObject({new_skill:true,lifecycle:'inbox',target:'skills/inbox/engineering/new-skill'});
     expect(fs.readFileSync(path.join(f.root,applied.body.data.applied.target,'references/new.txt'),'utf8')).toBe('new\n');
+    expect(fs.readFileSync(path.join(f.root,'skills/inbox/engineering/new-skill/skill.yaml'),'utf8')).toMatch(/^lifecycle: inbox$/m);
     expect(JSON.parse(fs.readFileSync(f.file)).status).toBe('approved');
   });
   it('updates in place, keeps lifecycle, bumps version, records scan and leaves installations unchanged',()=>{

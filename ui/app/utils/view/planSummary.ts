@@ -16,9 +16,9 @@ export function planSummary(value: unknown) {
     case 'pack-delete': return `Delete Pack ${target}; keep its Skills`
     case 'replace-divergent': return `Replace the installed ${name} in ${tool} with the workspace version; review the backup destination below`
     case 'apply': return `Apply reviewed files to ${target}: ${entry.detail || 'inspect the listed files'}`
-    case 'activate': return `Activate Skill ${target}`
+    case 'activate': return entry.enabled === true ? `Turn on Skill ${target} without installing it` : `Activate Skill ${target}`
     case 'provenance': return Array.isArray(entry.fields?.labels) ? `Set tags of ${target}: ${entry.fields.labels.join(', ') || 'no tags'}` : `Update provenance of ${target}`
-    case 'lifecycle': return `Stage Skill ${target} for review after removing its installations`
+    case 'lifecycle': return `Turn off Skill ${target} after removing its installations`
     case 'deinstall': case 'unsync': return `Remove Skill ${name} from ${tool}`
     case 'already-absent': return `Skill ${name} is already absent from ${tool}`
     case 'already-installed': return `Skill ${name} is already installed in ${tool}`

@@ -4,7 +4,6 @@ import ActionPlanDialog from '../actions/ActionPlanDialog.vue'
 import { useActionPlan } from '../../composables/useActionPlan'
 import { changedLabels, validateLabels, tagVocabulary, sessionTagVocabulary } from '../../utils/skillTags'
 import TagInput from './TagInput.vue'
-// Edit tags for one or many Skills: one row per Skill, plus "add to all"; one reviewed plan for every change.
 const props = defineProps<{ names: string[] }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [] }>()

@@ -33,6 +33,11 @@ it('records CLI, UI bridge and MCP attribution; approval and adopt retain their 
   writeSkill(path.join(f.home,'.claude/skills/adopt-history'),'adopt-history');
   f.apply(['adopt','adopt-history','--require-plan']);
   const added=manifest(f,'adopt-history').provenance_meta;
+  expect(added).toMatchObject({
+    upstream_name:'adopt-history',upstream_path:'.',declared_author:null,source_owner:null,
+    changed_at:null,prefix:null,source_digest:{algorithm:'sha256',value:expect.stringMatching(/^[a-f0-9]{64}$/)},
+    reviewed:{scan_fingerprint:expect.stringMatching(/^[a-f0-9]{64}$/)}
+  });
   expect(added.updated_at).toBe(added.ingested_at);
   expect(added.updated_by).toBe('cli');
   fs.appendFileSync(path.join(f.root,'registry/operations.jsonl'),JSON.stringify({ts:'2025-01-01T00:00:00Z',agent:'pitbox',command:'legacy',result:0})+'\n');

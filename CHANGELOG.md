@@ -6,6 +6,18 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Added
 
+- Mixed CLI updates and strict sync previews keep eligible Skills actionable and report each blocked Skill. Library install receipts reflect each destination. Import review shows redacted excerpts and offers a reload when a selected source changes.
+
+- Review installed Skills with severity totals, finding filters and per-Skill exclusion. Confirm once to add the selection to the Inbox. Reviewed intake can record explicit acceptance for exact bytes with `--accept-findings`. Stale reviews identify the affected selection and offer a catalog reload. Install and refresh recheck the reviewed bytes after backup.
+- Group Inbox Skills by library and review one activation for a library or selection, with individual results. In the CLI, use `activate <name...>` or `activate --library <id>` to preview the same batch operations.
+
+- Resolve Pitbox integration settings across global, project and local scopes. Preview scoped writes and use doctor to check the active binding.
+
+- Streamline Connect agents with branded setup guidance, a local server check with recovery hints, and configuration examples that use placeholders.
+
+- Record source provenance on intake and update, including the declared author, pre-prefix coordinates, source digest and scan fingerprint.
+- Show the declared author, verified source owner, Library, display-only prefix and source date in the Skills table and reader.
+- Add a synthetic UI capture harness for repeatable screenshots and `npm run test:ux` for browser checks of dialogs, journeys and design rules.
 - Import review: dedicated Review, Resolve and Confirm page with windowed rows and cancellable comparisons.
 - Group CLI scan findings by Skill with a summary, hidden counts, severity and sort filters. JSON adds suppression metadata; strict gates and scan receipts still cover all content.
 
@@ -23,6 +35,25 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Changed
 
+- Bind CLI sync reviews to the files each target copies and all inventoried bundle manifests. Update and snapshot restore also bind the workspace bundle manifests. Stale reviews return an actionable `plan-stale` diagnostic. Import review lists every location for repeated findings and includes those locations in the remaining count.
+- Keep reviewed batch activation under one workspace lock and queue local Skills reads around it. Use the install target's file set to verify staged copies, while checking the full source for High findings.
+- Show remaining import findings by severity, describe the risks of each High finding type, and report verified Library install destinations in the CLI summary.
+
+- Activation and installation block High findings without approval for the current bytes. Sync and Update report blocked installs alongside completed work.
+
+- Include per-Skill results in JSON receipts for bulk updates, intake, sync and removal. A partial receipt lists completed items alongside blocked or unsuccessful items and their recovery hints. Add rechecks the reviewed staged bytes before activation, and saved sync and removal receipts are validated and redacted before display.
+- Summarize complete, mixed and unsuccessful batch results in the local UI. Keep each affected Skill, its recovery hint and its code visible when intake exceeds scan limits or a reviewed plan changes. Report malformed Skill names with a fixed label in selection results.
+
+- Share diagnostic redaction across MCP, CLI errors, and the local UI. MCP redacts local paths in field names and values and omits the drift report hostname. The local CLI keeps actionable paths and masks credentials and untrusted source values. UI errors omit request data. Unexpected errors show a stable recovery message, and access denials provide a specific hint. Invalid manual update sources identify the `--from` option and explain how to fix it.
+
+- Reduce the local MCP catalog to eight tools. Use `lifecycle_request` with `action: "sync"` to queue installations for owner review and separate application. Retired calls return migration guidance. Invalid arguments identify the field before any request is queued.
+- Use Agent wording and shared agent marks across the local UI and product guides. Keep existing commands, configuration keys and install folders.
+- MCP registry search includes Inbox Skills and reports declared origin, verified global scope and distinct same-name copies identified without machine paths. Search skips Retired Skills and sanitizes legacy provenance. Skill detail continues to read the canonical workspace Skill.
+- Global deactivation removes verified agent copies and marks the retained Skill Off. Reactivation turns it on in place before a separate install review.
+- Bulk sync refuses stale plans when a selected Skill or bundle member goes Off. Global deactivation points to related copies that must be reviewed first. Pi and OpenCode Skill detail expose Off, and Pack export and update give a recovery hint when Off prevents export or rollout.
+
+- Inbox is the lifecycle for Skills awaiting activation. The CLI, MCP and workspace use `inbox`, and source drops go to `ingest/raw/`.
+
 - UI: default scans to High with counted lower-severity disclosure, session filter, file grouping and bounded excerpts; clarify known installation differences in the Skills banner and centralize readable status badge colours.
 - Keep guide tabs at a fixed height, move Origin into the Skills filters, and show installed agent counts with logos and a quiet snapshot age beside Refresh. Installation changes and failed checks retain visible warnings.
 - Adoption catalogs classify content independently of line endings and timestamps, with conflict summaries and newest-copy hints.
@@ -39,6 +70,21 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 - Restore the full "All your Skills. One home. Every agent." slogan and npm-first release instructions. Keep candidate archive installation in the installation guide, reserve npm and CI badges for the owner after publication, and define Pitbox once before explaining its interfaces.
 
 ### Fixed
+
+- Preserve Skills filters and selections when clearing them in Inbox review. Return keyboard focus to a neighbouring library when activating a selection removes a library.
+- Keep eligible Skills reviewable when another intake item has an invalid name, and keep unsafe names and nested paths out of scan-limit refusals.
+
+- Show the shared spinner during Check sources until the result or error appears. Connect agents distinguishes an interrupted server check from a server-reported block.
+
+- Keep reviewed update references stable across fresh GitHub clones and reject them when the source or resolved install destinations change. Refuse installation if a destination changes during confirmation for update or sync. Keep adoption references stable beside invalid archives and require a fresh preview when archive bytes change.
+- Return safe MCP errors for corrupt workspace data and rejected proposals, and redact percent-encoded local paths from error messages and hints.
+- Redact scheme-relative network paths with Windows shares ending in `$`, including dotted hosts, and keep ordinary scheme-relative web assets visible in MCP and UI output. Recognize URL userinfo in one-letter schemes and JSON-escaped URLs, mask credentials in Unicode-escaped JSON fields, and limit disabled-project MCP metadata to known binding sources.
+
+- Remove source URL queries and fragments from CLI retry commands and accept existing local provenance paths containing a hash.
+- MCP filesystem errors use `workspace-io-error` and keep machine paths private.
+- Before the first v0.1.0 publication, corrected the MCP `drift_report` contract for privacy by replacing machine-specific location fields with per-Skill opaque `copy_ids`.
+- Trim surrounding whitespace and reject unsafe source URLs before previewing or saving provenance.
+- Skills shows one loading state until the inventory, installations and Packs are ready, including on Refresh. The refresh result stays visible until dismissed. Clearing filters from an empty result returns keyboard focus to search. Turn-off confirmation names how many Skills will change.
 
 - Import preserves manual conflict choices during Select newest, prioritizes attention, restores keyboard focus, separates bundle findings, bounds caution memory and comparison responses, and distinguishes invalid selections from changed fingerprints.
 - Import comparisons keep surviving CLI processes in quarantined capacity slots, bound queue and execution to one deadline, validate memory-limited worker responses, distinguish cancellation, timeout and source changes, and avoid duplicate no-base diffs; catalog reason text belongs to the UI.
@@ -172,6 +218,8 @@ First public release: one local, Git-versioned workspace of Agent Skills, scanne
 
 - UI dev tooling: node-forge pinned to 1.4.3 (four advisories); remaining deepmerge advisory has no upstream fix and only affects the build.
 
+- Share diagnostic redaction across the CLI, the local UI and MCP. CLI recovery keeps useful local paths while masking credentials and untrusted input. The UI keeps paths in review fields and tooltips. MCP omits machine paths and the hostname from drift reports and uses opaque copy IDs.
+
 ### Added
 
 - Include third-party licence notices for the code bundled with the local UI.
@@ -179,9 +227,11 @@ First public release: one local, Git-versioned workspace of Agent Skills, scanne
 **CLI**
 
 - Create a workspace with `init`; bring in Skills from installed copies with `adopt`, or from GitHub, skills.sh, folders and archives with `add` and `ingest-from`.
-- Activate, update, sync and turn off Skills without deleting their workspace source. Install into Claude Code, Codex, Cursor, GitHub Copilot, OpenCode and Pi.
+- Add and adopt Skills into Inbox for review. Activate selected Skills with `activate <name...>` or an entire library with `activate --library <id>`. Turn a Skill Off to remove its verified agent copies while retaining the source. Reactivate it before reviewing another install. Install into Claude Code, Codex, Cursor, GitHub Copilot, OpenCode and Pi.
 - Search the registry, edit descriptions and text files, manage tags, and inspect overlapping triggers or duplicate Skills. Updated dates and actor labels record content changes; lifecycle and installation actions appear in the operations log.
-- Run `doctor` for setup checks, registry freshness, target access and recovery hints. Use the documented JSON envelope for scripts.
+- Run `doctor` for setup checks, registry freshness, target access and recovery hints. See the effective settings and which layer supplies them with `settings show --effective`. Preview settings changes before applying them.
+- Track declared authorship, verified upstream ownership, source revision and dates, and the reviewed content fingerprint on intake. Source updates refresh provenance while preserving the original import date.
+- Use structured error codes, reasons and recovery hints in CLI JSON, MCP and the local UI. Read per-item results for activation, intake, update, sync and removal, including completed items in a partial result.
 
 **Safety**
 
@@ -189,14 +239,17 @@ First public release: one local, Git-versioned workspace of Agent Skills, scanne
 - Explain skipped installs and replacement files and backups in text previews; name batch Skills, omit empty request fields, and show apply guidance only before an applicable change. Stale references name the fresh preview command.
 
 - Review write plans before confirming: every write command prints its plan and the exact command that applies it, and the generated registry stays current after each change. Risky operations require the matching `--expect PLAN_REF`; changed inputs require a fresh preview.
-- Scan Skills on ingest, adopt, update and before sync, with findings by file and line. High findings block batch updates unless explicitly reviewed with `--allow-findings` on check and apply. Scans are a tripwire, not a source review or proof of safety.
+- Scan Skills on ingest, adopt, update and before sync, with findings by file and line. Review and explicitly accept High findings for the exact bytes of an Inbox import with `--accept-findings`. Activation and installation block unaccepted High findings. Batch updates report blocked Skills alongside eligible updates and support a reviewed `--allow-findings` reason on check and apply. Scans flag patterns for human review.
+- Bind reviewed adoption and update plans to their source inputs, and install plans to the reviewed content and destination. A changed input or destination requires a fresh preview. Source URLs omit queries and fragments. URLs with embedded credentials are refused.
 - Back up copied installations before replacement or update; restore them after a failed external installation. Receipts list backups; retention keeps the latest three per Skill and target plus all backups younger than fourteen days.
 - Audit per-target drift, older copies, unversioned differences, external edits, invalid folders and broken links. Compare bounded file differences before choosing which copy to keep. Linked folders are aliases, not additional copies.
 - Keep local preferences, requests and logs private. Pack exports omit workspace manifests and actor labels. Local operations work offline; remote imports, source checks and installer downloads need network.
 
 **Agents and MCP**
 
-- Give agents local registry search, Skill detail, drift reports and Pack listings through the stdio Model Context Protocol (MCP) server. Registry and Skill detail reads reflect the current workspace and installations; drift reports read the audit snapshot.
+- Connect agents to eight local tools through the stdio Model Context Protocol (MCP), including registry search, Skill detail, drift reports and Pack listings. Search includes Inbox Skills, declares source origin and distinguishes same-name copies by opaque ID. Skill detail reads the canonical workspace entry. Drift reports read the audit snapshot.
+- Use `lifecycle_request` with `action` set to `sync` to queue an installation for owner review. Approval records the decision. The reviewed install runs separately. Retired tool names return migration guidance.
+- Disable Pitbox calls and reminders for a trusted `PITBOX_PROJECT` binding, or silence reminders alone. See [project opt-out](docs/site/how-to/turn-pitbox-off-for-one-project.md) and [how Pitbox works with agents](docs/site/guide/how-pitbox-works-with-agents.md).
 - Review agent proposals and lifecycle or installation requests in an owner-controlled queue. Proposal approval applies reviewed files, validates against the current registry baseline and keeps the version for identical content; material changes receive a patch bump. Other approvals require a separate reviewed action. Denials can include an owner reason, and agents can check pending, approved, denied or expired decisions by request ID, with original request reasons and completion derived from current state.
 - Preview MCP connections for Claude Code, Codex and OpenCode. Claude Code uses its user-scope CLI by default; project configuration is explicit.
 
@@ -211,18 +264,25 @@ First public release: one local, Git-versioned workspace of Agent Skills, scanne
 - Manage Skills and Packs across agents in one matrix, review exact changes, and retain per-item receipts. Fresh audit snapshots make the dialog quick to reopen; Refresh installed copies checks current folders on demand. Every write still re-checks current state.
 - Compare installed copies with clear target labels, including Codex legacy folders. Installation findings use shared coloured badges, icons and visible labels.
 - Review Inbox proposals with file differences, scan findings, questions and an optional denial reason. Approved actions stay visible until completed; today's completed decisions sit in a collapsed Done list.
-- Check upstream sources explicitly, inspect findings and backups, and apply a matching batch plan. Blocked Skills direct you to review findings before proceeding.
+- Open **To review** for Inbox Skills grouped by library, with search and filters. Review an entire library or a selection and see the result for each Skill.
+- In **Bring installed Skills…**, compare copies, filter findings by Skill or severity, and leave out individual Skills. Review the risks before accepting High findings. Repeated excerpts show every file and line. The receipt links to Inbox, where activation is a separate action.
+- Show declared author, verified owner, library, prefix and source date in Skills and the reader. See source folder details on demand.
+- Check upstream sources with a visible waiting state. Inspect findings and backups, apply a matching update plan, and see completed and blocked Skills in the same result.
+- Open **Connect agents** to check the local MCP server and find setup steps. The dialog distinguishes an interrupted check from a server-reported block. The app and guides use consistent Agent wording.
+- Show the inventory and installation data together after loading. Empty results offer filter recovery, and receipts remain visible while the inventory refreshes.
 
 **Packs**
 
 - Curate private member lists with revision checks and reviewed create, update and delete actions.
 - Export an audited, standalone Skill repository with pinned external references, a Claude Code marketplace and drift checks. Recipients can install with `npx skills add` or the marketplace without Pitbox.
 
+### Documentation
+
+- Follow the agent guide for registry discovery and reviewed installation requests. The public roadmap distinguishes shipped capabilities from planned work.
+
 ### Known limitations
 
 - Pitbox v0.1 is not manually tested on macOS; the CI configuration includes macOS tests.
 - Scanning does not measure whether a Skill improves an agent's results. Skill Lab is outside the v0.1 npm package.
 - Manage in agents may show a snapshot up to five minutes old; refresh it to inspect external changes. Missing or stale snapshots require a full audit.
-- The UI has no scan override or per-Skill batch selection. The update command supports `--allow-findings` only with `--all`.
-
-- Import review: readable difference column, separate Resolve action, blocked reasons, counted controls and attention-first confirmation without zero-count severity badges. Regression coverage pins Copy N relative to Copy 1.
+- The UI supports High acceptance during Inbox import. For a batch update override, use `update --all --allow-findings` from the CLI. Host-side removal of Pitbox tools from an agent's catalog is outside v0.1.

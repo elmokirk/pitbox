@@ -9,8 +9,9 @@ navigation:
 # Skill change history
 
 Open the Skills column picker and enable **Updated** and **Updated by**. Updated
-sorts by date; Updated by sorts and filters by actor. The Skill page shows the last
-change. Registry JSON and the MCP `skill_detail` tool expose `updated` and
+sorts by date; Updated by sorts and filters by actor. For the upstream change
+or import date in the Skill reader, see [Source provenance](../reference/source-provenance.md).
+Registry JSON and the MCP `skill_detail` tool expose `updated` and
 `updated_by`. Older Skills fall back to their added date and show
 `unknown (before v0.1)` when the actor was not recorded.
 

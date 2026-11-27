@@ -65,7 +65,7 @@ const action = useActionPlan(async () => { await refresh(); await refreshDiff();
           <UButton to="/audit" label="Decide later" color="neutral" variant="outline" />
           <UButton v-if="row.registry?.lifecycle" :to="`/skills/${name}?manage=1`" label="Remove through Manage in agents" color="neutral" variant="outline" />
         </div>
-        <p v-if="row.registry?.lifecycle" class="text-sm text-muted">Keeping the workspace version previews a replacement and its backup folder before confirmation. Keeping this installed version previews a workspace update, version bump and scan. Lifecycle stays unchanged; installed copies are left for a separate installation plan.</p>
+        <p v-if="row.registry?.lifecycle" class="text-sm text-muted">Keeping the workspace version previews a replacement and its backup folder before confirmation. Keeping this installed version previews a workspace update, version bump and scan. Skill status stays unchanged; installed copies are left for a separate installation plan.</p>
         <p v-if="row.registry?.lifecycle && !target" class="text-sm text-muted">This copy is outside the supported install target folders. Replacement is unavailable.</p>
       </template>
     </template>

@@ -27,7 +27,7 @@ it.each([new Error('connection lost'), {statusCode:500}, {statusCode:422}])('ren
 })
 it('keeps known partial receipt results and marks missing rows unknown', async () => {
  const html=await render(Table,{plan:{plan:[pending,{...pending,target:'missing'}]},receipt:{actions:[pending],data:{adopted:1},errors:[]}})
- expect(html).toContain('Outcome unknown');expect(html).toContain('missing');expect(html).toContain('1 Added')
+ expect(html).toContain('Outcome unknown');expect(html).toContain('missing');expect(html).toContain('Added to Inbox');expect(html).toContain('Check Skills before starting another review.')
 })
 it('blocks execution of a blocked plan and reload discards a mid-flow plan', async () => {
  const fetch=vi.fn().mockResolvedValueOnce({intent:{kind:'adoptSelected',sourceIds:['a']},plan_ref:'a',plan:[pending],blocked:true}).mockResolvedValueOnce({complete:true,units:[]})

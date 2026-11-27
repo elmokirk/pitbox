@@ -27,7 +27,7 @@ it('rejects above the full confirmation budget in actionArgs before any CLI scan
   const args = await actionArgs({ kind: 'adoptSelected', sourceIds: ids(limit) })
   expect(args.args).toEqual(['adopt', '--all', '--sources', ids(limit).join(','), '--strict'])
   if (limit < 500) await expect(actionArgs({ kind: 'adoptSelected', sourceIds: ids(limit + 1) })).rejects.toMatchObject({ statusCode: 400, message: expect.stringMatching(new RegExp(`${limit}.*smaller batch`, 'i')) })
-  expect(fs.existsSync(path.join(root, 'skills/in-progress'))).toBe(false)
+  expect(fs.existsSync(path.join(root, 'skills/inbox'))).toBe(false)
 })
 
 it.skipIf(process.platform !== 'win32')('launches preview and confirmation at the native Windows boundary for short and long spaced owned paths', async () => {

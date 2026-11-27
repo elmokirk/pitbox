@@ -2,7 +2,6 @@ import { actionError } from '#shared/actionError'
 
 const reported = new WeakSet<object>()
 
-/** Keep inline errors at the call site and give the same message to the toaster. */
 export function useFeedback() {
   const toast = useToast()
   return {

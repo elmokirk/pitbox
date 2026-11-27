@@ -13,10 +13,10 @@ beforeEach(()=>{
   const seed=createWorkspaceFixture();
   try{
     const manifest=YAML.parse(fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/skill.yaml'),'utf8'));
-    Object.assign(manifest,{name:'demo',lifecycle:'in-progress',summary:'A manifest summary',provenance_meta:{origin_url:'https://example.invalid/source'}});
-    put(path.join(root,'skills/in-progress/demo/skill.yaml'),YAML.stringify(manifest));
+    Object.assign(manifest,{name:'demo',lifecycle:'inbox',summary:'A manifest summary',provenance_meta:{origin_url:'https://example.invalid/source'}});
+    put(path.join(root,'skills/inbox/demo/skill.yaml'),YAML.stringify(manifest));
   }finally{fs.rmSync(seed,{recursive:true,force:true});}
-  put(path.join(root,'skills','in-progress','demo','SKILL.md'),'---\nname: demo\ndescription: Original description\nmetadata: {author: example, version: 1.0.0, schema_version: 1}\n---\n# Original\n');
+  put(path.join(root,'skills','inbox','demo','SKILL.md'),'---\nname: demo\ndescription: Original description\nmetadata: {author: example, version: 1.0.0, schema_version: 1}\n---\n# Original\n');
   vi.stubEnv('PITBOX_ROOT',root);vi.stubEnv('HOME',temp);vi.stubEnv('USERPROFILE',temp);vi.resetModules();
   vi.stubGlobal('defineEventHandler',handler=>handler);
   vi.stubGlobal('getRequestHeader',(event,key)=>event.headers[key]);
@@ -37,7 +37,7 @@ it('UI stages bounded content under registry/_edits, deletes it, and applies onl
   expect(fs.readdirSync(path.join(root,'registry','_edits'))).toEqual([]);
   const result=await execute(event({intent,plan_ref:plan.plan_ref}));
   expect(result.errors).toEqual([]);expect(result.data.installed_targets).toEqual([]);
-  expect(YAML.parse(fs.readFileSync(path.join(root,'skills/in-progress/demo/skill.yaml'),'utf8')).provenance_meta).toMatchObject({updated_by:'pitbox-ui',updated_at:expect.any(String)});
+  expect(YAML.parse(fs.readFileSync(path.join(root,'skills/inbox/demo/skill.yaml'),'utf8')).provenance_meta).toMatchObject({updated_by:'pitbox-ui',updated_at:expect.any(String)});
   expect(fs.readdirSync(path.join(root,'registry','_edits'))).toEqual([]);
 });
 it('UI rejects path traversal, binary bytes, oversized text, unknown fields and remote writes',async()=>{
@@ -49,7 +49,7 @@ it('UI rejects path traversal, binary bytes, oversized text, unknown fields and 
   expect(fs.existsSync(path.join(root,'registry','_edits'))).toBe(false);
 });
 it('detail reads trigger fields, manifest summary and provenance from the governed bytes',async()=>{
-  put(path.join(root,'registry','install-status.json'),JSON.stringify({generated:new Date().toISOString(),skills:[{name:'demo',description:'Stale description',author:'example',path:'skills/in-progress/demo'}]}));
+  put(path.join(root,'registry','install-status.json'),JSON.stringify({generated:new Date().toISOString(),skills:[{name:'demo',description:'Stale description',author:'example',path:'skills/inbox/demo'}]}));
   vi.stubGlobal('getQuery',()=>({name:'demo'}));
   const detail=(await import('../ui/server/api/skill-detail.get.ts')).default;
   expect(await detail(event({}))).toMatchObject({trigger_name:'demo',description:'Original description',summary:'A manifest summary',source_url:'https://example.invalid/source'});
