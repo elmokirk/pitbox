@@ -60,7 +60,7 @@ it('reuses the reference across unchanged GitHub previews and accepts it on appl
     expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     expect(JSON.parse(applied.stdout).data).toMatchObject({changed:false,plan_ref:second.plan_ref});
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it('refuses an unchanged preview reference after the upstream source changes',()=>{
   const f=fixture();
@@ -78,7 +78,7 @@ it('refuses an unchanged preview reference after the upstream source changes',()
     }));
     expect(fs.readFileSync(f.local,'utf8')).toBe(before);
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it('requires a fresh update preview when installed targets resolve under another home',()=>{
   const f=isolatedCli();
@@ -114,7 +114,7 @@ it('requires a fresh update preview when installed targets resolve under another
     expect(fs.readFileSync(path.join(other,'SKILL.md'),'utf8')).toContain('Revised instructions.');
     expect(fs.readFileSync(path.join(installed,'SKILL.md'),'utf8')).toBe(before);
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it('keeps adopt references stable beside invalid archives and refuses changed archive bytes',()=>{
   const f=isolatedCli();
@@ -142,7 +142,7 @@ it('keeps adopt references stable beside invalid archives and refuses changed ar
     expect(applied.ok).toBe(true);
     expect(applied.actions).toContainEqual(expect.objectContaining({target:'example-tool'}));
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it.each(['update','sync'])('refuses to install after %s confirmation retargets the destination',command=>{
   const f=isolatedCli();
@@ -191,7 +191,7 @@ readline.createInterface=()=>{
     if(command==='update')expect(result.stderr).toContain('Run pitbox sync example-tool');
     expect(files.map(file=>fs.readFileSync(file,'utf8'))).toEqual(before);
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it.each(['add junction','add same path','add after staging','library --yes','harness sync','sync-all'])('preserves both targets when %s changes the reviewed destination',scenario=>{
   const f=isolatedCli();
@@ -260,7 +260,7 @@ if(${library||afterStaging}){
     expect(result.stderr).not.toMatch(/(?:[a-z]:[\\/]|[a-z]%3a|file:\/\/)/i);
     for(const dir of samePath?[original,first]:[first,second])expect(fs.readdirSync(dir)).toEqual([]);
   }finally{f.cleanup();}
-},60000);
+},120000);
 
 it.each(['sync','sync-all'])('%s fails external verification and restores the reviewed copy when the installer retargets the junction',command=>{
   const f=isolatedCli();
@@ -316,4 +316,4 @@ fs.symlinkSync(${JSON.stringify(second)},${JSON.stringify(destination)},'junctio
     expect(fs.readFileSync(oldFile,'utf8')).toBe(before);
     expect(fs.readFileSync(secondFile,'utf8')).toBe(secondBefore);
   }finally{f.cleanup();}
-},60000);
+},120000);

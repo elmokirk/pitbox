@@ -14,7 +14,8 @@ export default defineConfig({
     maxWorkers: 4,
     setupFiles: ['tests/setup-home.mjs'],
     // One generous limit: most tests spawn the CLI, and CI runners on Windows/macOS are slow.
-    testTimeout: 30000,
+    // Hosted Windows runners measured 4-5x slower than a local Windows machine (13 s locally, >60 s on CI).
+    testTimeout: process.env.CI&&process.platform==='win32'?120000:30000,
     // Setup hooks export or pack the product (spawn timeouts up to 180 s); the 10 s default fails under load.
     hookTimeout: 180000,
     // `npm run test:gate` runs only the publish gate (tests/*.gate.mjs). Every other run, including the

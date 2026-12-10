@@ -32,7 +32,7 @@ require('node:module').syncBuiltinESMExports();
 const PYTHON=/(^|[\s\\/"'])(python[\d.]*|py)(\.exe)?(?=$|[\s"'])/i;
 // Match the command launched by npx, including npm's POSIX quoting and Windows shell wrapper.
 // The npx parent alone (skills@1.7.4 add) does not prove its children inherited instrumentation.
-const SKILLS_ADD=/^spawn (?:sh -c |(?:[A-Za-z]:[\\/][^\s"']*[\\/])?cmd\.exe \/d \/s \/c )?(?:skills|'skills'|"skills") add(?: |$)/i;
+const SKILLS_ADD=/^spawn (?:sh -c |(?:[A-Za-z]:[\\/][^\s"']*[\\/])?cmd\.exe \/d \/s \/c )?(?:skills|'skills'|"skills"|\^"skills\^") add(?: |$)/i;
 
 const listing=dir=>fs.readdirSync(dir,{recursive:true}).map(String).sort();
 
