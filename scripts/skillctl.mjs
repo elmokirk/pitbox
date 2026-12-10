@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import './lib/canonical-temp.mjs';
 import {operationBusy,operationSummary,readOperations,readOperationState} from './lib/operations.mjs';
 import module from 'node:module';
 if(!process.env.NODE_DISABLE_COMPILE_CACHE)module.enableCompileCache?.();
