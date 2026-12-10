@@ -3,6 +3,7 @@
 > One local, Git-versioned workspace of Agent Skills, synced into Claude Code, Codex, Grok Build, OpenCode and Pi. Every Skill is scanned on ingest, adopt and update, and before sync. Local-first, MIT, no telemetry, no accounts.
 
 Pitbox is a command-line tool for managing agent Skills. This index is for coding agents and LLMs; every link is relative to this file.
+Website and hosted docs: https://www.pitbox.space (full text: https://www.pitbox.space/llms-full.txt). Source: https://github.com/elmokirk/pitbox.
 
 - [Agent setup: start here](docs/site/getting-started/agent-setup.md): install and set up Pitbox safely for your user
 - [AGENTS.md](AGENTS.md): how agents develop Pitbox in this repository

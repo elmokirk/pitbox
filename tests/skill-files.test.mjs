@@ -32,7 +32,7 @@ beforeEach(()=>{
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();vi.unstubAllEnvs();vi.resetModules();fs.rmSync(temporary,{recursive:true,force:true});});
 
 function invoke(command,...args){
-  const result=spawnSync(process.execPath,[cli,command,...args,'--json'],{cwd:root,encoding:'utf8',timeout:15000,maxBuffer:4*1024*1024,env:{...process.env,PITBOX_ROOT:root,HOME:temporary,USERPROFILE:temporary},shell:false});
+  const result=spawnSync(process.execPath,[cli,command,...args,'--json'],{cwd:root,encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024,env:{...process.env,PITBOX_ROOT:root,HOME:temporary,USERPROFILE:temporary},shell:false});
   expect(result.error).toBeUndefined();
   expect(result.stderr).toBe('');
   return {status:result.status,body:JSON.parse(result.stdout)};

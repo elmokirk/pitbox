@@ -218,7 +218,7 @@ describe('npm release configuration',()=>{
     expect(pkg.keywords).toEqual(['agent-skills','claude-code','codex','cursor','mcp','skills','pi-package']);
     expect(pkg.publishConfig).toEqual({access:'public',provenance:true});
     expect(pkg.repository).toEqual({type:'git',url:'git+https://github.com/elmokirk/pitbox.git'});
-    expect(pkg.homepage).toBe('https://github.com/elmokirk/pitbox#readme');
+    expect(pkg.homepage).toBe('https://www.pitbox.space');
     expect(pkg.bugs).toEqual({url:'https://github.com/elmokirk/pitbox/issues'});
   });
 
