@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {pathToFileURL} from 'node:url';
 import {afterEach,expect,it} from 'vitest';
 import {cli,isolatedCli} from './fixtures/isolated-cli.mjs';
+import {readYaml,writeYaml} from '../scripts/lib/workspace.mjs';
 
 const fixtures=[];
 afterEach(()=>{for(const f of fixtures.splice(0))f.cleanup();});
@@ -13,14 +14,15 @@ const snapshot=dir=>fs.readdirSync(dir,{recursive:true}).filter(file=>fs.lstatSy
 it('doctor reports health checks and hints without modifying workspace or HOME',()=>{
   const f=fixture();f.apply(['registry','build']);
   const before=[snapshot(f.root),snapshot(f.home)];
-  const doctor=f.run(['doctor']);
+  const doctor=f.run(['doctor','--verbose']);
   expect(doctor.data.checks).toEqual(expect.arrayContaining([
     expect.objectContaining({id:'workspace',status:'pass'}),
     expect.objectContaining({id:'registry',status:'pass'}),
     expect.objectContaining({id:'mcp',status:'pass'}),
     expect.objectContaining({id:'packs',status:'info'})
   ]));
-  expect(doctor.data.checks.filter(check=>check.id.startsWith('target:'))).toHaveLength(6);
+  expect(doctor.data.checks.filter(check=>check.id.startsWith('target:')).map(check=>check.id))
+    .toEqual(['target:claude-code','target:agents','target:pi','target:opencode','target:cursor']);
   for(const check of doctor.data.checks)expect(check.hint).toEqual(expect.any(String));
   expect([snapshot(f.root),snapshot(f.home)]).toEqual(before);
 });
@@ -52,14 +54,35 @@ it('doctor fails for a target whose folder is a file',()=>{
 });
 
 it('doctor treats new shared folders and uninstalled harnesses as notes',()=>{
-  const f=fixture(),checks=f.run(['doctor']).data.checks;
+  const f=fixture(),checks=f.run(['doctor','--verbose']).data.checks;
   for(const id of ['agents','claude-code'])expect(checks).toContainEqual(expect.objectContaining({id:`target:${id}`,status:'info',message:'Folder absent; created on first sync'}));
-  for(const agent of ['Pi','OpenCode','Cursor','GitHub Copilot'])expect(checks).toContainEqual(expect.objectContaining({status:'info',message:`${agent} not installed; skipped`}));
+  for(const agent of ['Pi','OpenCode','Grok Build'])expect(checks).toContainEqual(expect.objectContaining({status:'info',message:`${agent} not installed; skipped`}));
 });
 
 it('doctor keeps optional own folder notes when the harness config exists',()=>{
   const f=fixture();fs.mkdirSync(path.join(f.home,'.pi'));
-  expect(f.run(['doctor']).data.checks).toContainEqual(expect.objectContaining({id:'target:pi',status:'info',message:'Optional own folder absent; this agent reads ~/.agents/skills (General agents)'}));
+  expect(f.run(['doctor','--verbose']).data.checks).toContainEqual(expect.objectContaining({id:'target:pi',status:'info',message:'Optional own folder absent; this agent reads ~/.agents/skills (General agents)'}));
+});
+
+it.each(['registry','manifest'])('doctor warns once about a retired target listed only in the %s',source=>{
+  const f=fixture();
+  expect(f.run(['doctor']).warnings).not.toContainEqual(expect.objectContaining({type:'retired-target'}));
+  if(source==='registry'){
+    const defaults=fs.readFileSync(new URL('../registry/harnesses.yaml',import.meta.url),'utf8');
+    fs.writeFileSync(path.join(f.root,'registry/harnesses.yaml'),defaults.trimEnd()+'\n  github-copilot: {enabled: false}\n');
+  }else{
+    const file=path.join(f.root,'skills/active/meta/pitbox/skill.yaml');
+    const manifest=readYaml(file);
+    manifest.targets.push('github-copilot');
+    writeYaml(file,manifest);
+    fs.writeFileSync(path.join(f.root,'registry/skills.yaml'),'product: pitbox\nskills: []\n');
+  }
+  const result=f.run(['doctor']);
+  const warnings=result.warnings.filter(({message})=>/copilot/i.test(message));
+  expect(warnings).toEqual([{type:'retired-target',message:expect.stringContaining('removed in v0.1.0'),hint:expect.stringContaining('registry/harnesses.yaml')}]);
+  expect(result.data.checks.filter(({id})=>id==='retired-target')).toEqual([
+    expect.objectContaining({status:'warn',message:warnings[0].message})
+  ]);
 });
 
 it.each(['agents','claude-code'])('first native sync creates the absent %s folder',target=>{

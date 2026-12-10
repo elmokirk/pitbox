@@ -1,5 +1,6 @@
 node_modules/
 tests/stress/results/
+ui/test-results/
 dist/
 .DS_Store
 *.log
@@ -33,3 +34,6 @@ registry/packs.yaml
 # Incoming MCP requests are private runtime state, not product commits.
 # Removing them from the index does not erase historical private Git objects.
 registry/_requests/
+
+# Local model transcripts and fixture file trees.
+/evidence/

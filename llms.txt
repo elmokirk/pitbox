@@ -1,12 +1,15 @@
 # Pitbox
 
-> One local, Git-versioned workspace of Agent Skills, synced into Claude Code, Copilot, Codex, Cursor, OpenCode and Pi. Every Skill is scanned on ingest, adopt and update, and before sync. Local-first, MIT, no telemetry, no accounts.
+> One local, Git-versioned workspace of Agent Skills, synced into Claude Code, Codex, Grok Build, OpenCode and Pi. Every Skill is scanned on ingest, adopt and update, and before sync. Local-first, MIT, no telemetry, no accounts.
 
 Pitbox is a command-line tool for managing agent Skills. This index is for coding agents and LLMs; every link is relative to this file.
 
 - [Agent setup: start here](docs/site/getting-started/agent-setup.md): install and set up Pitbox safely for your user
 - [AGENTS.md](AGENTS.md): how agents develop Pitbox in this repository
 - [Quickstart](docs/site/getting-started/quickstart.md): stage a Skill and inspect an active installation
+- [Core concepts](docs/site/guide/core-concepts.md): Source (where a Skill came from), Bundle (a Skill with nested Skills) and Pack (your own collection)
+- [Install a Skill library](docs/site/how-to/install-a-skill-library.md): import, review and install a whole Source in one plan, asking the owner before accepting High findings
+- [Remove a Skill](docs/site/how-to/remove-a-skill.md) and [Publish a Pack](docs/site/how-to/publish-a-pack.md): reviewed removal and private-by-default publishing
 - [Workspaces](docs/site/guide/workspaces.md): choose one workspace or switch safely between separate collections
 - [MCP tools](docs/site/reference/mcp-tools.md): the stdio MCP server tools an agent can call
 - [JSON contract](docs/site/reference/json-contract.md): the --json envelope, exit codes and the plan_ref flow

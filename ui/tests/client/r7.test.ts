@@ -8,7 +8,7 @@ import { INSTALLATION_STATES } from '../../app/utils/installationHealth'
 import type { AuditSkill } from '../../shared/types/pitbox'
 
 const source = (file: string) => readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8')
-const visible = { agents: ['codex', 'cursor', 'github-copilot', 'opencode', 'pi'], pi: ['pi'], cursor: ['cursor'], 'claude-code': ['claude-code'] }
+const visible = { agents: ['codex', 'cursor', 'opencode', 'pi'], pi: ['pi'], cursor: ['cursor'], 'claude-code': ['claude-code'] }
 const row = (targets: Record<string, string>, declared: string[]): AuditSkill => ({
   name: 'demo', status: 'partial', kind: {}, registry: { lifecycle: 'active', targets: declared },
   targets: Object.fromEntries(Object.entries(targets).map(([id, kind]) => [id, { kind, visible_to: visible[id as keyof typeof visible] }]))

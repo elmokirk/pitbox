@@ -4,7 +4,7 @@ description: "Maintain Pitbox product documentation as part of every change: upd
 metadata:
   author: pitbox
   version: 1.0.0
-  schema_version: 1
+  pitbox_schema_version: "1"
 ---
 
 # Pitbox Docs

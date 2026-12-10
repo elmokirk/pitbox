@@ -15,6 +15,7 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
   Object.assign(process.env,f.env,{PITBOX_ROOT:root});
   try{
     f.env.PITBOX_ROOT=root;
+    fs.appendFileSync(path.join(root,'skills/active/meta/sample-skill/skill.yaml'),'\nenabled: false\n');
     f.run(['registry','report']);
     const events={},tools=[];
     const {default:extension}=await import('../../plugins/pi/extensions/pitbox.js');
@@ -22,13 +23,14 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
     const prompt=await events.before_agent_start({systemPrompt:'Existing prompt'});
     expect(prompt.systemPrompt).toContain('Existing prompt\n\nBefore non-trivial tasks, search the Pitbox registry');
     expect(prompt.systemPrompt).toContain('pitbox_search, then pitbox_skill_detail');
-    expect(prompt.systemPrompt).toContain('preview `pitbox add <source>`');
+    expect(prompt.systemPrompt).toContain('preview `pitbox add <src> --install <targets>`');
     expect(prompt.systemPrompt).toContain('confirm before `--yes --expect <plan_ref>`');
     expect(prompt.systemPrompt).toContain('ask before falling back');
     const search=await tools.find(t=>t.name==='pitbox_search').execute('id',{query:'sample',k:2},undefined,undefined,{cwd:f.base});
     expect(JSON.parse(search.content[0].text).command).toBe('search');
     const detail=await tools.find(t=>t.name==='pitbox_skill_detail').execute('id',{name:'sample-skill'},undefined,undefined,{cwd:f.base});
     const expected=JSON.parse(f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'sample-skill'}}}])[0].result.content[0].text);
+    expect(JSON.parse(detail.content[0].text)).toMatchObject({name:'sample-skill',enabled:false});
     expect(JSON.parse(detail.content[0].text)).toEqual(expected);
     const config=JSON.parse(fs.readFileSync(path.join(repo,'plugins/codex/mcp.json'),'utf8'));
     const request=JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{clientInfo:{name:'plugin-test'}}})+'\n';
@@ -57,7 +59,9 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
       process.execPath=path.join(f.base,'opencode.exe');
       expect(JSON.parse(await plugin.tool.pitbox_search.execute({query:'sample',k:2})).command).toBe('search');
     }finally{process.execPath=nodeExecutable;}
-    expect(JSON.parse(await plugin.tool.pitbox_skill_detail.execute({name:'sample-skill'}))).toEqual(expected);
+    const openCodeDetail=JSON.parse(await plugin.tool.pitbox_skill_detail.execute({name:'sample-skill'}));
+    expect(openCodeDetail).toMatchObject({name:'sample-skill',enabled:false});
+    expect(openCodeDetail).toEqual(expected);
     expect(JSON.parse(await plugin.tool.pitbox_skill_detail.execute({name:'missing'})).error).toContain('unknown skill');
     expect(fs.existsSync(path.join(f.home,'.agents/skills'))).toBe(false);
   }finally{

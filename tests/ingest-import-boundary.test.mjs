@@ -137,15 +137,15 @@ it.each([
   }finally{f.cleanup();}
 });
 
-it.each(['text','json','cancel','scan-failure'])('prepares a rootless bundle only in a disposable copy (%s)',mode=>{
+it.each(['text','json','cancel','scan-failure'])('prepares a rootless Source only in a disposable copy (%s)',mode=>{
   const f=fixture({unsafe:mode==='scan-failure'});
   try{
     const result=f.run('rootless',mode==='json'?['--json']:mode==='scan-failure'?['--strict']:[],mode==='cancel'?{BOUNDARY_CANCEL:'1'}:{});
     expect(result.status,result.stdout+result.stderr).toBe(mode==='scan-failure'?1:0);
-    if(mode==='text')expect(result.stdout).toContain('Generated bundle root:');
+    if(mode==='text')expect(result.stdout).not.toContain('Generated bundle root');
     if(mode==='json')expect(JSON.parse(result.stdout).plan.filter(item=>item.type==='stage')).toHaveLength(2);
     if(mode==='cancel')expect(f.events().filter(event=>event.type==='question').map(event=>event.question)).toEqual([
-      expect.stringContaining('Choice'),expect.stringContaining('Prefix'),expect.stringContaining('Stage')]);
+      expect.stringContaining('Stage')]);
     if(mode==='scan-failure')expect(result.stdout+result.stderr).toMatch(/prompt-injection|high finding/i);
     f.unchanged();
   }finally{f.cleanup();}
@@ -161,7 +161,7 @@ it.each(['nested/ordinary-skill',String.raw`nested\ordinary-skill`])('imports an
     const applied=f.run(subPath,[...args,'--yes','--expect',plan.data.plan_ref]);
     expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     expect(JSON.parse(applied.stdout).actions[0].target).toBe('ordinary-skill');
-    const manifest=fs.readFileSync(path.join(f.root,'skills/in-progress/knowledge/ordinary-skill/skill.yaml'),'utf8');
+    const manifest=fs.readFileSync(path.join(f.root,'skills/inbox/knowledge/ordinary-skill/skill.yaml'),'utf8');
     expect(manifest).toContain('upstream_path: nested/ordinary-skill');expect(manifest).toContain('origin_ref: '+f.commit);
     f.unchanged({applied:true});
   }finally{f.cleanup();}

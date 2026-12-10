@@ -36,7 +36,7 @@ It is visible so you can find it in your file manager and normal directory listi
 Hidden folders such as `~/.claude` hold tool-managed state. A Pitbox workspace is user content.
 
 You can choose any path, including `~/.pitbox`, with `pitbox init <path>`.
-That does not change the fallback location. A non-default workspace is found through your current folder or `PITBOX_ROOT`.
+`init` also records the workspace as your default, so the CLI and agents find it from any folder. Run `pitbox init <path>` on an existing workspace to make it the default; its Skills do not change.
 For example, preview creation in your own project folder, then confirm in the terminal:
 
 ```bash
@@ -54,7 +54,8 @@ The CLI, local UI and MCP server use this order:
 
 1. `PITBOX_ROOT`, if set. It must point to a marked workspace. An invalid value stops discovery; Pitbox never silently falls back.
 2. Starting at the current working directory, walk upward to the nearest workspace marker.
-3. Try `~/pitbox`. No other home-directory path is a fallback.
+3. The default workspace that the last `pitbox init` recorded in `~/.config/pitbox/workspace.json` (or under `XDG_CONFIG_HOME`, or `PITBOX_CONFIG_DIR`). A pointer to a folder that is no longer a workspace is ignored.
+4. Try `~/pitbox`. No other home-directory path is a fallback.
 
 The marker is a line `product: pitbox` in `registry/skills.yaml`.
 The directory name alone does not make it a workspace. If nothing matches, create one with `pitbox init` or point to an existing workspace.
@@ -117,8 +118,8 @@ Scan receipts, settings, requests and installation observations stay local.
 Private Pack definitions are ignored by Git by default, so cloning alone does not restore them.
 Follow [New machine setup](../how-to/new-machine.md) for local state and deliberate private Pack backups.
 
-Use Packs to share a selected set of Skills as a separate repository.
-Recipients can install an exported Pack without Pitbox, or import it into their own workspace for review.
+Use Packs to share a selected set of Skills as a separate repository: `pitbox pack publish` creates it as a private GitHub repository (public only on your explicit request).
+Recipients can install a published Pack with `pitbox add <owner>/<repo>` for review in their own workspace, or without Pitbox.
 Exporting does not grant rights to private or external content. Review source permissions and publication eligibility before sharing.
 See [Create and publish a Pack](../how-to/publish-a-pack.md).
 

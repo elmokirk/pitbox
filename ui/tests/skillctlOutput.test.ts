@@ -19,6 +19,14 @@ if (process.env.TEST_CLI_ERROR) {
   console.log(JSON.stringify({ schema_version: 1, command: process.argv.slice(2).filter(a => !a.startsWith('--')).join(' '), ok: false, plan: [], actions: [], warnings: [], errors: [{ message: process.env.TEST_CLI_ERROR }] }))
   process.exit(1)
 }
+if (process.env.TEST_CLI_HINT) {
+  console.log(JSON.stringify({ schema_version: 1, command: 'search', ok: false, plan: [], actions: [], warnings: [], errors: [{
+    code: 'legacy-layout',
+    message: 'Legacy workspace layout found.',
+    hint: '<b>Move</b> ' + process.env.PITBOX_ROOT + '/skills.\\u0000\\n' + 'x'.repeat(1300)
+  }] }))
+  process.exit(1)
+}
 if (process.env.TEST_FAIL_PATH) {
   const message = 'cannot read ' + process.env.PITBOX_ROOT + '/x and ' + process.env.TEST_HOME + '/y'
   console.log(JSON.stringify({ schema_version: 1, command: 'search', ok: false, plan: [], actions: [], warnings: [], data: null, errors: [{ message }] }))
@@ -44,6 +52,20 @@ describe('runSkillctl stdout decoding', () => {
 })
 
 describe('runSkillctl error messages', () => {
+  it('forwards a bounded plain-text CLI repair hint with the reason and code', async () => {
+    vi.stubEnv('TEST_CLI_HINT', '1')
+    try {
+      const { runSkillctl } = await import('../server/utils/pitbox')
+      await expect(runSkillctl(['search', 'x', '--json'])).rejects.toMatchObject({
+        data: { errors: [{
+          code: 'legacy-layout',
+          message: 'Legacy workspace layout found.',
+          hint: ('Move workspace/skills. ' + 'x'.repeat(1300)).slice(0, 1200)
+        }] }
+      })
+    } finally { vi.unstubAllEnvs() }
+  })
+
   it('redacts workspace and home prefixes before forwarding', async () => {
     const { homedir } = await import('node:os')
     process.env.TEST_FAIL_PATH = '1'
@@ -61,7 +83,7 @@ describe('runSkillctl error messages', () => {
 
 describe('argument-bearing CLI failure envelopes', () => {
   it.each([
-    { args: ['activate', 'pitbox', '--json'], message: 'Only an existing governed in-progress Skill can be activated', statusCode: 422 },
+    { args: ['activate', 'pitbox', '--json'], message: 'Only an existing governed inbox Skill can be activated', statusCode: 422 },
     { args: ['sync', 'nope', '--json'], message: 'Unknown skill: nope', statusCode: 422 },
     { args: ['sync', 'demo', '--yes', '--expect', 'b'.repeat(64), '--json'], message: 'Plan changed; request a fresh JSON preview', statusCode: 409 }
   ])('forwards $message', async ({ args, message, statusCode }) => {

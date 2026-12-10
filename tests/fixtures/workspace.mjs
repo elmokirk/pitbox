@@ -25,8 +25,8 @@ export function nestHelperInBundle(root){
   return nested;
 }
 
-export function createWorkspaceFixture(){
-  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-workspace-fixture-')));
+export function createWorkspaceFixture(parent=os.tmpdir()){
+  const root=fs.realpathSync.native(fs.mkdtempSync(path.join(parent,'pitbox-workspace-fixture-')));
   const registry=path.join(root,'registry');
   fs.mkdirSync(registry,{recursive:true});
   fs.writeFileSync(path.join(registry,'skills.yaml'),'product: pitbox\nskills: []\n');
@@ -36,7 +36,7 @@ export function createWorkspaceFixture(){
     const dir=path.join(root,'skills','active','meta',name);
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(path.join(dir,'skill.yaml'),`schema_version: 1\nname: ${name}\nversion: 1.0.0\nauthor: example\ncategory: meta\nlibrary: null\nlifecycle: active\npublication: private\nrepository: null\nartifact_type: skill\nruntime_scope: portable\nprivacy:\n  personal_context: false\n  personal_workflow: false\n  personal_dependencies: false\ncustomization:\n  supported: false\ndependencies: []\ntargets: [codex, opencode]\nmodule: null\nprovenance_meta:\n  layer: external\n  origin_url: https://github.com/example/skills\n`);
-    fs.writeFileSync(path.join(dir,'SKILL.md'),`---\nname: ${name}\ndescription: Synthetic fixture skill.\nmetadata:\n  author: example\n  version: 1.0.0\n  schema_version: 1\n---\n# ${name}\n`);
+    fs.writeFileSync(path.join(dir,'SKILL.md'),`---\nname: ${name}\ndescription: Synthetic fixture skill.\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# ${name}\n`);
   }
   return root;
 }

@@ -70,11 +70,11 @@ describe('read-only CLI JSON contract',()=>{
     fs.mkdirSync(destination,{recursive:true});
     fs.copyFileSync(path.join(workspace,'skills','active','meta','sample-skill','SKILL.md'),path.join(destination,'SKILL.md'));
     const audit=invoke('harness','audit');
-    expect(audit.response.data.skills.find(skill=>skill.name==='sample-skill').present).toEqual(['codex','opencode','pi','github-copilot','cursor']);
+    expect(audit.response.data.skills.find(skill=>skill.name==='sample-skill').present).toEqual(['codex','opencode','pi','cursor']);
     expect(audit.response.data.router_guarantee.violations).toEqual([]);
     invoke('registry','report');
     const report=JSON.parse(fs.readFileSync(path.join(workspace,'registry','install-status.json'),'utf8'));
-    expect(report.skills.find(skill=>skill.name==='sample-skill').installed_in).toEqual(['codex','opencode','pi','github-copilot','cursor']);
+    expect(report.skills.find(skill=>skill.name==='sample-skill').installed_in).toEqual(['codex','opencode','pi','cursor']);
     const preview=invoke('harness','sync','--target','codex');
     expect(preview.response.plan.find(action=>action.target==='sample-skill -> agents').type).toBe('none');
   },20000);

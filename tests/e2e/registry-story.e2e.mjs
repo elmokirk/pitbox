@@ -43,14 +43,18 @@ it('reports a hand-broken Skill through CLI and fresh MCP, then clears it after 
   const f=isolatedCli();
   try{
     f.apply(['init',f.root,'--adopt','none']);
-    const dir=path.join(f.root,'skills/in-progress/meta/broken-skill');
+    const dir=path.join(f.root,'skills/inbox/meta/broken-skill');
     fs.mkdirSync(dir,{recursive:true});
     fs.writeFileSync(path.join(dir,'skill.yaml'),'name: [\n');
     const report=f.run(['registry','report']);
     expect(report.ok).toBe(true);
     expect(report.data.load_failures).toMatchObject({total:1,items:[{name:'broken-skill',code:'invalid-manifest'}],truncated:false});
     expect(report.warnings[0].type).toBe('skill-load-failures');
-    expect(freshMcp(f,'registry_status').load_failures).toEqual(report.data.load_failures);
+    expect(freshMcp(f,'registry_status').load_failures).toEqual({total:1,items:[{
+      name:'broken-skill',path:'skills/inbox/meta/broken-skill',code:'invalid-manifest',
+      message:expect.stringContaining('skills/inbox/meta/broken-skill/skill.yaml'),
+      hint:expect.stringContaining('pitbox validate')
+    }],truncated:false});
     fs.rmSync(dir,{recursive:true});
     expect(f.run(['registry','report']).data.load_failures).toEqual({total:0,items:[],truncated:false});
     expect(freshMcp(f,'registry_status').load_failures.total).toBe(0);
@@ -73,13 +77,22 @@ it('central registry: ingest once, discover, install independently, remove and r
     const cliSearch=f.run(['search',query,'--k','5']).data.results;
     expect(cliSearch[0].name).toBe(name);
     expect(cliSearch[0].score).toBeGreaterThan(0);
-    expect(freshMcp(f,'registry_search',{query,k:5}).data.results).toEqual(cliSearch);
+    const search=()=>freshMcp(f,'registry_search',{query,k:5}).data.results;
+    expect(search()).toEqual(cliSearch.map(hit=>({...hit,origin_url:null,origin_kind:'local',source_id:expect.stringMatching(/^folder:[0-9a-f]{16}$/),source_label:'source',scope:'registry',copies:[]})));
 
     const claude=path.join(f.home,'.claude','skills',name);
     const pi=path.join(f.home,'.pi','agent','skills',name);
     const install=['sync-all','--skills',name,'--target','claude-code,pi'];
     reviewed(f,install);
     expect(fs.realpathSync(claude)).not.toBe(fs.realpathSync(pi));
+    expect(search()[0]).toMatchObject({
+      name,scope:'global',
+      copies:expect.arrayContaining([
+        expect.objectContaining({copy_id:expect.stringMatching(/^[a-f0-9]{24}$/),agents:expect.arrayContaining(['Claude Code']),matches_canonical:true}),
+        expect.objectContaining({copy_id:expect.stringMatching(/^[a-f0-9]{24}$/),agents:expect.arrayContaining(['Pi']),matches_canonical:true})
+      ])
+    });
+    expect(new Set(search()[0].copies.map(copy=>copy.copy_id)).size).toBe(2);
     const claudeHash=fullBundleHash(claude),piHash=fullBundleHash(pi);
     expect(fs.readFileSync(path.join(pi,'references','route.md'),'utf8')).toBe(fs.readFileSync(path.join(source,'references','route.md'),'utf8'));
     reviewed(f,['deactivate-selected','--skills',name,'--harness','pi']);
@@ -101,7 +114,7 @@ it('central registry: ingest once, discover, install independently, remove and r
     expect(freshMcp(f,'drift_report').skills.find(skill=>skill.name===name).targets.pi.state).toBe('in_sync');
 
     const shared=f.run(['sync',name,'--target','agents','--require-plan']);
-    expect(shared.plan.find(item=>item.target===`${name} -> agents`).shared_with.sort()).toEqual(['codex','cursor','github-copilot','opencode','pi']);
+    expect(shared.plan.find(item=>item.target===`${name} -> agents`).shared_with.sort()).toEqual(['codex','cursor','opencode','pi']);
     expect(fs.existsSync(path.join(f.home,'.agents','skills',name))).toBe(false);
     expect(fullBundleHash(canonical)).toBe(canonicalHash);
     expect(fullBundleHash(claude)).toBe(claudeHash);

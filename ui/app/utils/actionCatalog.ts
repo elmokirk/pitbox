@@ -1,6 +1,5 @@
 import type { ActionIntent } from '#shared/types/pitbox'
 
-/** Minimal Skill shape every action may rely on: existence by name plus lifecycle state. */
 export type SkillActionSkill = { name: string; lifecycle?: string | null }
 
 export type SkillActionAvailability = { enabled: boolean; reason?: string }
@@ -14,11 +13,12 @@ export type SkillActionContext = {
   editTags?: (names: string[]) => void
 }
 
-export type SkillActionId = 'packWizard' | 'install' | 'activateSelected' | 'editTags'
+export type SkillActionId = 'packWizard' | 'install' | 'activateSelected' | 'editTags' | 'remove'
 
 export type SkillAction = {
   id: SkillActionId
   icon: string
+  color?: 'error'
   title: string
   description: string
   capabilities?: string[]
@@ -26,7 +26,6 @@ export type SkillAction = {
   trigger: (ctx: SkillActionContext) => void
 }
 
-/** Names from the selection that no longer exist in the loaded catalog rows. */
 export function missingFromRegistry(selected: string[], skills: SkillActionSkill[]) {
   const known = new Set(skills.map(skill => skill.name))
   return selected.filter(name => !known.has(name))
@@ -59,22 +58,12 @@ const install: SkillAction = {
   trigger: ctx => ctx.installOpen([...ctx.selected]),
 }
 
-/**
- * Single source of truth for every selection-level action in the UI.
- *
- * Every entry is self-describing: the menu renders icon, bold title, muted
- * description, capabilities and the availability reason without further wiring.
- *
- * Future Skillify/benchmark/improvement actions require a tested CLI/API contract
- * first. Then add a scoped host callback to SkillActionContext and one catalog
- * entry. Never disguise an unsupported operation as an ingest source string.
- */
 const activateSelected: SkillAction = {
   id: 'activateSelected', icon: 'i-lucide-play', title: 'Activate selected',
-  description: 'Review and activate staged Skills. Already active Skills are ignored.',
+  description: 'Review and activate Skills in Inbox. Already active Skills are ignored.',
   availability: (selected, skills) => {
     const base = availabilityForSelection(1, selected, skills)
-    return !base.enabled ? base : selected.some(name => skills.some(skill => skill.name === name && skill.lifecycle === 'in-progress')) ? { enabled: true } : { enabled: false, reason: 'Select at least one staged Skill' }
+    return !base.enabled ? base : selected.some(name => skills.some(skill => skill.name === name && skill.lifecycle === 'inbox')) ? { enabled: true } : { enabled: false, reason: 'Select at least one Skill in Inbox' }
   },
   trigger: ctx => ctx.activateSelected?.([...ctx.selected]),
 }
@@ -84,4 +73,10 @@ const editTags: SkillAction = {
   availability: (selected, skills) => availabilityForSelection(1, selected, skills),
   trigger: ctx => ctx.editTags?.([...ctx.selected]),
 }
-export const actionCatalog: SkillAction[] = [packWizard, install, activateSelected, editTags]
+const remove: SkillAction = {
+  id: 'remove', icon: 'i-lucide-trash-2', color: 'error', title: 'Remove from workspace',
+  description: 'Uninstall managed copies, delete the Skills and drop them from Packs. You review the full list first.',
+  availability: (selected, skills) => availabilityForSelection(1, selected, skills),
+  trigger: ctx => ctx.preview({ kind: 'remove', names: [...ctx.selected] }),
+}
+export const actionCatalog: SkillAction[] = [packWizard, install, activateSelected, editTags, remove]

@@ -39,6 +39,14 @@ set, which must point to a workspace marked `product: pitbox` in
 `registry/skills.yaml`. An invalid override stops tool calls. Otherwise it searches
 upward from the client folder for that marker, then tries marked `~/pitbox`.
 
+## Connect from the local app
+
+1. Open **Connect agents**. Select Codex, OpenCode or Claude Code to copy its connection preview command. Run it in your agent project and review the plan before applying it. For Pi, use the plugin guide. For Hermes, open **Other agents and remote hosts**.
+2. Select **Check local server**. Pitbox starts its local server, checks that it can respond and reports how many tools it advertises. The check neither registers an agent nor writes its configuration.
+3. Open your agent's MCP status to verify its connection. For example, run `/mcp` in Claude Code. The app reports the agent connection as unknown.
+
+If the server check is blocked or incomplete, follow the displayed hint and use **Check local server** again. Include the displayed code when asking for help.
+
 ## Step 1: Register the MCP server
 
 Pick one route per client. Do not combine the Claude Code plugin with `pitbox connect claude-code`, or Claude Code starts two Pitbox servers.
@@ -113,6 +121,16 @@ PITBOX_ROOT = "<workspace>"
 
 Pi's native Pitbox package provides local discovery tools without an MCP configuration. For MCP in Pi, choose and configure an MCP extension supported by your Pi installation; there is no built-in Pitbox MCP config writer for Pi. See [Install plugins](install-plugins.md#pi).
 
+### Optional Codex discovery profile
+
+For a standalone `pitbox` registration in Codex, add this line under the existing `[mcp_servers.pitbox]` table in `~/.codex/config.toml`, then restart Codex.
+
+```toml
+enabled_tools = ["registry_search", "skill_detail"]
+```
+
+This profile exposes the two discovery tools to Codex. Add `lifecycle_request` and `request_status` to the list if you want to queue and follow sync requests from Codex. You set the list manually. `pitbox connect` leaves it to you. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+
 ### Troubleshooting
 
 - **Tool calls fail with "No Pitbox workspace found":** start the client inside the workspace or set `PITBOX_ROOT`.
@@ -126,7 +144,7 @@ Pi's native Pitbox package provides local discovery tools without an MCP configu
 
 When you ask to install a Skill from GitHub, skills.sh or an `npx skills add` command, use `pitbox add <source>` to preview it. The CLI works without MCP: show the plan, ask which agents before adding `--install <targets>`, and confirm the exact plan before `--yes --expect PLAN_REF`. If the CLI is missing from PATH, ask before falling back. [Native plugin reminders](install-plugins.md#route-skill-installation-requests-through-pitbox) keep this guidance short and advisory; they never intercept commands.
 
-In the local UI, **Connect your agent → Other agents and remote hosts** is collapsed by default. It links [Hermes](connect-hermes.md) and [Docker/container or VPS agents](connect-remote-agents.md), and shows a locally generated generic stdio config using the installed server path and `PITBOX_ROOT`. Remote connections run over SSH; the MCP server remains stdio-only and opens no port. Adapt config keys to your MCP client.
+In **Connect agents**, open **Other agents and remote hosts** for [Hermes](connect-hermes.md), [Docker or VPS connections](connect-remote-agents.md) and a generic stdio example. Fill in the package and workspace placeholders locally. Remote connections run over SSH and the MCP server opens no port.
 
 ## Step 2: See available skills
 
@@ -167,15 +185,15 @@ propose_skill {
 pitbox requests approve <id> --answers "reviewed"
 ```
 
-Approval preserves the submitted files, questions and answers and applies proposed files after review. New Skills are staged; existing Skills keep their lifecycle. Use `requests show <id> --diff --json` first, then preview approval and apply with `--yes --expect PLAN_REF`. See [Review agent requests](review-agent-requests.md) for scan blocking and troubleshooting.
+Approval preserves the submitted files, questions and answers and applies proposed files after review. New Skills go to Inbox; existing Skills keep their lifecycle. Use `requests show <id> --diff --json` first, then preview approval and apply with `--yes --expect PLAN_REF`. See [Review agent requests](review-agent-requests.md) for scan blocking and troubleshooting.
 
 ## Step 4: Request installation of a registry skill
 
 ```
-sync_request {skill: "your-skill", targets: ["claude-code", "codex"]}
+lifecycle_request {skill: "your-skill", action: "sync", targets: ["claude-code", "agents"]}
 ```
 
-Record approval, check every requested target ID and the Skill's lifecycle, then preview `pitbox sync your-skill --target claude-code,codex --json`. Review that separate plan before applying it with its own `--yes --expect PLAN_REF`. The queue does not execute the request. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
+Record approval, check every requested target ID and the Skill's lifecycle, then preview `pitbox sync your-skill --target claude-code,agents --json`. Review that separate plan before applying it with its own `--yes --expect PLAN_REF`. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool. [MCP tools](../reference/mcp-tools.md#check-a-request-decision)
 
 ## Step 5: Process the queue
 
@@ -193,6 +211,6 @@ pitbox requests dedupe
 - [Core concepts](../guide/core-concepts.md) for the registry model.
 - [Troubleshooting](./troubleshoot.md) for connection failures.
 
-Supported: Claude Code, GitHub Copilot, Codex, Cursor, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
 
-Claude Code has its own folder; Codex, Cursor, GitHub Copilot, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).
+Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).

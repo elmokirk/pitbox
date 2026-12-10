@@ -31,7 +31,7 @@ it('maps raw CLI target labels to one short branded label with no default path',
     ['~/.agents/skills (General agents)', 'agents', 'General agents'],
     ['Pi (~/.pi/agent/skills)', 'pi', 'Pi'],
     ['~/.claude/skills (Claude Code)', 'claude-code', 'Claude Code'],
-    ['opencode', 'opencode', 'OpenCode'], ['cursor', 'cursor', 'Cursor'], ['github-copilot', 'github-copilot', 'GitHub Copilot']
+    ['opencode', 'opencode', 'OpenCode'], ['cursor', 'cursor', 'Grok Build']
   ]) {
     expect(targetId(value!)).toBe(id)
     const html = await render(AgentTargetLabel, { target: value })

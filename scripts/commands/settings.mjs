@@ -1,54 +1,138 @@
-// pitbox settings show|set: owner preferences in registry/pitbox.settings.json.
 import fs from 'node:fs';
 import path from 'node:path';
-import {root,fail,nowIso,opsAppend,previewOrConfirm,report} from '../lib/cli/core.mjs';
-import {atomicWriteFile} from '../lib/concurrency.mjs';
+import {root,confirm,nowIso,opsAppend,planReference,report,textPlanLines} from '../lib/cli/core.mjs';
+import {acquireLock,atomicWriteFile} from '../lib/concurrency.mjs';
+import {integrationKeys,projectBinding,readSettingsFile,resolveSettings,settingsError,settingsFiles,settingsStat} from '../lib/settings.mjs';
 
-export function settingsFile(){return path.join(root,'registry','pitbox.settings.json');}
+export function loadSettings(){return readSettingsFile(root,'global').settings;}
 
-export function loadSettings(){
-  const f=settingsFile();
-  if(!fs.existsSync(f))return {schema_version:1,preferences:{}};
-  try{return JSON.parse(fs.readFileSync(f,'utf8'));}catch(e){fail(`settings unreadable: ${e.message}`);}
+const invalidInput=message=>settingsError('invalid-settings-input',message,'Consult the settings reference and run pitbox settings show --effective.');
+const stalePlan=()=>settingsError('settings-plan-changed','Settings changed since the preview.','Preview the same settings change again and confirm the new plan.');
+const writeError=()=>settingsError('settings-write-failed','Pitbox could not safely write the settings.','Check that the settings directory and files are regular entries and writable, then preview again.');
+
+export function effectiveSettings(opts={},integrationOnly=false){
+  const {effective,binding,warnings,global}=resolveSettings(root,projectBinding({cwd:process.cwd(),projectDir:opts.projectDir}));
+  const lines=Object.entries(effective).filter(([key])=>!integrationOnly||key.startsWith('preferences.integration.')).map(([key,{value,source,file}])=>key+' = '+value+' ('+source+(file?', '+file:'')+')');
+  lines.unshift(binding.message??'Project binding '+binding.source);
+  for(const warning of warnings)lines.push(...(warning.message===binding.message?[]:[warning.message]),warning.hint);
+  return {effective,binding,warnings,lines,global};
 }
 
 export function settingsShow(opts){
-  const settings=loadSettings();
-  report(opts,{command:'settings show',data:{settings}},JSON.stringify(settings,null,2));
+  if(!opts.effective){
+    if(opts.projectDir!==undefined)throw invalidInput('--project-dir requires --effective.');
+    const settings=loadSettings();
+    report(opts,{command:'settings show',data:{settings}},JSON.stringify(settings,null,2));
+    return;
+  }
+  try{
+    const {effective,binding,warnings,lines}=effectiveSettings(opts);
+    report(opts,{command:'settings show',data:{effective,binding},warnings},lines);
+  }catch(error){
+    const {code,message,hint,source}=error;
+    report(opts,{command:'settings show',errors:[{code,message,hint,source}]},[code+' '+message,'TIP: '+hint]);
+    process.exitCode=1;
+  }
+}
+
+const ignoreRule='/.pitbox/settings.local.json';
+
+function writePlan(scope,key,value,opts){
+  const binding=scope==='global'?null:projectBinding({cwd:process.cwd(),projectDir:opts.projectDir});
+  const base=binding?binding.dir:root;
+  if(!base)throw settingsError('invalid-project-binding','Project not detected','Set --project-dir or PITBOX_PROJECT to one existing project directory.');
+  const {file,raw,settings}=readSettingsFile(base,scope);
+  const directory=path.dirname(file);
+  const ignoreFile=path.join(base,'.gitignore');
+  try{
+    const identity=target=>{
+      const stat=fs.lstatSync(target,{throwIfNoEntry:false,bigint:true});
+      return stat?[String(stat.dev),String(stat.ino),String(stat.birthtimeNs)]:null;
+    };
+    const directoryIdentity=identity(directory);
+    const ignoreStat=scope==='local'?settingsStat(ignoreFile,'isFile'):null;
+    if(ignoreStat?.size>1024*1024)throw writeError();
+    const ignore=ignoreStat?fs.readFileSync(ignoreFile,'utf8'):'';
+    const addIgnore=scope==='local'&&ignore.trimEnd().split('\n').at(-1)!==ignoreRule;
+    const [,section,name]=key.split('.');
+    const preferences=settings.preferences;
+    const changed=preferences[section]?.[name]!==value;
+    const plan=[
+      ...(!directoryIdentity&&scope!=='global'?[{type:'create-directory',target:'.pitbox'}]:[]),
+      ...(addIgnore?[{type:'add-ignore-rule',target:'.gitignore',detail:ignoreRule}]:[]),
+      ...(changed?[{type:'set',target:settingsFiles[scope],detail:key+' = '+value}]:[])
+    ];
+    const plan_ref=planReference('settings set',[scope,key,value,file,identity(base),directoryIdentity,identity(file),raw,scope==='local'?identity(ignoreFile):null,ignore]);
+    return {file,ignoreFile,ignore,addIgnore,settings,changed,plan,plan_ref};
+  }catch{throw writeError();}
 }
 
 export async function settingsSet(key,value,opts){
-  if(!key||value===undefined)fail('Usage: pitbox settings set preferences.<supported-key> <value>');
-  const booleanKeys=['preferences.ingest.prefix_with_library_name','preferences.ingest.library_ask_on_rootless','preferences.scan.strict'];
+  const scope=opts.scope??'global';
+  if(!Object.hasOwn(settingsFiles,scope))throw invalidInput('Choose scope global, project or local.');
+  if(scope==='global'&&opts.projectDir!==undefined)throw invalidInput('--project-dir requires project or local scope.');
+  if(!key||value===undefined)throw invalidInput('Provide a supported setting key and value.');
+  if(scope!=='global'&&!integrationKeys.some(name=>key==='preferences.integration.'+name)){
+    throw invalidInput('Project and local settings support only integration booleans.');
+  }
+  const booleanKeys=['preferences.ingest.prefix_with_library_name','preferences.ingest.library_ask_on_rootless','preferences.scan.strict',...integrationKeys.map(key=>'preferences.integration.'+key)];
   const numericKeys={'preferences.propose.rate_limit_per_agent':[1,100],'preferences.propose.rate_limit_global':[1,1000],'preferences.propose.ttl_days':[1,365],'preferences.requests.rate_limit_per_agent':[1,100],'preferences.requests.rate_limit_global':[1,1000]};
   const numericRange=Object.hasOwn(numericKeys,key)?numericKeys[key]:null;
   if(!booleanKeys.includes(key)&&!numericRange){
-    fail(`Unknown or reserved setting: ${key}. Run pitbox settings show and consult the settings reference.`);
+    throw invalidInput('The setting key is unknown or reserved.');
   }
   let parsed;
   if(booleanKeys.includes(key)){
-    if(!['true','false'].includes(value))fail(`${key} requires true or false`);
+    if(!['true','false'].includes(value))throw invalidInput('The setting requires true or false.');
     parsed=value==='true';
   }else{
     parsed=Number(value);
     const [minimum,maximum]=numericRange;
-    if(!Number.isInteger(parsed)||parsed<minimum||parsed>maximum)fail(`${key} requires a whole number from ${minimum} to ${maximum}`);
+    if(!Number.isInteger(parsed)||parsed<minimum||parsed>maximum)throw invalidInput(`The setting requires a whole number from ${minimum} to ${maximum}.`);
   }
-  const s=loadSettings();
-  const preview={command:'settings set',plan:[{type:'set',target:key,detail:String(parsed)}]};
-  if(await previewOrConfirm(opts,preview,`Set ${key} to ${JSON.stringify(parsed)}?`)!=='apply')return;
-  const parts=key.split('.');
-  let cur=s;
-  for(const part of parts.slice(0,-1)){
-    if(typeof cur[part]!=='object'||cur[part]===null)cur[part]=Object.create(null);
-    cur=cur[part];
+  const command='settings set';
+  const before=writePlan(scope,key,parsed,opts);
+  const {plan,plan_ref}=before;
+  const preview={command,plan,data:{plan_ref,key,value:parsed,scope,changed:plan.length>0}};
+  if(!opts.yes){
+    if(opts.json){
+      report(opts,preview,textPlanLines({plan},plan.length?['Review this plan, then repeat with --yes --expect '+plan_ref+'.']:['Settings are already up to date.']));
+      return;
+    }
+    report(opts,preview,textPlanLines({plan}));
+    if(!plan.length)return;
+    if(!process.stdin.isTTY){
+      throw settingsError('settings-confirmation-required','The settings change needs confirmation.',
+        'Review the plan and repeat with --yes --expect '+plan_ref+'.');
+    }
+    if(!await confirm('Apply the reviewed settings change?'))return;
+  }else if((opts.expect!==undefined||scope!=='global')&&opts.expect!==plan_ref){
+    throw stalePlan();
   }
-  cur[parts.at(-1)]=parsed;
-  s.updated_at=nowIso();
-  atomicWriteFile(settingsFile(),JSON.stringify(s,null,2)+'\n');
-  opsAppend({command:'settings set',skill:key,harnesses:[],result:0});
-  report(opts,
-    {command:'settings set',actions:[{type:'set',target:key,result:String(parsed)}],data:{key,value:parsed}},
-    `PASS settings: ${key} = ${JSON.stringify(parsed)}`
-  );
+  const lock=acquireLock(path.join(root,'private','local','settings.lock'),{command});
+  if(lock.locked)throw settingsError('settings-busy','Pitbox could not acquire the settings write lock.','Wait for any active settings change and retry the preview.');
+  try{
+    let current;
+    try{current=writePlan(scope,key,parsed,opts);}catch{throw stalePlan();}
+    if(current.plan_ref!==plan_ref)throw stalePlan();
+    try{
+      if(current.addIgnore){
+        const eol=current.ignore.includes('\r\n')?'\r\n':'\n';
+        const separator=current.ignore&&!current.ignore.endsWith('\n')?eol:'';
+        atomicWriteFile(current.ignoreFile,current.ignore+separator+ignoreRule+eol);
+      }
+      if(current.changed){
+        const [,section,name]=key.split('.');
+        const preferences=current.settings.preferences;
+        if(!preferences[section]||typeof preferences[section]!=='object'||Array.isArray(preferences[section]))preferences[section]={};
+        preferences[section][name]=parsed;
+        current.settings.schema_version=1;
+        current.settings.updated_at=nowIso();
+        atomicWriteFile(current.file,JSON.stringify(current.settings,null,2)+'\n');
+      }
+    }catch{throw writeError();}
+  }finally{lock.release();}
+  if(plan.length&&scope==='global')opsAppend({command,skill:key,harnesses:[],result:0});
+  report(opts,{command,actions:plan.map(step=>({...step,result:'applied'})),data:{key,value:parsed,scope}},
+    plan.length?'PASS settings: '+key+' = '+parsed:'Settings are already up to date.');
 }

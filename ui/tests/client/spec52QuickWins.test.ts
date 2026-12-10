@@ -27,6 +27,6 @@ it('renders one search and Origin inside the existing facets menu', async () => 
   for (const name of ['UButton', 'UBadge', 'UCheckbox', 'AgentTargetSelect']) app.component(name, { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
   const html = await renderToString(app)
   expect(html.match(/type="search"/g)).toHaveLength(1)
-  expect(html).toContain('aria-label="Origin"')
+  expect(html).toContain('aria-label="Source"')
   vi.unstubAllGlobals()
 })

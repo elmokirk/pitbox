@@ -28,6 +28,12 @@ it('cached audit hashing is byte-identical to ordinary hashing and still sees bu
     expect(hash()).toBe(original);expect(hash()).toBe(original);
     fs.writeFileSync(md,fs.readFileSync(md,'utf8').replaceAll('\n','\r\n'));
     expect(hash()).toBe(original);
+    const skillText=fs.readFileSync(md,'utf8');
+    const legacy=skillText.replace('  pitbox_schema_version: "1"', '  schema_version: 1\n  created_at: 2026-12-01\n  updated_at: 2026-12-01');
+    const migrated=legacy.replace('schema_version: 1','pitbox_schema_version: "1"')
+      .replace('created_at: 2026-12-01','pitbox_created_at: "2026-12-01"')
+      .replace('updated_at: 2026-12-01','pitbox_updated_at: "2026-12-02"');
+    expect(normalizedBundleHash(dir,{skillText:migrated})).toBe(normalizedBundleHash(dir,{skillText:legacy}));
     fs.writeFileSync(path.join(dir,'bundled.txt'),'Edited outside Pitbox');
     expect(hash()).toBe(normalizedBundleHash(dir));expect(hash()).not.toBe(original);
   }finally{fs.rmSync(root,{recursive:true,force:true});}

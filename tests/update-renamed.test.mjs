@@ -24,7 +24,8 @@ function fixture({bundle=false,pack=false}={}){
   Object.assign(f.env,{GIT_CONFIG_COUNT:'2',GIT_CONFIG_KEY_0:`url.${pathToFileURL(repo).href}.insteadOf`,GIT_CONFIG_VALUE_0:'https://github.com/example/renamed-skills.git',GIT_CONFIG_KEY_1:`url.${pathToFileURL(repo).href}.insteadOf`,GIT_CONFIG_VALUE_1:'https://github.com/example/renamed-skills'});
   const source='https://github.com/example/renamed-skills'+(pack?'':'/tree/main/'+folder);
   f.apply(['ingest-from',source,'--rename','local-tool']);
-  const local=path.join(f.root,'skills/in-progress/knowledge/local-tool');
+  f.apply(['activate','local-tool']);
+  const local=path.join(f.root,'skills/active/knowledge/local-tool');
   const invoke=args=>spawnSync(process.execPath,[cli,...args],{cwd:f.base,env:f.env,encoding:'utf8',timeout:60000});
   return {...f,repo,folder,source,local,commit,invoke};
   }catch(error){f.cleanup();throw error;}
@@ -38,8 +39,8 @@ it('records upstream identity and checks renamed imports in text and JSON before
     for(const check of [false,true]){
       const result=f.invoke(['update','--all',...(check?['--check']:[]),'--no-sync','--force']);
       expect(result.status,result.stdout+result.stderr).toBe(0);
-      expect(result.stdout).toContain('SAME   local-tool');
-      expect(result.stdout).toContain('Checked 1 skills');
+      expect(result.stdout).toContain('0 updates ready, 1 unchanged');
+      expect(result.stdout).toContain('Checked 1 of 1 Skills');
       expect(result.stdout).not.toContain('Next:');
     }
     const unchanged=f.run(['update','--all','--check','--no-sync','--force']);
@@ -136,5 +137,24 @@ it.each(['../outside','/absolute','plugin/skills/missing'])('does not fall back 
     const checked=f.run(['update','--all','--check','--no-sync','--force']);
     expect(checked.data.checked).toBe(0);expect(checked.warnings.length).toBeGreaterThan(0);
     expect(checked.plan.some(item=>item.target==='local-tool')).toBe(false);
+  }finally{f.cleanup();}
+},60000);
+
+it('blocks a batch update check for a Skill with uncommitted workspace edits instead of offering a plan that fails',()=>{
+  const f=fixture();
+  try{
+    const git=(...args)=>spawnSync('git',args,{cwd:f.root,env:f.env,encoding:'utf8'});
+    git('init','-b','main');git('add','-A');git('-c','user.name=Fixture','-c','user.email=fixture@example.org','commit','-m','workspace');
+    fs.appendFileSync(path.join(f.local,'SKILL.md'),'\nLocal edit.\n');
+    fs.appendFileSync(path.join(f.repo,f.folder,'SKILL.md'),'\nControlled upstream change.\n');f.commit();
+    const checked=f.invoke(['update','--all','--check','--no-sync','--json']);
+    const result=JSON.parse(checked.stdout);
+    expect(result.data.items).toContainEqual(expect.objectContaining({skill:'local-tool',status:'failed',error:expect.objectContaining({code:'uncommitted-changes'})}));
+    const text=f.invoke(['update','--all','--check','--no-sync']);
+    expect(text.stdout).toContain('0 updates ready');
+    expect(text.stdout).toContain('local-tool: This Skill has uncommitted changes');
+    expect(text.stdout).not.toContain('Next:');
+    const forced=f.run(['update','--all','--check','--no-sync','--force']);
+    expect(forced.plan).toContainEqual(expect.objectContaining({target:'local-tool',changed:true}));
   }finally{f.cleanup();}
 },60000);

@@ -1,4 +1,6 @@
+import path from 'node:path';
 import YAML from 'yaml';
+import {readBoundedFile} from './hashing.mjs';
 
 export function parseFrontmatterLoose(text){
   const t=String(text).replace(/^\uFEFF/,'').replaceAll('\r\n','\n');
@@ -6,6 +8,14 @@ export function parseFrontmatterLoose(text){
   const end=t.indexOf('\n---\n',4);
   if(end<0)return {};
   try{return YAML.parse(t.slice(4,end))||{};}catch{return {};}
+}
+
+export function extractSkillName(dir){
+  let fm={};
+  try{fm=parseFrontmatterLoose(readBoundedFile(path.join(dir,'SKILL.md'),'utf8'));}catch(error){if(error.code==='scan-limit')throw error;}
+  const name=typeof fm.name==='string'?fm.name.trim():'';
+  if(name)return name;
+  return path.basename(dir).toLowerCase().replaceAll(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'')||'unnamed-skill';
 }
 
 export function normalizeVersion(v){
@@ -59,8 +69,6 @@ export function nearCollision(a,b){
   const sharedCount=shared.length;
   const pa=ta.slice(0,2).join('-'),pb=tb.slice(0,2).join('-');
   const prefixMatch=pa===pb&&ta.length>=2&&tb.length>=2;
-  // family prefix: one name is a prefixed variant of the other's head token
-  // (nuxt-ui-* family vs nuxt-library; brand-* vs brand-voice)
   const family=ta[0]===tb[0]&&(ta.length>1||tb.length>1);
   const setA=new Set(ta),setB=new Set(tb);
   const jaccard=[...setA].filter(t=>setB.has(t)).length/[...new Set([...ta,...tb])].length;

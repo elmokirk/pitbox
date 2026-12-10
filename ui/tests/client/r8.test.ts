@@ -17,12 +17,12 @@ describe('Round 8 red-team fixes', () => {
     expect(source('components/packs/PacksWorkspace.vue')).toContain('route.query.pack')
   })
   it('describes staged Skills without denying already installed copies and names current actions', () => {
-    expect(LIFECYCLE_HINTS['in-progress']).not.toContain('not installed anywhere')
+    expect(LIFECYCLE_HINTS['inbox']).not.toContain('not installed anywhere')
     expect(source('pages/audit/index.vue')).not.toContain('Install in Tools')
   })
   it('uses the shared coloured status badge on the Skill page', () => {
     const reader = source('components/skills/SkillReaderContent.vue')
-    expect(reader).toContain('<LifecycleBadge :lifecycle="data.lifecycle" />')
+    expect(reader).toMatch(/<LifecycleBadge :lifecycle="data.lifecycle" :enabled=/)
     expect(reader).not.toContain('<UBadge color="neutral" size="md">{{ lifecycleLabel')
   })
 })

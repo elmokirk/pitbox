@@ -20,8 +20,7 @@ it('gives readers badges, a small Mermaid flow and a feature lookup table',()=>{
   const features=text.split('## Features\n')[1]?.split('\n## ')[0];
   for(const phrase of ['Review before installation','Catch changed copies','BM25','Improve descriptions','exact duplicate content','MCP','Track versions and updates','Choose where Skills run','Review in your browser','Share selected Skills'])expect(features).toContain(phrase);
   const roadmap=text.match(/^## Roadmap\n([\s\S]*?)(?=^## |$(?![\s\S]))/m)?.[1];
-  expect(roadmap).toContain('Skill Lab');
-  expect(roadmap).toContain('planned add-on');
+  expect(roadmap).toContain('- Exploring covers reusable agent definitions, MCP configuration sync and a separate Skill Lab add-on.');
   expect(text.replace(roadmap,'')).not.toContain('Skill Lab');
   expect(text.trimEnd().split('\n').length).toBeLessThanOrEqual(210);
 });

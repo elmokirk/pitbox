@@ -1,18 +1,17 @@
-// Reviewed local edits preserve lifecycle and never install the changed bundle.
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {TextDecoder} from 'node:util';
 import YAML from 'yaml';
-import {sleepSync} from '../lib/concurrency.mjs';
-import {writeManifest} from '../lib/manifest.mjs';
+import {stampManifest,writeManifest} from '../lib/manifest.mjs';
 import {actionLock,checkPlanReference,emitFailure,fail,opsAppend,planReference,records,report,root} from '../lib/cli/core.mjs';
 import {bundleRelativePath,skillFile,skillFiles} from '../lib/skill-files.mjs';
 import {assertUnlinkedPath,compareSides,directorySide,inMemorySide} from '../lib/copy-diff.mjs';
+import {readProposal} from '../lib/proposal-file.mjs';
 import {hashTree} from '../lib/hashing.mjs';
 import {bumpSemVer} from '../lib/naming.mjs';
-import {parseSkill} from '../lib/workspace.mjs';
+import {mirrorMetadata,parseSkill} from '../lib/workspace.mjs';
 import {replaceDirectoryFromCopy} from '../lib/directory-swap.mjs';
 import {inspectSkill,recordScans,scanHash} from '../lib/scan-state.mjs';
 import {scanHarnessInstallations,isInstallTargetId,installTargets} from '../lib/harness-paths.mjs';
@@ -29,17 +28,6 @@ export function editText(bytes){
   if(bytes.length>EDIT_TEXT_LIMIT)throw new Error('Text exceeds 256 KiB edit limit');
   if(bytes.some(byte=>byte<32&&![9,10,13].includes(byte)||byte===127))throw new Error('Binary content cannot be edited');
   return new TextDecoder('utf8',{fatal:true}).decode(bytes);
-}
-function readProposal(file){
-  assertUnlinkedPath(file);
-  const stat=fs.lstatSync(file);
-  if(!stat.isFile()||stat.nlink!==1||stat.size>EDIT_TEXT_LIMIT)fail('Content file must be a regular unlinked text file up to 256 KiB');
-  const fd=fs.openSync(file,fs.constants.O_RDONLY|(fs.constants.O_NOFOLLOW||0));
-  try{
-    const bytes=Buffer.alloc(EDIT_TEXT_LIMIT+1),size=fs.readSync(fd,bytes,0,bytes.length,0),after=fs.fstatSync(fd);
-    if(after.ino!==stat.ino||after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||size!==stat.size)fail('Content file changed during read');
-    return editText(bytes.subarray(0,size));
-  }finally{fs.closeSync(fd);}
 }
 function changedFrontmatter(text,change){
   const parsed=parseSkill(text),match=text.match(/^(?:\uFEFF)?---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/);
@@ -71,20 +59,22 @@ async function editLocked(name,opts){
   if(!listing.files.some(file=>file.path===relative))fail('Use the exact path casing shown by skill-files');
   const beforeHash=scanHash(rec.dir,name),beforeBytes=hashTree(rec.dir),side=directorySide(rec.dir);
   if(side.truncated)fail('Bundle is too large to edit safely');
-  const proposal=opts.description!==undefined?changedFrontmatter(existing.content,doc=>doc.set('description',opts.description)):readProposal(opts.contentFile);
+  const proposal=opts.description!==undefined?changedFrontmatter(existing.content,doc=>doc.set('description',opts.description)):
+    editText(readProposal(opts.contentFile,EDIT_TEXT_LIMIT,'Content file must be a regular unlinked text file up to 256 KiB'));
   if(relative.endsWith('/skill.yaml')){
     const before=YAML.parse(existing.content),after=YAML.parse(proposal);
     if(!after||Array.isArray(after)||typeof after!=='object'||after.name!==before.name||after.lifecycle!==before.lifecycle)fail('Manifest name and lifecycle must remain unchanged');
   }
   const newVersion=bumpSemVer(rec.manifest.version,'patch');
-  let skillMd=relative==='SKILL.md'?proposal:skillFile(root,name,'SKILL.md',inventory).content;
-  skillMd=changedFrontmatter(skillMd,(doc,fm)=>{
-    if(fm.name!==name)fail('SKILL.md name must remain unchanged');
-    if(fm.metadata?.version!==undefined)doc.setIn(['metadata','version'],newVersion);
-  });
   const manifestDoc=YAML.parseDocument(relative==='skill.yaml'?proposal:fs.readFileSync(path.join(rec.dir,'skill.yaml'),'utf8'));
   if(manifestDoc.errors.length||!YAML.isMap(manifestDoc.contents)||manifestDoc.get('name')!==name||manifestDoc.get('lifecycle')!==rec.manifest.lifecycle)fail('Manifest name and lifecycle must remain unchanged');
   manifestDoc.set('version',newVersion);
+  const nextManifest=stampManifest(manifestDoc.toJS());
+  let skillMd=relative==='SKILL.md'?proposal:skillFile(root,name,'SKILL.md',inventory).content;
+  skillMd=changedFrontmatter(skillMd,(doc,fm)=>{
+    if(fm.name!==name)fail('SKILL.md name must remain unchanged');
+    mirrorMetadata(doc,nextManifest,{migrate:true});
+  });
   editText(Buffer.from(skillMd));editText(Buffer.from(manifestDoc.toString()));
   // Resolve only our newly created scratch directory: macOS's OS temp path
   // can contain /var -> /private/var. User-supplied paths still reject links.
@@ -117,17 +107,9 @@ async function editLocked(name,opts){
     skillFile(root,name,relative);directorySide(rec.dir);assertUnlinkedPath(rec.dir);
     if(scanHash(rec.dir,name)!==beforeHash||hashTree(rec.dir)!==beforeBytes)fail('Plan changed; request a fresh preview');
     const staging=path.join(root,'registry','_edits');assertUnlinkedPath(staging);
-    writeManifest(rec,manifestDoc.toJS(),undefined,{destination:path.join(candidate,'skill.yaml')});
+    writeManifest(rec,nextManifest,undefined,{stamp:false,destination:path.join(candidate,'skill.yaml')});
     const stamped=inspectSkill(candidate,name);
-    const result=replaceDirectoryFromCopy({source:candidate,destination:rec.dir,stagingRoot:staging,copy:copyBundle,rename(from,to){
-      for(let attempt=1;;attempt++){
-        try{return fs.renameSync(from,to);}
-        catch(error){
-          if(!['EPERM','EACCES'].includes(error.code)||attempt>=5)throw error;
-          sleepSync(10*attempt);
-        }
-      }
-    }});
+    const result=replaceDirectoryFromCopy({readRoot:root,source:candidate,destination:rec.dir,stagingRoot:staging,copy:copyBundle});
     const applied=inspectSkill(rec.dir,name);
     if(applied.hash!==stamped.hash)fail('Saved bytes changed; rescan before continuing');
     recordScans([applied]);

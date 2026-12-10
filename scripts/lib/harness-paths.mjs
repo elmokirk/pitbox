@@ -1,9 +1,8 @@
-// Harness install directories and the shared directory scan behind harness audit, sync, adopt and search.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {resolveHarnessEnv} from './harness-env.mjs';
-import {extractSkillName} from './cli/core.mjs';
+import {extractSkillName} from './naming.mjs';
 
 // Match the installer's native home resolution on Windows and POSIX.
 export const homeDir=()=>os.homedir();
@@ -16,22 +15,51 @@ export const HARNESS_PATHS={
   'claude-code':{label:'Claude Code',reads:[],global:'.claude/skills',project:'.claude/skills',home_env:'CLAUDE_CONFIG_DIR',docs_url:'https://code.claude.com/docs/en/skills'},
   opencode:{label:'OpenCode',reads:['.config/opencode/skills','.claude/skills','.agents/skills'],installer_global:'.config/opencode/skills',global:'.agents/skills',project:'.agents/skills',docs_url:'https://opencode.ai/docs/skills/'},
   pi:{label:'Pi',reads:['.pi/agent/skills'],global:'.agents/skills',project:'.agents/skills',docs_url:'https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md'},
-  'github-copilot':{label:'GitHub Copilot',reads:['.copilot/skills','.agents/skills'],installer_global:'.copilot/skills',global:'.agents/skills',project:'.agents/skills',docs_url:'https://docs.github.com/en/copilot/concepts/customizations/agent-skills'},
-  cursor:{label:'Cursor',reads:['.cursor/skills','.agents/skills','.claude/skills','.codex/skills'],installer_global:'.cursor/skills',global:'.agents/skills',project:'.agents/skills',docs_url:'https://cursor.com/docs/skills'}
+  cursor:{label:'Grok Build',reads:['.cursor/skills','.agents/skills','.claude/skills','.codex/skills'],installer_global:'.cursor/skills',global:'.agents/skills',project:'.agents/skills',docs_url:'https://docs.grok.com/build/agents-window/skills'}
 };
 
 // Install targets are folders with stable ids: Claude Code, the
 // shared General agents folder, and each harness-own folder. Codex has no own
 // global folder and resolves to `agents` (with a one-line note).
-export const INSTALL_TARGET_IDS=['claude-code','agents','pi','opencode','cursor','github-copilot'];
-export const AGENTS_TARGET_MEMBERS=['codex','cursor','github-copilot','opencode','pi'];
+export const INSTALL_TARGET_IDS=['claude-code','agents','pi','opencode','cursor'];
+// Hermes remains available through the existing opt-in external installer route.
+export const isSyncHarnessId=id=>Object.hasOwn(HARNESS_PATHS,id)||id==='hermes';
+
+// Agent names users type for a target ID; the ID stays stable in files and JSON.
+export const TARGET_ALIASES={'grok-build':'cursor'};
+export const canonicalTargetId=id=>Object.hasOwn(TARGET_ALIASES,id)?TARGET_ALIASES[id]:id;
+export const RETIRED_TARGET_ID='github-copilot';
+const RETIRED_TARGET_MESSAGE='GitHub Copilot is no longer a Pitbox target (removed in v0.1.0). Copies in ~/.copilot/skills stay in place. Delete them by hand if you no longer need them.';
+
+export function retiredTargetNotice({harnesses={},records=[]}){
+  if(Object.hasOwn(harnesses,RETIRED_TARGET_ID)||records.some(({manifest})=>
+    Array.isArray(manifest?.targets)&&manifest.targets.includes(RETIRED_TARGET_ID))){
+    return {type:'retired-target',message:RETIRED_TARGET_MESSAGE,hint:`Remove ${RETIRED_TARGET_ID} from registry/harnesses.yaml and from the targets list in each listed skill.yaml.`};
+  }
+  return null;
+}
+
+export const withoutRetiredWarning=warnings=>warnings.filter(message=>!message.endsWith(`: undeclared target ${RETIRED_TARGET_ID}`));
+
+export function unsupportedTarget(ids){
+  const agents=['claude-code','codex','cursor','opencode','pi'].map(id=>HARNESS_PATHS[id].label);
+  const others=ids.filter(id=>id!==RETIRED_TARGET_ID);
+  const messages=[];
+  if(ids.includes(RETIRED_TARGET_ID))messages.push(RETIRED_TARGET_MESSAGE);
+  if(others.length)messages.push(`Unsupported agent: ${others.join(', ')}.`);
+  return Object.assign(new Error(messages.join(' ')),{
+    code:'unknown-target',
+    hint:`Supported: ${agents.join(', ')} (IDs: ${INSTALL_TARGET_IDS.join(', ')}). Codex uses agents.`
+  });
+}
+
+export const AGENTS_TARGET_MEMBERS=['codex','cursor','opencode','pi'];
 // Own-folder targets: skills path parts under the config folder; OpenCode's config
 // folder honours a non-empty XDG_CONFIG_HOME.
 const OWN_TARGET_SPECS={
   pi:['.pi','agent','skills'],
   opencode:null,
   cursor:['.cursor','skills'],
-  'github-copilot':['.copilot','skills']
 };
 export const OWN_TARGET_IDS=Object.keys(OWN_TARGET_SPECS);
 
@@ -44,9 +72,12 @@ export function ownTargetDir(id,home=homeDir()){
 }
 const tildePath=(home,dir)=>{const relative=path.relative(home,dir);return relative&&!relative.startsWith('..')&&!path.isAbsolute(relative)?`~/${relative.replaceAll(path.sep,'/')}`:dir;};
 
-// The six install targets with folder, config folder, availability (own targets
-// are offered only when their harness config folder exists) and the harnesses
-// that load each folder.
+// An own-folder target whose agent folder is missing: name the folder and the General agents fallback.
+export function targetFolderMissing(id,home=homeDir()){
+  const label=HARNESS_PATHS[id]?.label??id,folder=OWN_TARGET_IDS.includes(id)?' '+tildePath(home,ownTargetConfigDir(id,home)):'';
+  return Object.assign(new Error(`${label}'s own folder${folder} was not found, so Pitbox cannot install there.`),{
+    hint:`Start ${label} once to create it, or install with --target agents (General agents, read by ${[...new Set([id,...AGENTS_TARGET_MEMBERS])].filter(member=>AGENTS_TARGET_MEMBERS.includes(member)).map(member=>HARNESS_PATHS[member].label).join(', ')}).`});
+}
 export function installTargets(home=homeDir()){
   const zones=harnessSyncZones(home);
   const targets=[
@@ -85,12 +116,18 @@ export function assertUnlinkedSource(source,home=homeDir()){
   }
 }
 export const isInstallTargetId=id=>INSTALL_TARGET_IDS.includes(id);
+export const unknownInstallTargetIds=ids=>ids.filter(id=>id!=='codex'&&!isInstallTargetId(id));
+
+export function auditSnapshotIncompatible({install_targets=[],storage_groups=[]}){
+  return install_targets.some(target=>!isInstallTargetId(target.id))||
+    storage_groups.some(group=>(group.id!=='agents'&&!Object.hasOwn(HARNESS_PATHS,group.id))||
+      group.members?.some(id=>!Object.hasOwn(HARNESS_PATHS,id)));
+}
+
 export const isOwnTarget=id=>OWN_TARGET_IDS.includes(id);
 export const installTargetInfo=(id,home=homeDir())=>installTargets(home).find(target=>target.id===id);
 export const targetDestination=(id,home=homeDir())=>installTargetInfo(id,home)?.destination;
 
-// Folder scope per target id: destination, label and the harnesses whose canonical
-// zone points at the same physical folder (falls back to the folder's own readers).
 export function targetScopes(targetIds,home=homeDir()){
   const zones=harnessSyncZones(home);
   return [...new Set(targetIds)].flatMap(id=>{
@@ -101,7 +138,6 @@ export function targetScopes(targetIds,home=homeDir()){
   });
 }
 
-// Visibility of folder targets: harnesses that load each folder, plus additional readers.
 export function targetVisibility(targetIds,home=homeDir()){
   const destinations=targetIds.map(id=>targetDestination(id,home)).filter(Boolean);
   const loads=[...new Set(targetIds.flatMap(id=>installTargetInfo(id,home)?.visible_to||[]))];
@@ -148,7 +184,6 @@ export function syncVisibility(targets){
   const loads=Object.keys(HARNESS_PATHS).filter(id=>identities.has(directoryIdentity(zones[id])));
   return {loads,also_visible_to:visibleHarnesses(destinations).filter(id=>!loads.includes(id))};
 }
-// Group by real storage, so aliases also appear as one destination.
 export function storageGroups(home=homeDir()){
   const zones=harnessSyncZones(home),groups=new Map();
   for(const id of Object.keys(HARNESS_PATHS)){
@@ -166,8 +201,11 @@ export function storageGroups(home=homeDir()){
 export function installationScopes(targets){
   return storageGroups().filter(group=>targets.includes(group.id)||group.members.some(id=>targets.includes(id))).map(group=>({target:group.id,label:group.label,destination:group.destination,real_destination:group.real_destination,shared_with:group.members}));
 }
+/** The agent name people read for a target ID: claude-code -> Claude Code, agents -> General agents. */
+export const targetName=id=>HARNESS_PATHS[id]?.label??(id==='agents'?'General agents':id);
 export function visibilityLine(visibility){
-  return `Will load in: ${visibility.loads.join(', ')||'none'}. Also visible to: ${visibility.also_visible_to.join(', ')||'none'} (additional read directories).`;
+  const names=ids=>ids.map(targetName).join(', ')||'none';
+  return `Will load in: ${names(visibility.loads)}. Also visible to: ${names(visibility.also_visible_to)} (additional read directories).`;
 }
 
 export function harnessSyncZones(home=homeDir()){
@@ -178,7 +216,6 @@ export function harnessSyncZones(home=homeDir()){
   }))};
 }
 
-// Audited harnesses in table-column order, each with its canonical install directory.
 export function harnessAuditDirs(home=homeDir()){
   const zones=harnessSyncZones(home);
   return Object.keys(HARNESS_PATHS).map(id=>[id,zones[id]]);
@@ -198,13 +235,10 @@ export function legacyHarnessDirs(home=homeDir()){
     .filter(([,dir])=>!aliasesManaged(dir));
 }
 
-// Directories scanned for adoption candidates, labelled with the harness name users know.
-// Harness-own target folders join the scan under their harness id.
 export function adoptionScanDirs(home=homeDir()){
   return [...harnessAuditDirs(home),...legacyHarnessDirs(home),...installTargets(home).filter(target=>isOwnTarget(target.id)&&!target.linked_to).map(target=>[target.id,target.destination])];
 }
 
-// Every directory or link entry in the given [harness, dir] list; realpath is null for a dangling link.
 export function* harnessEntries(dirs,names){
   for(const [harness,dir] of dirs){
     if(!fs.existsSync(dir))continue;
@@ -218,8 +252,6 @@ export function* harnessEntries(dirs,names){
   }
 }
 
-// name -> {perHarness:{id:{kind,realpath}}, realpaths:Set} over the given
-// [id, dir] list; the id keys the scan (harness ids or install target ids).
 function scanInstallations(dirs,names){
   const map=new Map();
   for(const item of harnessEntries(dirs,names)){
@@ -241,12 +273,10 @@ function scanInstallations(dirs,names){
   return map;
 }
 
-// The harness view over audited, legacy and extra directories, keyed by harness id.
 export function scanHarnessInstallations(extraDirs=[],home=homeDir()){
   return scanInstallations([...harnessAuditDirs(home),...legacyHarnessDirs(home),...extraDirs]);
 }
 
-// The install-target view over the six target folders, keyed by target id.
 export function scanTargetInstallations(home=homeDir(),names){
   return scanInstallations([...installTargets(home).filter(target=>!target.linked_to).map(target=>[target.id,target.destination]),...legacyHarnessDirs(home)],names);
 }

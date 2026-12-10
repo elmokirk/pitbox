@@ -22,7 +22,7 @@ your workspace so it uses the new build.
 
 ## Refresh native plugins
 
-Updating the CLI does not necessarily refresh the harness's cached plugin.
+Updating the CLI does not necessarily refresh the agent's cached plugin.
 Use the same source you chose when installing:
 
 - [Claude Code](install-plugins.md#claude-code): uninstall and reinstall the plugin

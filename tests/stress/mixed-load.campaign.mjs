@@ -14,13 +14,14 @@ const limits=JSON.parse(fs.readFileSync(new URL('./campaign-budgets.json',import
 const methods=['registry_search','skill_detail','registry_status'];
 const readName='generated-0003',editName='generated-0001',proposalName='generated-0002',target='claude-code';
 const argsFor=method=>method==='registry_search'?{query:readName,k:1}:{name:readName};
-const proposalText=sequence=>`---\nname: ${proposalName}\ndescription: Campaign proposal ${sequence}\nmetadata:\n  author: example\n  version: 1.0.0\n  schema_version: 1\n---\n# ${proposalName}\nUnique proposal payload ${sequence}.\n`;
+const proposalText=sequence=>`---\nname: ${proposalName}\ndescription: Campaign proposal ${sequence}\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# ${proposalName}\nUnique proposal payload ${sequence}.\n`;
 const success=value=>!value.error&&!(value.errors?.length)&&value.ok!==false;
-const refusal=value=>/plan changed|changed meanwhile|another.*(?:running|active|holds)|registry busy|request queue busy|retry shortly/i.test(JSON.stringify(value));
+const refusal=value=>/workspace-busy|cannot be activated from its current state|plan changed|changed meanwhile|another.*(?:running|active|holds)|registry busy|request queue busy|retry shortly/i.test(JSON.stringify(value));
 function assertRead(method,value){
   if(!success(value))return;
   if(method==='registry_search'||method==='search')expect(value.data.results.map(r=>r.name)).toContain(readName);
-  if(method==='registry_status')expect(value).toMatchObject({total:1,stale:false,skills:[{name:readName}]});
+  // During a write, registry_status reports stale together with the running operation.
+  if(method==='registry_status'){expect(value).toMatchObject({total:1,skills:[{name:readName}]});expect(value.stale).toBe(value.operation_running===true);}
   if(method==='skill_detail')expect(value).toMatchObject({name:readName,stale:false});
 }
 
@@ -48,7 +49,7 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
       if(success(value))event.outcome='success';
       else if(/rate limit/i.test(JSON.stringify(value))){event.outcome='rate_limit';totals.rate_limit++;}
       else if(refusal(value)){event.outcome=intentional?'intentional_conflict':'busy_stale';totals[event.outcome==='intentional_conflict'?'intentional_conflicts':'busy_stale']++;}
-      else throw new Error(`unexplained ${transport} ${method} failure`);
+      else throw new Error(`unexplained ${transport} ${method} failure: ${JSON.stringify(value?.errors??value).slice(0,400)}`);
       if(intentional&&event.outcome!=='intentional_conflict')throw new Error('stale reviewed apply was not refused');
       if(read&&client!=='observer')assertRead(method,value);
       if(isLoadedClientRead(event))totals.reads++;
@@ -103,7 +104,7 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
       if(!allowed.has(name))expect(after[name],`unchanged bundle ${name}`).toEqual(before);
       else {
         expect(after[name].payload_hash,`unmodified bundle files ${name}`).toBe(before.payload_hash);
-        const metadata=item=>{const result=structuredClone(item.manifest);delete result.version;delete result.lifecycle;delete result.provenance_meta.updated_at;delete result.provenance_meta.updated_by;return result;};
+        const metadata=item=>{const result=structuredClone(item.manifest);delete result.version;delete result.lifecycle;delete result.enabled;delete result.provenance_meta.updated_at;delete result.provenance_meta.updated_by;delete result.provenance_meta.reviewed;return result;};
         expect(metadata(after[name])).toEqual(metadata(before));
         allowed.get(name)(after[name],before);
       }
@@ -176,8 +177,7 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
               const request=requests.get(approveId);request.status='approved';pendingApproval=null;
               allowed.set(proposalName,(after,before)=>{
                 const planned=parseSkill(request.text);planned.frontmatter.metadata.version=after.version;
-                const previousUpdate=before.manifest.provenance_meta.updated_at||before.manifest.provenance_meta.ingested_at;
-                if(previousUpdate)planned.frontmatter.metadata.updated_at=previousUpdate.slice(0,10);
+                planned.frontmatter.metadata.pitbox_updated_at=after.manifest.provenance_meta.updated_at.slice(0,10);
                 expect(parseSkill(after.text)).toEqual(planned);expect(after.actor).toBe('mcp:campaign-agent');
                 expect(after.lifecycle).toBe(before.lifecycle);
               });
@@ -187,13 +187,13 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
                 expect(after.actor).toBe('cli');
                 if(mode==='edit'){
                   const planned=parseSkill(before.text);planned.frontmatter.description=args.at(-1);planned.frontmatter.metadata.version=after.version;
+                  planned.frontmatter.metadata.pitbox_updated_at=after.manifest.provenance_meta.updated_at.slice(0,10);
                   expect(parseSkill(after.text)).toEqual(planned);expect(after.version).not.toBe(before.version);expect(after.lifecycle).toBe(before.lifecycle);
                 }
-                else {expect(after.text).toBe(before.text);expect(after.lifecycle).toBe(mode==='activate'?'active':'in-progress');}
+                else {expect(after.text).toBe(before.text);expect(after.lifecycle).toBe('active');expect(after.manifest.enabled===false).toBe(mode==='deactivate');} // deactivate keeps the Skill in place, Off
               });
-              if(mode==='edit'){
-                staleApply=applyArgs;
-              }
+              // Every reviewed owner change gets a stale replay that must be refused.
+              staleApply=applyArgs;
             }
           }
           await cli('owner',['search',readName,'--k','1'],{read:true});

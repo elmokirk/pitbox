@@ -1,60 +1,58 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
+import {spawn} from 'node:child_process';
+import {once} from 'node:events';
+import {replaceDirectoryFromCopy} from '../scripts/lib/directory-swap.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { atomicWriteFile, acquireLock, withProjectionLock, withWorkspaceRead } from '../scripts/lib/concurrency.mjs';
+import { atomicWriteFile, acquireLock, withProjectionLock, withWorkspaceRead, workspaceSwapFile } from '../scripts/lib/concurrency.mjs';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'concurrency-'));
 afterEach(() => {
   for (const f of fs.readdirSync(tmp)) fs.rmSync(path.join(tmp, f), { force: true });
 });
 
-function readFixture(test){
+it('reads without acquiring or removing a writer lock',()=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'read-lock-'));
-  const local=path.join(root,'private','local'),file=path.join(local,'ui-actions.lock');
-  try{test({root,local,file});}finally{
-    vi.restoreAllMocks();
-    for(const name of ['ui-actions.lock','kept.txt'])fs.rmSync(path.join(local,name),{force:true});
-    for(const directory of [local,path.dirname(local),root])if(fs.existsSync(directory))fs.rmdirSync(directory);
+  const file=path.join(root,'private','local','ui-actions.lock');
+  const writer=acquireLock(file,{command:'update'});
+  try{
+    const before=fs.readFileSync(file,'utf8');
+    expect(withWorkspaceRead(root,()=> 'read result')).toBe('read result');
+    expect(fs.readFileSync(file,'utf8')).toBe(before);
+  }finally{
+    writer.release();
+    fs.rmSync(root,{recursive:true,force:true});
   }
-}
+});
 
-describe('withWorkspaceRead directory cleanup',()=>{
-  it.each(['','private','private/local'])('preserves existing directories (%s) after successful and failed reads',existing=>readFixture(({root,file})=>{
-    if(existing)fs.mkdirSync(path.join(root,existing),{recursive:true});
-    for(const fails of [false,true]){
-      const read=()=>withWorkspaceRead(root,()=>{
-        expect(fs.existsSync(file)).toBe(true);
-        if(fails)throw new Error('read failed');
-        return 'read result';
-      });
-      if(fails)expect(read).toThrow('read failed');
-      else expect(read()).toBe('read result');
-      expect(fs.existsSync(file)).toBe(false);
-      expect(fs.existsSync(path.join(root,'private'))).toBe(Boolean(existing));
-      expect(fs.existsSync(path.dirname(file))).toBe(existing==='private/local');
-    }
-  }));
+it('discards an observation spanning a directory swap',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'read-swap-'));
+  try{
+    const read=vi.fn()
+      .mockImplementationOnce(()=>{
+        atomicWriteFile(workspaceSwapFile(root),JSON.stringify({generation:'replacement',destination:'skills/sample'}));
+        return 'incomplete';
+      })
+      .mockReturnValueOnce('complete');
+    expect(withWorkspaceRead(root,read)).toBe('complete');
+    expect(read).toHaveBeenCalledTimes(2);
+  }finally{fs.rmSync(root,{recursive:true,force:true});}
+});
 
-  it('preserves new content in a directory created for the read',()=>readFixture(({root,local})=>{
-    withWorkspaceRead(root,()=>fs.writeFileSync(path.join(local,'kept.txt'),'keep me'));
-    expect(fs.readFileSync(path.join(local,'kept.txt'),'utf8')).toBe('keep me');
-  }));
-
-  it('preserves a concurrent acquirer between release and directory removal',()=>readFixture(({root,local,file})=>{
-    const rmdir=fs.rmdirSync;
-    let contender;
-    vi.spyOn(fs,'rmdirSync').mockImplementation((directory,...args)=>{
-      if(directory===local&&!contender)contender=acquireLock(file);
-      return rmdir(directory,...args);
+it('ignores a corrupt marker and an unrelated publication on a named read',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'read-swap-marker-'));
+  const warn=vi.spyOn(console,'error').mockImplementation(()=>{});
+  try{
+    atomicWriteFile(workspaceSwapFile(root),'{');
+    const read=vi.fn(()=>{
+      atomicWriteFile(workspaceSwapFile(root),JSON.stringify({generation:'replacement',destination:'skills/unrelated'}));
+      return 'detail';
     });
-    try{
-      withWorkspaceRead(root,()=> 'read result');
-      expect(contender.locked).toBe(false);
-      expect(fs.existsSync(file)).toBe(true);
-      expect(acquireLock(file).locked).toBe(true);
-    }finally{contender?.release?.();}
-  }));
+    expect(withWorkspaceRead(root,read,'sample')).toBe('detail');
+    expect(read).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('corrupt Skill swap marker'));
+  }finally{warn.mockRestore();fs.rmSync(root,{recursive:true,force:true});}
 });
 
 describe('atomicWriteFile', () => {
@@ -158,7 +156,7 @@ describe('withProjectionLock', () => {
    fs.writeFileSync(file,JSON.stringify({pid:2147483647,token:'dead'}));
    const old=new Date(Date.now()-60000);fs.utimesSync(file,old,old);
    fs.writeFileSync(file+'.recovery','');
-   expect(acquireLock(file)).toMatchObject({locked:true,reason:expect.stringContaining('recovery busy')});
+   expect(acquireLock(file)).toMatchObject({locked:true,code:'lock-recovery-busy',reason:expect.stringContaining('recovering a stale lock')});
    expect(JSON.parse(fs.readFileSync(file,'utf8')).token).toBe('dead');
  });
 
@@ -172,4 +170,96 @@ it('distinguishes lock acquisition I/O errors from active writers and recovery c
     fs.writeFileSync(file,'owner');
     expect(acquireLock(file)).toMatchObject({locked:true,code:'lock-io'});
   }finally{spy.mockRestore();}
+});
+
+it('recovers the old Skill after the writer is killed in the rename gap',async()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'crashed-swap-'));
+  const destination=path.join(root,'skills','sample');
+  const stage=path.join(root,'private','local','swaps');
+  fs.mkdirSync(destination,{recursive:true});
+  fs.writeFileSync(path.join(destination,'SKILL.md'),'old');
+  let child, closed;
+  try{
+    const checkpoint=path.join(root,'renamed');
+    const script=path.join(root,'writer.mjs');
+    const code=`
+      import fs from 'node:fs';
+      import path from 'node:path';
+      import {acquireLock,renameWithRetry,sleepSync} from ${JSON.stringify(new URL('../scripts/lib/concurrency.mjs',import.meta.url).href)};
+      import {replaceDirectoryFromCopy} from ${JSON.stringify(new URL('../scripts/lib/directory-swap.mjs',import.meta.url).href)};
+      const [root,destination,stagingRoot,checkpoint]=process.argv.slice(2);
+      acquireLock(path.join(root,'private','local','ui-actions.lock'));
+      replaceDirectoryFromCopy({readRoot:root,source:destination,destination,stagingRoot,copy:(from,to)=>fs.cpSync(from,to,{recursive:true}),rename(from,to){
+        renameWithRetry(from,to);
+        fs.writeFileSync(checkpoint,'');
+        sleepSync(15000);
+      }});
+    `;
+    fs.writeFileSync(script,code);
+    child=spawn(process.execPath,[script,root,destination,stage,checkpoint],{env:{...process.env,NODE_OPTIONS:''},windowsHide:true});
+    let stderr='';
+    child.stderr.on('data',chunk=>{stderr+=chunk;});
+    closed=once(child,'close');
+    await vi.waitFor(()=>expect(fs.existsSync(checkpoint),stderr).toBe(true),{timeout:5000});
+    expect(child.kill('SIGKILL')).toBe(true);
+    await closed;
+    expect(fs.existsSync(destination)).toBe(false);
+    expect(()=>withWorkspaceRead(root,()=>fs.readFileSync(path.join(destination,'SKILL.md'),'utf8'),'sample'))
+      .toThrow(expect.objectContaining({code:'skill-swapping'}));
+    const lock=acquireLock(path.join(root,'private','local','ui-actions.lock'),{staleMs:300000});
+    try{
+      expect(fs.readFileSync(path.join(destination,'SKILL.md'),'utf8')).toBe('old');
+      expect(fs.readdirSync(stage)).toEqual([]);
+    }finally{lock.release();}
+  }finally{
+    child?.kill('SIGKILL');
+    await closed?.catch(()=>{});
+    fs.rmSync(root,{recursive:true,force:true});
+  }
+});
+
+it('protects the Skill when a live writer spends more than five seconds in the rename gap',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'slow-swap-'));
+  const destination=path.join(root,'skills','active','sample');
+  const source=path.join(root,'candidate');
+  for(const [dir,text] of [[destination,'old'],[source,'new']]){
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(path.join(dir,'SKILL.md'),text);
+  }
+  const lock=acquireLock(path.join(root,'private','local','ui-actions.lock'));
+  const read=vi.fn(()=>fs.readFileSync(path.join(destination,'SKILL.md'),'utf8'));
+  try{
+    replaceDirectoryFromCopy({source,destination,readRoot:root,stagingRoot:path.join(root,'private','local','swaps'),
+      copy:(from,to)=>fs.cpSync(from,to,{recursive:true}),rename(from,to){
+        fs.renameSync(from,to);
+        if(from!==destination)return;
+        const clock=vi.spyOn(Date,'now');
+        const afterPause=Date.now()+5100;
+        clock.mockReturnValueOnce(afterPause).mockReturnValueOnce(afterPause+1001);
+        try{expect(()=>withWorkspaceRead(root,read,'sample')).toThrow(expect.objectContaining({code:'skill-swapping'}));}
+        finally{clock.mockRestore();}
+        expect(read).not.toHaveBeenCalled();
+      }});
+    expect(withWorkspaceRead(root,read,'sample')).toBe('new');
+  }finally{lock.release();fs.rmSync(root,{recursive:true,force:true});}
+},15000);
+
+it('rejects a mixed unscoped observation when a live swap outlasts the read deadline',()=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'inventory-swap-'));
+  const destination=path.join(root,'skills','active','sample');
+  fs.mkdirSync(destination,{recursive:true});
+  fs.writeFileSync(path.join(destination,'SKILL.md'),'old');
+  const lock=acquireLock(path.join(root,'private','local','ui-actions.lock'));
+  const clock=vi.spyOn(Date,'now');
+  try{
+    const read=vi.fn(()=>{
+      const previous=fs.readFileSync(path.join(destination,'SKILL.md'),'utf8');
+      atomicWriteFile(workspaceSwapFile(root),JSON.stringify({generation:'active',state:'swapping',destination:'skills/active/sample',started:Date.now()}));
+      fs.renameSync(destination,path.join(root,'old'));
+      clock.mockReturnValue(Date.now()+1100);
+      return {text:previous,hasDirectory:fs.existsSync(destination)};
+    });
+    expect(()=>withWorkspaceRead(root,read)).toThrow(expect.objectContaining({code:'workspace-swapping',hint:'Retry shortly.'}));
+    expect(read).toHaveBeenCalledOnce();
+  }finally{clock.mockRestore();lock.release();fs.rmSync(root,{recursive:true,force:true});}
 });

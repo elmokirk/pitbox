@@ -65,12 +65,19 @@ describe('pitbox adopt --all',()=>{
       const applied=invoke(['adopt','--all','--require-plan','--expect',first.data.plan_ref,'--yes','--json'],env);
       expect(applied.status,applied.stdout+applied.stderr).toBe(0);
       const second=JSON.parse(applied.stdout);
-      expect(second.actions).toEqual([{type:'adopt',target:'alpha-one',result:'skills/in-progress/knowledge/alpha-one'}]);
-      expect(fs.existsSync(path.join(workspace,'skills','in-progress','knowledge','alpha-one','SKILL.md'))).toBe(true);
+      expect(second.actions).toEqual([{type:'adopt',target:'alpha-one',result:'skills/inbox/knowledge/alpha-one'}]);
+      expect(second.data.items).toEqual(expect.arrayContaining([
+        {skill:'alpha-one',status:'succeeded'},
+        expect.objectContaining({skill:'split-skill',status:'skipped',error:expect.objectContaining({
+          code:'selection-conflict',hint:expect.stringContaining('pitbox adopt --path')
+        })}),
+        expect.objectContaining({skill:'sample-skill',status:'skipped'})
+      ]));
+      expect(fs.existsSync(path.join(workspace,'skills','inbox','knowledge','alpha-one','SKILL.md'))).toBe(true);
       // Installed files stay untouched, including the collapsed and skipped copies.
       expect(fs.readFileSync(path.join(home,'.agents','skills','alpha-one','SKILL.md'),'utf8')).toBe(alpha);
       expect(fs.existsSync(path.join(home,'.agents','skills','split-skill','SKILL.md'))).toBe(true);
-      expect(fs.existsSync(path.join(workspace,'skills','in-progress','knowledge','split-skill'))).toBe(false);
+      expect(fs.existsSync(path.join(workspace,'skills','inbox','knowledge','split-skill'))).toBe(false);
       // A changed installed copy no longer matches the reviewed plan.
       fs.appendFileSync(path.join(home,'.agents','skills','alpha-one','SKILL.md'),'<!-- late edit -->\n');
       const stale=invoke(['adopt','--all','--require-plan','--expect',first.data.plan_ref,'--yes','--json'],env);
@@ -122,7 +129,7 @@ describe('pitbox init adoption offer',()=>{
       const response=JSON.parse(result.stdout);
       expect(response.data.adopt).toMatchObject({adopted:1,skipped:0});
       const target=path.join(base,'ws');
-      expect(fs.existsSync(path.join(target,'skills','in-progress','knowledge','installed-one','SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(target,'skills','inbox','knowledge','installed-one','SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(home,'.agents','skills','installed-one','SKILL.md'))).toBe(true);
     }finally{fs.rmSync(base,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   },120000);
@@ -134,7 +141,7 @@ describe('pitbox init adoption offer',()=>{
       const response=JSON.parse(result.stdout);
       expect(response.data.adopt).toBeUndefined();
       expect(response.data.next_steps).toContain('pitbox adopt --all');
-      expect(fs.existsSync(path.join(base,'ws','skills','in-progress','knowledge','installed-one'))).toBe(false);
+      expect(fs.existsSync(path.join(base,'ws','skills','inbox','knowledge','installed-one'))).toBe(false);
       const none=invoke(['init',path.join(base,'ws'),'--adopt','none','--yes','--json'],env);
       expect(none.status,none.stdout+none.stderr).toBe(0);
       expect(JSON.parse(none.stdout).data.adopt).toBeUndefined();
@@ -167,10 +174,10 @@ describe('pitbox init adoption offer',()=>{
         `;
         const result=spawnSync(process.execPath,['--input-type=module','-e',script],{cwd:base,env,encoding:'utf8'});
         expect(result.status,result.stdout+result.stderr).toBe(0);
-        expect(result.stdout).toContain('Found 1 Skill installed in your agents. Bring them into Pitbox as staged Skills now? [y/N]');
+        expect(result.stdout).toContain('Found 1 Skill installed in your agents. Bring them into Inbox now? [y/N]');
         if(answer==='y')expect(result.stdout).toContain('"adopt","--all"]');
         else expect(result.stdout).not.toContain('ADOPT ');
-        expect(fs.existsSync(path.join(target,'skills/in-progress/knowledge/installed-one'))).toBe(false);
+        expect(fs.existsSync(path.join(target,'skills/inbox/knowledge/installed-one'))).toBe(false);
       }finally{fs.rmSync(base,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
     }
   },60000);

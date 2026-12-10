@@ -1,4 +1,9 @@
 import { beforeEach, vi } from 'vitest'
+vi.mock('../../app/components/actions/WorkspaceActionTooltip.vue', async original => {
+  const { default: component } = await original<{ default: unknown }>()
+  const { clientComponent } = await import('./clientComponent')
+  return { default: clientComponent(component, new URL('../../app/components/actions/WorkspaceActionTooltip.vue', import.meta.url)) }
+})
 beforeEach(() => {
   vi.stubGlobal('useToast', () => ({ add: vi.fn() }))
   vi.stubGlobal('useAppConfig', () => ({ ui: { icons: { chevronDown: 'i-lucide-chevrons-up-down' } } }))

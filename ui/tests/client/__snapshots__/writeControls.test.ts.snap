@@ -1,0 +1,43 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`guards the inventory of workspace write buttons with the shared busy tooltip 1`] = `
+"components/HelpCenterDialog.vue: section.title → jump(section.id)
+components/PagerNav.vue: Previous page → page-- | Next page → page++
+components/actions/ActionPlanDialog.vue: bundleOffers.length === 1 ? 'Yes, review the bundle' : 'Yes, review the bundles' → reviewBundles | No → declineBundles | No → declineRisks | copied === String(i) ? 'Copied' : 'Copy recovery command' → copy(warningCommand(item), String(i)) | \`Review \${importedCount} new \${importedCount === 1 ? 'Skill' : 'Skills'}\` → open = false | Back → action.cancel(); emit('back') | ['finished', 'executing'].includes(phase) || ['ingest', 'adoptSelected', 'adoptAll'].includes(intent?.kind || '') ? 'Close' : 'Cancel' → open = false
+components/actions/OperationCenter.vue: show() | Close → open = false | recoveryLabel → reopen(shown) | copied ? 'Copied' : 'Copy command' → copyCommand(shown.recovery_command) | Cancel operation → cancel(shown.id)
+components/actions/WorkspaceLoadError.vue: Retry → emit('retry')
+components/agents/AgentConnectDialog.vue: copied === 'one' ? 'Copied' : 'Copy command' → copy(selected.oneLiner, 'one') | copied === 'prompt' ? 'Copied' : 'Copy agent prompt' → copy(selected.agentPrompt, 'prompt') | result && !busy ? 'Close' : 'Cancel' → open = false | Retry setup → loadSetup | Check local server → probe
+components/diff/DiffViewer.vue: selected = file.path
+components/inbox/RequestQueue.vue: Review → inspect(request.id) | Close → open = false
+components/inbox/SourceIntake.vue: Add a source → tab = 'source'
+components/installations/AuditMatrix.vue: order('name') | order(target) | rowAction(row, visibleTargets) → \`/audit/\${row.name}\`
+components/installations/DoctorHealth.vue: copied === check.id ? 'Copied' : \`Copy command for \${check.id}\` → copy(check.command, check.id) | copied === check.id ? 'Copied' : \`Copy command for \${check.id}\` → copy(check.command, check.id) | Re-check → $emit('recheck')
+components/packs/PackEditor.vue: member → toggle(member) | Cancel → emit('cancel')
+components/packs/PackNextSteps.vue: Copy agent prompt → copy(packAgentPrompt(name))
+components/packs/PackWizard.vue: member → toggle(member) | Cancel → emit('cancel')
+components/packs/PacksWorkspace.vue: Refresh packs → refresh() | edit(pack.name) | Select skills from your collection → / | Cancel → deleting = null
+components/skills/AdoptionResultTable.vue: Check Skills → / | expanded ? 'Hide findings' : 'Review findings' → expanded = !expanded | findingPages.get(row.name)?.more → showMoreFindings(row.name) | Leave out → emit('exclude', row.name) | Show more Skills → limit += 30
+components/skills/DuplicateAudit.vue: data ? 'Run audit again' : 'Find duplicates' → execute() | Retry → refresh()
+components/skills/FirstRunPanel.vue: dismiss
+components/skills/ImportCatalogTable.vue: Open Skill → \`/skills/\${encodeURIComponent(unit.name)}\` | Resolve → resolve(unit.name) | Select all ready → selectReady() | Select newest copies → pickNewest | Cancel → newestConfirm = false | Undo select newest → state.undoNewest() | Clear selection → selection.clearSelection(); ($event?.currentTarget as HTMLElement | undefined)?.closest('section')?.querySelector<HTMLInputElement>('input')?.focus() | \`Resolve differences (\${conflicts.length})\` → resolve(conflicts[0]!.name)
+components/skills/ImportConflictPanel.vue: resolve(unit.name) | copy = i | Use this copy → chooseCurrent | Back → step = 1 | Cancel → selection.cancelCompare()
+components/skills/InstallTargetsDialog.vue: Cancel → open = false
+components/skills/ManageAgentsDialog.vue: Refresh installed copies → receipts.length ? verify() : load(true) | Close → open = false | Back → reviewing = false
+components/skills/SelectionBar.vue: Clear → emit('clear')
+components/skills/SkillBundleViewer.vue: Retry listing → refresh() | Retry listing → refresh() | row.kind === 'folder' ? toggleFolder(row.path) : select(row.path) | Retry file → retry() | Retry file → retry() | Retry file → retry()
+components/skills/SkillColumnMenu.vue: Sort ascending → emit('sort', { column, direction: 'asc' }) | Sort descending → emit('sort', { column, direction: 'desc' }) | Group by this column → emit('group', column)
+components/skills/SkillFilters.vue: Clear filters → reset | Clear search and filters → reset
+components/skills/SkillReaderContent.vue: All skills → / | Compare → \`/audit/\${name}?target=\${target}\`
+components/skills/SkillScanBlock.vue: expanded ? 'Hide' : 'Show' → expanded = !expanded
+components/skills/SkillTextEditor.vue: preview ? 'Text' : 'Preview' → preview = !preview | Close editor → close
+components/skills/SourceFilter.vue: Clear source filter → emit('update:modelValue', '')
+components/skills/TagEditorDialog.vue: Add to all → applyToAll | Cancel → open = false
+components/skills/TriggerOverlap.vue: Retry → refresh()
+components/skills/UpdateCheckDialog.vue: copied === row.target ? 'Copied' : \`Copy update command for \${row.target}\` → copy(\`pitbox update \${row.target}\`, row.target) | Close → close
+layouts/default.vue: Guide and status legend → openHelp | Connect agents → openConnect | toggle | Connect agents → openConnect
+pages/audit/[name].vue: Decide later → /audit
+pages/audit/index.vue: Refresh audit → refresh() | \`Not in workspace (\${foreignStatus!.count})\` → mode = 'foreign' | Open Skills to install → / | Clear filters → clearFilters
+pages/index.vue: Refresh → catalog.refresh() | Dismiss refresh result → catalog.refreshed.value = false | Review Installations → /audit | group.title → toggleGroup(group.id) | Back to Inbox → /ingest | Clear filters → clearFilters
+pages/ingest.vue: reviewLabel → action.blockIfWorkspaceUnavailable() | Refresh inbox → retry
+pages/skills/import.vue: Reload catalog → importMore() | View Inbox → { path: '/', query: { lifecycle: 'inbox' } } | Import more → importMore | Back → back | Stop import → cancelImport | \`Leave out \${highRows.length} with High findings\` → exclude(highRows.map(row => row.name))"
+`;

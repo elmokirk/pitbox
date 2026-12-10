@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import type { useImportPage } from "../../composables/useImportPage";
 import ImportStatusBadge from "./ImportStatusBadge.vue";
 import AgentTargetLabel from "../brand/AgentTargetLabel.vue";
@@ -73,12 +74,12 @@ const {
           label="Use this copy"
           :disabled="busy || selection.invalidSource(current.sources[copy]!)"
           @click="chooseCurrent"
-        /><UButton variant="outline" label="Back" @click="step = 1" /><UButton
+        /><UButton variant="outline" label="Back" @click="step = 1" /><WorkspaceActionTooltip write v-slot="{ busy }"><UButton
           variant="outline"
           label="Review selected Skills"
-          :disabled="!selection.canReview.value"
+          :disabled="busy || !selection.canReview.value"
           @click="confirmStep()"
-        />
+        /></WorkspaceActionTooltip>
       </div>
       <p
         v-if="selection.comparing.value"

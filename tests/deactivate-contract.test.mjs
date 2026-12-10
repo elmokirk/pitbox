@@ -16,6 +16,19 @@ beforeEach(()=>{
 afterEach(()=>{vi.unstubAllEnvs();if(workspace)fs.rmSync(workspace,{recursive:true,force:true});});
 function fixtureEnv(extraEnv={}){return {...homeEnv(workspace),PITBOX_ROOT:workspace,...extraEnv};}
 function invoke(args,extraEnv={}){return spawnSync(process.execPath,[cli,'deactivate','sample-skill',...args],{encoding:'utf8',timeout:20000,env:fixtureEnv(extraEnv)});}
+it('reads a pre-rename deactivation receipt without rewriting its historical result',()=>{
+  const id='00000000-0000-4000-8000-000000000001';
+  const dir=path.join(workspace,'private/local/sync-runs');
+  const file=path.join(dir,id+'.json');
+  const outcomes=[{name:'sample-skill',result:'completed',actions:[{type:'lifecycle',target:'sample-skill',result:['in','progress'].join('-')}]}];
+  const contents=JSON.stringify({schema_version:1,id,kind:'deactivate-selected',selection:['sample-skill'],plan:[{name:'sample-skill'}],outcomes});
+  fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(file,contents);
+  const result=spawnSync(process.execPath,[cli,'deactivate-selected','--status',id,'--json'],{encoding:'utf8',timeout:20000,env:fixtureEnv()});
+  expect(result.status,result.stderr||result.stdout).toBe(0);
+  expect(JSON.parse(result.stdout).data).toMatchObject({id,completed:1,outcomes});
+  expect(fs.readFileSync(file,'utf8')).toBe(contents);
+});
 function manifest(){return fs.readFileSync(path.join(workspace,'skills','active','meta','sample-skill','skill.yaml'),'utf8');}
 function installed(target='opencode'){
   const base=target==='claude-code'?path.join(workspace,'.claude','skills'):path.join(workspace,'.agents','skills');
@@ -32,6 +45,32 @@ function fakeInstaller(){
 }
 
 describe('deactivation preserves lifecycle/install consistency',()=>{
+  it.each([
+    ['sample-helper','sample-skill'],
+    ['sample-skill','sample-helper']
+  ])('refuses to turn off %s while %s has an installed copy', (name,related)=>{
+    const member=nestHelperInBundle(workspace);
+    const bundle=path.join(workspace,'skills/active/meta/sample-skill');
+    const installs=path.join(workspace,'.agents/skills');
+    fs.mkdirSync(installs,{recursive:true});
+    for(const [skill,source] of [['sample-skill',bundle],['sample-helper',member]]){
+      fs.cpSync(source,path.join(installs,skill),{recursive:true});
+    }
+    const manifestFile=path.join(name==='sample-skill'?bundle:member,'skill.yaml');
+    const before=fs.readFileSync(manifestFile,'utf8');
+    for(const args of [[],['--yes']]){
+      const result=spawnSync(process.execPath,[cli,'deactivate',name,'--json',...args],{encoding:'utf8',timeout:20000,env:fixtureEnv()});
+      expect(result.status,result.stderr+result.stdout).toBe(1);
+      expect(JSON.parse(result.stdout).errors[0]).toMatchObject({
+        code:'nested-copies-present',
+        message:expect.stringContaining(related),
+        hint:expect.stringContaining('pitbox deactivate '+related+' --harness agents')
+      });
+    }
+    expect(fs.readFileSync(manifestFile,'utf8')).toBe(before);
+    for(const skill of [name,related])expect(fs.existsSync(path.join(installs,skill,'SKILL.md'))).toBe(true);
+    expect(fs.existsSync(path.join(installs,'sample-skill/members/sample-helper/SKILL.md'))).toBe(true);
+  });
   it('loads and validates once for selected read-only planning, with identical individual plans',async()=>{
     installed();
     const before=manifest();
@@ -92,6 +131,11 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
       const result=JSON.parse(output.mock.calls.at(-1)[0]);
       expect(result.actions.map(a=>a.result)).toEqual(['completed','failed']);
       expect(result.errors).toHaveLength(1);
+      expect(result.data.items).toEqual([
+        {skill:'sample-skill',status:'succeeded'},
+        {skill:'sample-helper',status:'failed',error:expect.objectContaining({skill:'sample-helper',
+          code:expect.stringMatching(/\S/),message:expect.stringMatching(/\S/),hint:expect.stringMatching(/\S/)})}
+      ]);
       expect(fs.existsSync(first)).toBe(false);
       expect(fs.existsSync(path.join(second,'SKILL.md'))).toBe(true);
       expect(fs.readFileSync(path.join(changed==='source'?source:second,'SKILL.md'),'utf8')).toContain('Concurrent edit');
@@ -116,6 +160,9 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     const nestedManifest=fs.readFileSync(path.join(nested,'skill.yaml'),'utf8');
     const nestedContent=fs.readFileSync(path.join(nested,'SKILL.md'),'utf8');
     expect(invoke(['--yes','--json']).status).toBe(0);
+    const sync=spawnSync(process.execPath,[cli,'sync','sample-helper','--target','agents','--json'],{encoding:'utf8',env:fixtureEnv()});
+    expect(sync.status).toBe(1);
+    expect(JSON.parse(sync.stdout).errors).toMatchObject([{message:'sample-helper cannot be installed while sample-skill is Off.'}]);
     expect(fs.readFileSync(path.join(nested,'skill.yaml'),'utf8')).toBe(nestedManifest);
     const activate=args=>spawnSync(process.execPath,[cli,'activate','sample-skill',...args],{encoding:'utf8',env:fixtureEnv()});
     const preview=activate(['--json']);
@@ -143,8 +190,9 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     expect(manifest()).toContain('lifecycle: active');
     const applied=invoke(['--yes','--json']);
     expect(applied.status).toBe(0);
-    expect(JSON.parse(applied.stdout).data.lifecycleChanged).toBe(true);
-    expect(manifest()).toContain('lifecycle: in-progress');
+    expect(JSON.parse(applied.stdout).data.enabledChanged).toBe(true);
+    expect(manifest()).toContain('lifecycle: active');
+    expect(manifest()).toContain('enabled: false');
   },20000);
   it('leaves lifecycle active when a planned removal fails',async()=>{
     const copy=installed();
@@ -189,7 +237,8 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     expect(result.status,result.stdout+result.stderr).toBe(0);
     expect(JSON.parse(result.stdout).actions.map(action=>action.type)).toEqual(['deinstall','lifecycle']);
     expect(fs.existsSync(copy)).toBe(false);
-    expect(manifest()).toContain('lifecycle: in-progress');
+    expect(manifest()).toContain('lifecycle: active');
+    expect(manifest()).toContain('enabled: false');
   },20000);
   it('removes a junction entry without deleting the canonical source',()=>{
     const file=path.join(workspace,'skills','active','meta','sample-skill','skill.yaml');

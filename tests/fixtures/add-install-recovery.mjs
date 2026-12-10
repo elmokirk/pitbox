@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {expect} from 'vitest';
 import {cli,writeSkill} from './isolated-cli.mjs';
 import {hashTree} from '../../scripts/lib/hashing.mjs';
+import {redact} from '../../scripts/lib/redact.mjs';
 
 // A real CLI journey with only the external installer replaced, always in an isolated home.
 export function addInstallRecovery(f,name='recovery-tool',failures=['early','late']){
@@ -49,7 +50,8 @@ process.stderr.write('Installer authorization failed after partial copy\n');proc
 `:"if(process.argv.includes('add')){process.stderr.write('Installer authorization failed\\n');process.exit(1);}");
     const failed=spawnSync(process.execPath,[cli,...args,'--yes','--expect',preview.data.plan_ref],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
     expect(failed.status,failed.stdout+failed.stderr).toBe(1);
-    expect((failed.stdout+failed.stderr).match(/Installer authorization failed/g)).toHaveLength(1);
+    const diagnostic=failed.stdout+failed.stderr;
+    expect(diagnostic.match(/Installer authorization failed/g)||[],redact(diagnostic)).toHaveLength(1);
     expect(failed.stdout+failed.stderr).toContain('do not repeat pitbox add');
     expect(failed.stdout+failed.stderr).toContain(`pitbox sync ${name} --target agents`);
   }finally{fs.writeFileSync(installer,original);}

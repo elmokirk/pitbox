@@ -17,7 +17,7 @@ pitbox diff your-skill --target pi
 pitbox diff your-skill --path /path/to/installed/your-skill --json
 ```
 
-Choose exactly one of `--target` or `--path`. Target IDs select the same folders as explicit `sync --target`: `claude-code`, `agents`, `pi`, `opencode`, `cursor` and `github-copilot`. In particular, `pi` compares `~/.pi/agent/skills/your-skill`; `opencode`, `cursor` and `github-copilot` also select their own folders. `agents` compares the shared `~/.agents/skills/your-skill` copy, and `codex` is an alias for that shared folder. Claude Code and OpenCode honour their supported config-directory overrides. Unknown IDs fail with the available IDs. A path must contain `SKILL.md`. Links, junctions and hard-linked files are refused. No files, scan receipts or operation logs are written.
+Choose exactly one of `--target` or `--path`. Target IDs select the same folders as explicit `sync --target`: `claude-code`, `agents`, `pi`, `opencode`, `cursor`. In particular, `pi` compares `~/.pi/agent/skills/your-skill`; `opencode` and `cursor` also select their own folders. `agents` compares the shared `~/.agents/skills/your-skill` copy, and `codex` is an alias for that shared folder. Claude Code and OpenCode honour their supported config-directory overrides. Unknown IDs fail with the available IDs. A path must contain `SKILL.md`. Links, junctions and hard-linked files are refused. No files, scan receipts or operation logs are written.
 
 The workspace is the old side; the compared copy is the new side. Thus `added` means present only in the compared copy, and `removed` means present only in the workspace. Managed `skill.yaml`, `.gitkeep`, Python bytecode, `.git`, `node_modules` and `__pycache__` are excluded.
 

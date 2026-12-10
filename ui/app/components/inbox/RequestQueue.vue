@@ -4,9 +4,11 @@ import RequestChanges from './RequestChanges.vue'
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
 import type { CopyDiff, SkillScan, RequestSummary, ActionIntent } from '#shared/types/pitbox'
 import { useFeedback } from '../../composables/useFeedback'
-import { requesterLabel, decisionNextStep, requestFollowUp } from '#shared/requestFeedback'
-defineProps<{ pending: RequestSummary[]; decided?: RequestSummary[]; approved?: RequestSummary[]; busy: boolean }>()
-const emit = defineEmits<{ decide: [id: string, decision: 'approve' | 'deny', answers: string[], reason?: string]; followUp: [intent: ActionIntent] }>()
+import { requesterLabel, decisionNextStep, requestFollowUp, requestActionLabel } from '#shared/requestFeedback'
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
+const props = defineProps<{ pending: RequestSummary[]; decided?: RequestSummary[]; approved?: RequestSummary[]; busy: boolean; workspaceBlocked?: boolean }>()
+const emit = defineEmits<{ decide: [id: string, decision: 'approve' | 'deny', answers: string[], reason?: string, acceptFindings?: true]; followUp: [intent: ActionIntent]; blocked: [] }>()
+const busy = computed(() => props.busy || props.workspaceBlocked)
 const feedback = useFeedback()
 const detail = ref<Record<string, unknown> | null>(null)
 const open = ref(false)
@@ -16,23 +18,32 @@ const answers = ref<string[]>([])
 const reason = ref('')
 const diff = ref<CopyDiff>()
 const scan = ref<SkillScan>()
+type SourceRisk = { name: string; findings: Array<{ rule: string; file: string; line: number }> }
+const risks = ref<SourceRisk[]>([])
+const acceptRisks = ref(false)
+const installSource = computed(() => detail.value?.action === 'install-source')
+const risksPending = computed(() => installSource.value && risks.value.length > 0 && !acceptRisks.value)
 const proposal = computed(() => detail.value?.kind === 'propose_skill' || detail.value?.action === 'propose')
 const missingTargets = computed(() => detail.value?.action === 'unsync' && (!Array.isArray(detail.value.targets) || !detail.value.targets.length))
 async function inspect(id: string) {
+  if (props.workspaceBlocked) return emit('blocked')
   detail.value = null
   diff.value = undefined
   scan.value = undefined
+  risks.value = []
+  acceptRisks.value = false
   error.value = ''
   answers.value = []
   reason.value = ''
   loading.value = true
   open.value = true
   try {
-    const result = await $fetch<{ request: Record<string, unknown>; diff?: CopyDiff; scan?: SkillScan }>('/api/requests/detail', { query: { id } })
+    const result = await $fetch<{ request: Record<string, unknown>; diff?: CopyDiff; scan?: SkillScan; risks?: SourceRisk[] }>('/api/requests/detail', { query: { id } })
     const { request } = result
     detail.value = request
     diff.value = result.diff
     scan.value = result.scan
+    risks.value = result.risks || []
     answers.value = (Array.isArray(request.questions) ? request.questions : []).map(() => '')
   } catch (cause) {
     error.value = feedback.failure('Open request', cause)
@@ -43,23 +54,24 @@ async function inspect(id: string) {
 function decide(decision: 'approve' | 'deny') {
   if (typeof detail.value?.id !== 'string') return
   open.value = false
-  emit('decide', detail.value.id, decision, [...answers.value], decision === 'deny' ? reason.value : undefined)
+  if (decision === 'approve' && installSource.value && acceptRisks.value) emit('decide', detail.value.id, decision, [...answers.value], undefined, true)
+  else emit('decide', detail.value.id, decision, [...answers.value], decision === 'deny' ? reason.value : undefined)
 }
 </script>
 <template>
   <section>
-    <p class="text-sm text-muted mb-5">Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace. Lifecycle and installation requests remain separate reviewed actions.</p>
+    <p class="text-sm text-muted mb-5">Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace. Requests to change status or installations need a separate review.</p>
     <ul>
       <li v-for="request in pending" :key="request.id" class="request-row">
         <UIcon name="i-lucide-message-square" class="size-4 text-muted" />
         <div class="grow min-w-0">
           <strong class="font-medium break-words">{{ request.skill }}</strong>
           <p class="text-sm text-muted">Requested by {{ requesterLabel(request.requested_by) }}</p>
-          <p class="text-xs text-muted">{{ request.action }} · {{ request.reason || 'No reason provided' }}</p>
+          <p class="text-xs text-muted">{{ requestActionLabel(request.action) }} · {{ request.reason || 'No reason provided' }}</p>
           <div v-if="request.targets?.length" class="flex flex-wrap items-center gap-2 text-xs text-muted">Targets: <AgentTargetLabel v-for="target in request.targets" :key="target" :target="target" short /></div>
           <p v-else-if="request.action === 'unsync'" class="text-sm text-muted">Ask the agent to re-request with targets. Reject this request.</p>
         </div>
-        <UButton color="neutral" variant="outline" size="sm" label="Review" @click="inspect(request.id)" />
+        <WorkspaceActionTooltip :blocked="!!workspaceBlocked"><UButton color="neutral" variant="outline" size="sm" label="Review" :disabled="workspaceBlocked" @click="inspect(request.id)" /></WorkspaceActionTooltip>
       </li>
     </ul>
     <div v-if="!pending.length && !approved?.length" class="empty">
@@ -73,7 +85,7 @@ function decide(decision: 'approve' | 'deny') {
         <p>Requested by {{ requesterLabel(request.requested_by) }}</p>
         <div v-if="request.targets?.length" class="flex flex-wrap items-center gap-2">Targets: <AgentTargetLabel v-for="target in request.targets" :key="target" :target="target" short /></div>
         <p>{{ decisionNextStep(request.status, request.action) }}</p>
-        <div class="sb-action-row"><UButton v-if="requestFollowUp(request)" color="neutral" variant="outline" :disabled="busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" /></div>
+        <div class="sb-action-row"><WorkspaceActionTooltip v-if="requestFollowUp(request)" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton color="neutral" variant="outline" :disabled="operationBusy || busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" /></WorkspaceActionTooltip></div>
       </article>
     </section>
     <details v-if="decided?.length" aria-label="Done today" class="mt-6">
@@ -82,7 +94,7 @@ function decide(decision: 'approve' | 'deny') {
         <div><UBadge :color="request.status === 'approved' ? 'success' : 'neutral'">{{ request.status === 'approved' ? request.completed === true ? 'Done' : 'Approved' : 'Denied' }}</UBadge> <strong>{{ request.skill }}</strong></div>
         <p>Requested by {{ requesterLabel(request.requested_by) }}</p>
         <p>{{ request.completed === true ? 'The approved action is complete.' : decisionNextStep(request.status, request.action) }}</p>
-        <UButton v-if="request.completed !== true && requestFollowUp(request)" class="mt-2 justify-self-start" color="neutral" variant="outline" :disabled="busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" />
+        <WorkspaceActionTooltip v-if="request.completed !== true && requestFollowUp(request)" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton class="mt-2 justify-self-start" color="neutral" variant="outline" :disabled="operationBusy || busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" /></WorkspaceActionTooltip>
       </article>
     </details>
     <UModal v-model:open="open" title="Review agent request" :ui="{ content: 'sm:max-w-6xl' }" description="Inspect the file differences and scan before confirming a plan.">
@@ -105,18 +117,27 @@ function decide(decision: 'approve' | 'deny') {
           <UFormField label="Reason for denial (optional)" description="Tell the agent what to change before trying again.">
             <UTextarea v-model="reason" :maxlength="1024" class="w-full" />
           </UFormField>
-          <RequestChanges :name="String(detail.skill)" :diff="diff" :scan="scan" />
+          <div v-if="installSource" class="grid gap-3 text-sm" data-testid="install-source-review">
+            <p>Install every Skill of the GitHub Source <strong>{{ detail.skill }}</strong> in the agents above. Approval previews the same reviewed plan as <code>pitbox add</code> and runs it after you confirm.</p>
+            <div v-if="risks.length" class="sb-notice">
+              <p><strong>{{ risks.map(risk => risk.name).join(', ') }}</strong> {{ risks.length === 1 ? 'has' : 'have' }} High findings.</p>
+              <ul class="mt-2"><li v-for="risk in risks" :key="risk.name"><span v-for="finding in risk.findings" :key="finding.rule + finding.file + finding.line" class="block">{{ risk.name }}: {{ finding.rule }} {{ finding.file }}:{{ finding.line }}</span></li></ul>
+              <UCheckbox v-model="acceptRisks" class="mt-3" label="I reviewed these findings and accept them for exactly these files" />
+            </div>
+          </div>
+          <RequestChanges v-else :name="String(detail.skill)" :diff="diff" :scan="scan" />
           <details class="text-sm text-muted">
             <summary>Complete request record</summary>
             <pre class="draft sb-code mt-3" tabindex="0" aria-label="Complete agent request">{{ JSON.stringify(detail, null, 2) }}</pre>
           </details>
-          <p class="text-sm text-muted">{{ proposal ? 'Approval applies these files. New Skills are staged; existing Skills keep their current lifecycle. Installed copies stay unchanged.' : 'Approval records this request. Run the lifecycle or installation action separately after review.' }}</p>
+          <p v-if="installSource" class="text-sm text-muted">{{ risksPending ? 'Accept the findings above, or deny the request.' : 'Approval installs these Skills after you confirm the plan.' }}</p>
+          <p v-else class="text-sm text-muted">{{ proposal ? 'Approval applies these files. New Skills go to Inbox. Existing Skills keep their current status. Installed copies stay unchanged.' : 'Approval records this request. Review and run the status or installation change separately.' }}</p>
         </template>
       </template>
       <template #footer>
         <UButton color="neutral" variant="outline" label="Close" @click="open = false" />
-        <UButton v-if="detail" color="error" variant="outline" :disabled="busy" :label="missingTargets ? 'Reject request' : 'Review denial'" @click="decide('deny')" />
-        <UButton v-if="detail && !missingTargets" :disabled="busy" :label="proposal ? `Apply these files to ${detail.skill} ${diff?.workspace.path ? '(keep current lifecycle)' : '(staged)'}` : 'Review approval'" @click="decide('approve')" />
+        <WorkspaceActionTooltip v-if="detail" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton color="error" variant="outline" :disabled="operationBusy || busy" :label="missingTargets ? 'Reject request' : 'Review denial'" @click="decide('deny')" /></WorkspaceActionTooltip>
+        <WorkspaceActionTooltip v-if="detail && !missingTargets" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton :disabled="operationBusy || busy || risksPending" :label="installSource ? 'Review installation' : proposal ? `Apply these files to ${detail.skill} ${diff?.workspace.path ? '(keep current status)' : '(Inbox)'}` : 'Review approval'" @click="decide('approve')" /></WorkspaceActionTooltip>
       </template>
     </UModal>
   </section>

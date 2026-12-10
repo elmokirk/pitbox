@@ -19,4 +19,13 @@ describe('batch update source comparison',()=>{
     const withAsset=new Map(old);withAsset.set('reference.md',Buffer.from('Reference'));
     expect(materialSourceDiffFromMaps(withAsset,incoming).diff.removed).toEqual(['reference.md']);
   });
+  it('ignores legacy and prefixed mirrors for both bundle roots and members',()=>{
+    const root='SKILL.md',member='members/demo/SKILL.md';
+    const legacy=Buffer.from('---\nname: demo\nmetadata: {schema_version: 1, updated_at: 2026-01-02}\n---\nInstructions.\n');
+    const current=Buffer.from('---\nname: demo\nmetadata: {pitbox_schema_version: "1", pitbox_updated_at: "2026-01-03"}\n---\nInstructions.\n');
+    const before=new Map([[root,legacy],[member,legacy]]),after=new Map([[root,current],[member,current]]);
+    expect(materialSourceDiffFromMaps(before,after)).toMatchObject({changed:false,mdClass:'mirror-only'});
+    after.set(member,Buffer.concat([current,Buffer.from('Member edit.\n')]));
+    expect(materialSourceDiffFromMaps(before,after).effectiveChanged).toEqual([member]);
+  });
 });

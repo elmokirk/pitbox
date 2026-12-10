@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "lists": ["plan", "actions", "warnings", "errors", "suggestions"],
+  "required": ["schema_version", "ok", "command", "generated_at", "plan", "actions", "warnings", "errors", "suggestions", "data"]
+}

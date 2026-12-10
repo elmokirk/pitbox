@@ -1,3 +1,4 @@
+import {recoverOperationLock} from './operations.mjs';
 import fs from 'node:fs';
 import {assertExternalWorkspace} from './workspace-boundary.mjs';
 import path from 'node:path';
@@ -25,6 +26,7 @@ export async function startUi({workspace,packageDir,port,host='127.0.0.1',noOpen
   assertExternalWorkspace(workspace,packageDir);
   const entry=path.join(packageDir,'ui','.output','server','index.mjs');
   if(!fs.existsSync(entry))throw new Error('Built UI missing. In a source checkout run npm ci --prefix ui, then npm run build --prefix ui.');
+  recoverOperationLock(workspace);
   const selected=await availablePort(port===undefined?0:Number(port));
   const url=`http://127.0.0.1:${selected}/`;
   const env={...process.env,PITBOX_ROOT:workspace,NITRO_HOST:host,NITRO_PORT:String(selected)};

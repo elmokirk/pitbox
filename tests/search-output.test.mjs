@@ -1,6 +1,9 @@
 import {afterEach,expect,it,vi} from 'vitest';
 const mocks=vi.hoisted(()=>({records:[],installed:[]}));
-vi.mock('../scripts/lib/cli/core.mjs',()=>({root:'.',fail:vi.fn(),records:()=>mocks.records,opsAppend:vi.fn(),report:vi.fn(),parseSkillLoose:()=>({frontmatter:{description:'Example skill'}})}));
+vi.mock('../scripts/lib/cli/core.mjs',()=>({
+  root:'.',fail:vi.fn(),records:()=>mocks.records,opsAppend:vi.fn(),report:vi.fn(),
+  parseSkillLoose:()=>({frontmatter:{description:'Example skill'}}),readPreview:rows=>rows
+}));
 vi.mock('../scripts/lib/workspace.mjs',()=>({loadWorkspace:()=>mocks.records}));
 vi.mock('../scripts/lib/harness-paths.mjs',()=>({scanHarnessSkills:()=>mocks.installed}));
 import {searchCommand,triggerAuditCommand} from '../scripts/commands/audits.mjs';

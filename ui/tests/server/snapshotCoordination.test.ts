@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawn } from 'node:child_process'
+import { operationBusy } from '../../../scripts/lib/operations.mjs'
 import { createProcessOwner } from './processOwner'
 import { createWorkspaceFixture } from '../../../tests/fixtures/workspace.mjs'
 
@@ -51,6 +52,7 @@ beforeEach(() => {
     const command = process.argv[2] + ' ' + process.argv[3], started = new Date().toISOString();
     const envelope = (ok, data, errors = []) => console.log(JSON.stringify({schema_version:1, command, ok, data, errors, plan:[], actions:[], warnings:[]}));
     fs.appendFileSync(at('calls'), command + '\\n');
+    if (fs.existsSync(at('busy-envelope'))) { envelope(false, null, [JSON.parse(fs.readFileSync(at('busy-envelope'), 'utf8'))]); process.exit(1); }
     let lock;
     try { lock = fs.openSync(at('display.lock'), 'wx'); }
     catch { envelope(false, null, [{code:'workspace-busy',message:'Another Pitbox operation is using the workspace'}]); process.exit(1); }
@@ -245,4 +247,42 @@ it('cancels paused projection work and fences its queued CLI before teardown', a
   await expect(audit).rejects.toThrow('CLI fixture is closing')
   expect(calls()).toEqual(['registry report'])
   expect(fs.existsSync(root)).toBe(true)
+})
+
+it('exposes the CLI busy message and operation through the UI API without a build', async () => {
+  const operation = { id: 'test-operation', label: 'Update Skills', done: 1, total: 2, eta_seconds: 10, source: 'ui', started_at: new Date().toISOString() }
+  const { code, message, hint, current_operation } = operationBusy(operation)
+  fs.writeFileSync(file('busy-envelope'), JSON.stringify({ code, message, hint, current_operation }))
+  const api = await import('../../server/utils/pitbox')
+  const expected = { code, message, hint: 'Follow it in Operations.', current_operation: operation }
+  await expect(owner.track(api.runSkillctl(['harness', 'audit', '--json']))).rejects.toMatchObject({
+    statusCode: 503,
+    data: { ...expected, errors: [expected] }
+  })
+})
+
+it('accepts cancellation only for the current operation from the local UI', async () => {
+  const { acquireLock } = await import('../../../scripts/lib/concurrency.mjs')
+  const { readOperations, startOperation, trackOperation, operationShouldStop } = await import('../../../scripts/lib/operations.mjs')
+  const cancel = (await import('../../server/api/operations/cancel.post')).default
+  const headers: Record<string, string> = {
+    host: '127.0.0.1:4341', origin: 'http://127.0.0.1:4341',
+    'content-type': 'application/json', 'content-length': '45'
+  }
+  vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => headers[key])
+  const lock = acquireLock(path.join(root, 'private/local/ui-actions.lock'))
+  await trackOperation(async () => {
+    startOperation(root, 'update --all', 'Update Skills', 2, {}, lock)
+    const { id } = readOperations(root).current_operation!
+    vi.stubGlobal('readBody', async () => ({ id: '00000000-0000-4000-8000-000000000001' }))
+    await expect(cancel(event)).rejects.toMatchObject({ statusCode: 409 })
+    vi.stubGlobal('readBody', async () => ({ id }))
+    headers.origin = 'http://example.invalid'
+    await expect(cancel(event)).rejects.toMatchObject({ statusCode: 403 })
+    expect(operationShouldStop()).toBe(false)
+    headers.origin = 'http://127.0.0.1:4341'
+    await expect(cancel(event)).resolves.toEqual({ requested: true })
+    expect(readOperations(root).current_operation).toMatchObject({ cancel_requested: true })
+    expect(operationShouldStop()).toBe(true)
+  })()
 })

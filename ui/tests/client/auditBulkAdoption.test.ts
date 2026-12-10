@@ -11,7 +11,7 @@ it('opens the import page from the foreign filter without applying or previewing
   const preview = vi.fn(), execute = vi.fn(), fetch = vi.fn(), navigate = vi.fn()
   vi.stubGlobal('navigateTo', navigate)
   for (const [key, value] of Object.entries({ ref, shallowRef, computed, watch, useRoute: () => ({ query: {} }), $fetch: fetch })) vi.stubGlobal(key, value)
-  vi.stubGlobal('useActionPlan', () => ({ phase: ref('idle'), plan: ref(null), receipt: ref(null), error: ref(''), preview, execute }))
+  vi.stubGlobal('useActionPlan', () => ({ phase: ref('idle'), plan: ref(null), receipt: ref(null), error: ref(''), preview, execute, blockIfWorkspaceUnavailable: () => false }))
   vi.stubGlobal('useLazyFetch', (url: string) => ({ data: ref(url === '/api/doctor' ? null : {
     skills: [{ name: 'foreign-one', status: 'ungoverned', kind: {}, targets: { pi: { kind: 'copy', state: 'foreign' } } }],
     install_targets: [{ id: 'pi', label: 'Pi', available: true, destination: '', visible_to: ['pi'] }]

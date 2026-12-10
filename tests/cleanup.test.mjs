@@ -46,7 +46,7 @@ describe('modules are gone',()=>{
     fs.writeFileSync(manifest(dir),fs.readFileSync(manifest(dir),'utf8').replace('module: null','module: workflows-md'));
     expect(run(dir,['validate','--json']).status).toBe(0);
     const status=JSON.parse(run(dir,['status','--json']).stdout);
-    expect(status.data.skills.find(skill=>skill.name==='sample-skill')).toEqual({name:'sample-skill',version:'1.0.0',lifecycle:'active'});
+    expect(status.data.skills.find(skill=>skill.name==='sample-skill')).toEqual(expect.objectContaining({name:'sample-skill',version:'1.0.0',lifecycle:'active',enabled:true,source_id:expect.stringMatching(/^[a-z]+:/)}));
     const sync=run(dir,['sync','sample-skill','--target','codex','--json']);
     expect(sync.status,sync.stdout).toBe(0);
     expect(JSON.parse(run(dir,['library','list','--json']).stdout).ok).toBe(true);
@@ -54,17 +54,17 @@ describe('modules are gone',()=>{
 });
 
 describe('dead commands are gone',()=>{
-  it('status lists staged (in-progress) Skills, replacing ingest list',()=>{
+  it('status lists staged (inbox) Skills, replacing ingest list',()=>{
     const dir=workspace();
-    const staged=path.join(dir,'skills','in-progress','meta','sample-skill');
+    const staged=path.join(dir,'skills','inbox','meta','sample-skill');
     fs.mkdirSync(path.dirname(staged),{recursive:true});
     fs.renameSync(path.dirname(manifest(dir)),staged);
-    fs.writeFileSync(path.join(staged,'skill.yaml'),fs.readFileSync(path.join(staged,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: in-progress'));
+    fs.writeFileSync(path.join(staged,'skill.yaml'),fs.readFileSync(path.join(staged,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: inbox'));
     const status=JSON.parse(run(dir,['status','--json']).stdout);
-    expect(status.data.skills.find(skill=>skill.name==='sample-skill').lifecycle).toBe('in-progress');
+    expect(status.data.skills.find(skill=>skill.name==='sample-skill').lifecycle).toBe('inbox');
     const text=run(dir,['status']).stdout;
     expect(text).toMatch(/^Skill\s+Version\s+Lifecycle/m);
-    expect(text).toMatch(/sample-skill\s+1\.0\.0\s+staged/);
+    expect(text).toMatch(/sample-skill\s+1\.0\.0\s+inbox/);
   },30000);
 });
 
@@ -133,7 +133,9 @@ describe('removed commands',()=>{
   },30000);
   it('help names no removed command',()=>{
     const text=help();
-    for(const name of [' module ',' device ','ingest list','ingest claim',' git ',' publish ','library prefix','ingest-skillify'])expect(text).not.toContain(name);
+    for(const name of [' module ',' device ','ingest list','ingest claim',' git ','library prefix','ingest-skillify'])expect(text).not.toContain(name);
+    // The removed top-level publish command; pack publish is the Pack release route.
+    expect(text).not.toMatch(/(?<!pack) publish /);
     expect(text).not.toMatch(/\blab\b/);
   },30000);
 });
@@ -143,7 +145,8 @@ describe('removed commands',()=>{
    const skill=read('examples/skills/pitbox/SKILL.md');
    expect(skill).toBe(read('plugins/claude-code/skills/pitbox/SKILL.md'));
    expect(skill).toContain('~/pitbox');
-   expect(skill).not.toMatch(/in-progress|identical alias/);
+   expect(skill).toContain('lifecycle `inbox`');
+   expect(skill).not.toMatch(/pitbox inbox|identical alias/);
    for(const rel of ['examples/skills/pitbox/SKILL.md','examples/skills/skill-lifecycle-manager/SKILL.md']){
      expect(read(rel)).not.toMatch(/audit report|publish-audit|export product|`lab`/);
    }

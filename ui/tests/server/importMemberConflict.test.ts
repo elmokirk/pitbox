@@ -20,6 +20,6 @@ it('the actual offline CLI still refuses a member conflict after a fresh root na
     expect(body.data.conflicts).toMatchObject({ unit_count: 1, name_count: 1, items: [{ unit_name: 'fresh-library', name: 'existing-tool', existing_name: 'existing-tool', role: 'member' }] })
     expect(body.actions).toEqual([])
     expect(fs.readFileSync(path.join(fixture.root, 'registry/skills.yaml'))).toEqual(registry)
-    expect(fs.existsSync(path.join(fixture.root, 'skills/in-progress/knowledge/fresh-library'))).toBe(false)
+    expect(fs.existsSync(path.join(fixture.root, 'skills/inbox/knowledge/fresh-library'))).toBe(false)
   } finally { fixture.cleanup() }
 }, 20000)

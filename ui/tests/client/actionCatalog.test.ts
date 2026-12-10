@@ -4,7 +4,7 @@ import { actionCatalog, missingFromRegistry, type SkillAction, type SkillActionS
 const skills: SkillActionSkill[] = [
   { name: 'alpha-skill', lifecycle: 'active' },
   { name: 'beta-skill', lifecycle: 'active' },
-  { name: 'candidate-skill', lifecycle: 'in-progress' },
+  { name: 'candidate-skill', lifecycle: 'inbox' },
 ]
 const activeNames = ['alpha-skill', 'beta-skill']
 
@@ -20,8 +20,8 @@ describe('actionCatalog', () => {
     }
   })
 
-  it('exposes the Pack, manage, staged activation and tag actions', () => {
-    expect(actionCatalog.map(action => action.id)).toEqual(['packWizard', 'install', 'activateSelected', 'editTags'])
+  it('exposes the Pack, manage, staged activation, tag and remove actions', () => {
+    expect(actionCatalog.map(action => action.id)).toEqual(['packWizard', 'install', 'activateSelected', 'editTags', 'remove'])
   })
 
   it('packWizard is disabled at 0 selected with a reason and enabled at 2', () => {

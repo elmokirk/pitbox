@@ -1,16 +1,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
-import {parseSkill} from './workspace.mjs';
+import {parseSkill,stripMirroredMetadata} from './workspace.mjs';
 
 function fingerprint(record){
   const parsed=parseSkill(record.skillText);
   if(!parsed)throw new Error('invalid Skill frontmatter');
   const frontmatter=structuredClone(parsed.frontmatter);
   delete frontmatter.name;
-  if(frontmatter.metadata){
-    for(const key of ['author','version','schema_version','created_at','updated_at'])delete frontmatter.metadata[key];
-  }
+  stripMirroredMetadata(frontmatter);
   const hash=createHash('sha256').update(JSON.stringify(frontmatter)).update('\0').update(parsed.body);
   function visit(directory){
     for(const entry of fs.readdirSync(directory,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name))){

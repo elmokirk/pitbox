@@ -9,7 +9,7 @@ export function snapshotAge(generated?: string, now = Date.now()): string {
   return hours < 24 ? `${hours} hr ago` : `${Math.floor(hours / 24)} days ago`
 }
 export function installedAgentIds(rows: Array<{ installed_in?: string[] }>): string[] {
-  return [...new Set(rows.flatMap(row => (row.installed_in || []).flatMap(id => id === 'agents' ? ['codex', 'cursor', 'github-copilot', 'opencode', 'pi'] : [id])))]
+  return [...new Set(rows.flatMap(row => (row.installed_in || []).flatMap(id => id === 'agents' ? ['codex', 'cursor', 'opencode', 'pi'] : [id])))]
 }
 export function snapshotWarning(state: string, rows: Array<{ targets?: Record<string, { state?: string }> }> = []): boolean {
   return state === 'error' || rows.some(row => Object.values(row.targets || {}).some(target => ['changed', 'differs', 'older_copy', 'broken', 'invalid'].includes(target.state || '')))

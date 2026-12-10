@@ -26,8 +26,7 @@ it('runs README Quickstart with reviewed confirmation, ending with current proje
     }
     expect(fs.existsSync(path.join(f.home,'.claude/skills/pitbox/SKILL.md'))).toBe(true);
     expect(run(['registry','check'])).toContain('PASS registry');
-    const doctor=run(['doctor']);
-    expect(doctor).toMatch(/PASS registry/);
-    expect(doctor).not.toMatch(/WARN registry/);
+    expect(run(['doctor'])).not.toMatch(/WARN registry/);
+    expect(run(['doctor','--verbose'])).toMatch(/PASS registry/);
   }finally{f.cleanup();}
 },60000);

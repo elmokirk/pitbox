@@ -1,11 +1,14 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
 import {readPacks,packName} from './packs.mjs';
-import {loadWorkspace,publishAudit,sha256,bundleHash} from './workspace.mjs';
+import {loadWorkspace,offBundleMember,publishAudit,sha256,bundleHash,PRIVACY_FLAGS} from './workspace.mjs';
 import {skillFiles} from './skill-files.mjs';
 import {scanSkillFiles} from './skill-scan.mjs';
-import {lfBytes} from './hashing.mjs';
+import {countOf} from './skill-name.mjs';
+import {hashFileEntries,lfBytes} from './hashing.mjs';
+import {validateRepo} from './publish-hosts.mjs';
 import {leakScan,readDenyTerms,DEFAULT_DENY_TERMS_FILE} from '../commands/export.mjs';
 
 // https://code.claude.com/docs/en/plugins/marketplace-reference (2026-10-22).
@@ -33,6 +36,7 @@ export function readPackReferences(directory){
     packName(member?.name);
     if(names.has(member.name)||typeof member.copied!=='boolean')throw new Error('Invalid or duplicate Pack member');
     names.add(member.name);
+    if(member.bytes_sha256!==undefined&&!/^[a-f0-9]{64}$/.test(member.bytes_sha256))throw new Error('Invalid Pack member byte hash');
     if(!member.copied)validatePackReference(member);
   }
   return {members:doc.members,sha256:sha256(text)};
@@ -43,11 +47,12 @@ const externalSource=record=>{
   return layer==='external'||(origin!==undefined&&origin!=='directory')||/^(?:[a-z][a-z0-9+.-]+:|[^\s/\\]+@[^\s/:\\]+:)/i.test(url||'')||/\.(zip|skill)$/i.test(url||'');
 };
 const plainText=value=>String(value).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/[`\\[\]*_{}#!|~]/g,char=>`&#${char.codePointAt(0)};`).replace(/[\r\n]+/g,' ');
-export function buildPackExport(root,name,{owner,repo,license,copyExternal=false,allowFindings,denyTerms}={}){
+// A private publish keeps every member's publication value; a shareable tree (public publish, export) marks members eligible.
+export function buildPackExport(root,name,{owner,repo,license,copyExternal=false,allowFindings,denyTerms,visibility='public'}={}){
   marketplaceName(name);
   const pack=readPacks(root).packs.find(pack=>pack.name===name);
   if(!pack)throw new Error(`Unknown Pack: ${name}`);
-  if(repo!==undefined&&(typeof repo!=='string'||!repo.match(/^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}$/)||repo.includes('..')||/\.git$/i.test(repo)))throw new Error('--repo must be <owner>/<name> without a .git suffix');
+  if(repo!==undefined)validateRepo(repo);
   owner??=repo?.split('/')[0];
   if(typeof owner!=='string'||!owner.trim()||owner.length>200||/[\x00-\x1f\x7f<>`]/.test(owner))throw new Error('Supply --owner <name>, --repo <owner>/<name> or configure git user.name');
   if(allowFindings!==undefined&&(typeof allowFindings!=='string'||!allowFindings.trim()||allowFindings.length>1000))throw new Error('--allow-findings requires a review reason (1 to 1000 characters)');
@@ -56,13 +61,31 @@ export function buildPackExport(root,name,{owner,repo,license,copyExternal=false
   const files=new Map(),members=[],errors=[],warnings=[],plan=[],records=loadWorkspace(root),byName=new Map(records.map(record=>[record.manifest?.name,record]));
   const error=(code,message)=>errors.push({code,message});
   let bytesTotal=0;
+  // Publishing a Pack clears its members for sharing; only Skills marked personal still block.
+  const personal=record=>PRIVACY_FLAGS.filter(flag=>record.manifest?.privacy?.[flag]===true);
+  const memberDirs=records.filter(record=>pack.members.includes(record.manifest?.name)).map(record=>record.dir);
+  const clearable=new Set(records.filter(record=>memberDirs.some(dir=>record.dir===dir||inside(dir,record.dir))&&record.manifest?.publication==='private'&&!personal(record).length).map(record=>record.manifest.name)),shareable=[];
+  const auditMessage=(other,message)=>{
+    const flags=personal(other);
+    if(message==='publication is private'||(clearable.has(message.match(/^dependency (\S+) is not publication-safe$/)?.[1]))||PRIVACY_FLAGS.includes(message)&&message!==flags[0])return null;
+    if(PRIVACY_FLAGS.includes(message))return `marked personal (${flags.join(', ')}); take it out of the Pack, or review it and set these flags to false under privacy in its skill.yaml`;
+    return message+(message==='external layer requires origin_url'?`; if you own this Skill, review it, then run pitbox provenance set ${other.manifest.name} --layer internal --handle <public-handle> --json`:'');
+  };
   for(const name of [...pack.members].sort()){
     const matches=records.filter(record=>record.manifest?.name===name),record=matches[0];
     if(matches.length!==1){error('missing-member',`${name}: missing or ambiguous member`);continue;}
+    const off=offBundleMember(record,records);
+    if(off){
+      const code='off-skill';
+      const hint='Run pitbox activate '+off.manifest.name+' to review turning it on, then preview the export again.';
+      warnings.push({type:code,code,skill:name,message:code+': '+name+' is excluded from export because '+off.manifest.name+' is Off. '+hint,hint});
+      continue;
+    }
     const bundleRecords=records.filter(other=>other===record||inside(record.dir,other.dir));
-    const auditErrors=bundleRecords.flatMap(other=>publishAudit(root,other,{byName}).errors.map(message=>`${other.manifest?.name}: ${message}${message==='publication is private'?`; review privacy, then run pitbox provenance set ${other.manifest.name} --publication eligible --json`:message==='external layer requires origin_url'?`; if you own this Skill, review it, then run pitbox provenance set ${other.manifest.name} --layer internal --handle <public-handle> --json`:''}`));
+    const auditErrors=bundleRecords.flatMap(other=>publishAudit(root,other,{byName}).errors.map(message=>auditMessage(other,message)).filter(Boolean).map(message=>`${other.manifest?.name}: ${message}`));
     for(const message of auditErrors)error('publish-blocked',message);
     if(auditErrors.length){plan.push({type:'blocked',target:name,detail:'Publication audit failed'});continue;}
+    for(const other of bundleRecords)if(visibility==='public'&&clearable.has(other.manifest.name)){shareable.push(other.manifest.name);plan.push({type:'mark-shareable',target:other.manifest.name,detail:'publication: eligible'});}
     const provenance=record.manifest.provenance_meta||{},external=externalSource(record),copied=!external||copyExternal;
     const member={name,source:external?'external':'own',copied,sha256:record.contentSha256||bundleHash(record.dir)};
     if(external){
@@ -95,39 +118,44 @@ export function buildPackExport(root,name,{owner,repo,license,copyExternal=false
       if(file.size>1024*1024||(bytesTotal+=file.size)>32*1024*1024){error('unsafe-bundle',`${name}: export exceeds 1 MiB per file or 32 MiB total`);break;}
       const abs=path.join(record.dir,file.path),stat=fs.lstatSync(abs);
       if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1)throw new Error(`${name}: bundle changed during export`);
-      const bytes=fs.readFileSync(abs);
+      const bytes=lfBytes(fs.readFileSync(abs));
       bundleFiles.set(file.path,bytes);files.set(`skills/${name}/${file.path}`,bytes);
     }
     // Inspect the exact copied bytes, rather than a separate read of the source tree.
+    member.bytes_sha256=hashFileEntries(bundleFiles);
     const scan=scanSkillFiles(bundleFiles);
     for(const finding of scan.findings)warnings.push({type:'scan-finding',message:`${name}: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}`,skill:name,...finding});
-    if(scan.summary.high&&!allowFindings)error('scan-high',`${name}: ${scan.summary.high} high scan finding(s); review or supply --allow-findings <reason>`);
+    if(scan.summary.high&&!allowFindings)error('scan-high',`${name}: ${countOf(scan.summary.high,'High finding')}; review or supply --allow-findings <reason>`);
     if(scan.summary.high&&allowFindings)member.scan_override={rules:[...new Set(scan.findings.filter(f=>f.severity==='high').map(f=>f.rule))].sort(),reason:allowFindings};
     if(scan.findings.some(finding=>finding.rule==='unscanned'))error('unsafe-bundle',`${name}: the scanner could not inspect the full bundle`);
   }
-  if(!errors.length&&!members.some(member=>member.copied))error('no-copied-skills','No copied Skills; add an own Skill or use --copy-external with licensed external Skills. References alone install nothing via npx skills add.');
+  // A Pack of only references is valid: pitbox add <repo> installs them from their Sources.
+  if(!errors.length&&!members.length)error('no-copied-skills','The Pack has no exportable Skills; add at least one Skill to the Pack.');
   if(!repo)warnings.push({type:'no-repository',message:'Supply --repo <owner>/<name> before applying; install commands require the destination repository.'});
   if(license){
     const stat=fs.lstatSync(license);
     if(!stat.isFile()||stat.isSymbolicLink()||stat.nlink!==1||stat.size>1024*1024)throw new Error('--license must be a plain file no larger than 1 MiB');
     files.set('LICENSE',fs.readFileSync(license));
-  }else warnings.push({type:'no-license',message:'No Pack LICENSE supplied; recipients get no reuse rights for your own content. Use --license <file>.'});
+  // A Pack of only references ships none of your content, so it needs no Pack LICENSE.
+  }else if(members.some(member=>member.copied))warnings.push({type:'no-license',message:'No Pack LICENSE supplied; recipients get no reuse rights for your own content. Use --license <file>.'});
   if(allowFindings)warnings.push({type:'scan-override',message:`High scan findings explicitly allowed: ${allowFindings}`});
   const description=pack.description||`Skills in ${pack.name}`;
   // text=auto: Git normalizes text only; binary assets keep their exact bytes.
   files.set('.gitattributes',Buffer.from('* text=auto eol=lf\n'));
-  files.set('.claude-plugin/marketplace.json',Buffer.from(JSON.stringify({name:pack.name,owner:{name:owner.trim()},description,plugins:[{name:pack.name,source:'.',description}]},null,2)+'\n'));
+  const copies=members.some(member=>member.copied);
+  if(copies)files.set('.claude-plugin/marketplace.json',Buffer.from(JSON.stringify({name:pack.name,owner:{name:owner.trim()},description,plugins:[{name:pack.name,source:'.',description}]},null,2)+'\n'));
   files.set('skillpack.yaml',Buffer.from(YAML.stringify({schema_version:1,generator:'pitbox',name:pack.name,repository:repo??null,description:pack.description,members},{lineWidth:0})));
   const readme=[
     `# ${pack.name}`,'',...(pack.description?[plainText(pack.description),'']:[]),
-    ...(repo?['## Install with the skills CLI','','```bash',`npx skills add ${repo}`,'```','','## Install in Claude Code','','From your terminal:','','```bash',`claude plugin marketplace add ${repo}`,`claude plugin install ${pack.name}@${pack.name}`,'```','','In a Claude Code session:','','```text',`/plugin marketplace add ${repo}`,`/plugin install ${pack.name}@${pack.name}`,'```']:['Repository pending: supply --repo when exporting.']),'',
-    'Pitbox is not required by recipients.','',
+    ...(repo?['## Install with Pitbox','','Installs every Skill, including external references from their Sources:','','```bash',`pitbox add ${repo}`,'```','',
+      ...(copies?['## Install with the skills CLI','','```bash',`npx skills add ${repo}`,'```','','## Install in Claude Code','','From your terminal:','','```bash',`claude plugin marketplace add ${repo}`,`claude plugin install ${pack.name}@${pack.name}`,'```','','In a Claude Code session:','','```text',`/plugin marketplace add ${repo}`,`/plugin install ${pack.name}@${pack.name}`,'```']:[])]:['Repository pending: supply --repo when exporting.']),'',
+    ...(copies?['Pitbox is not required by recipients.','']:['This Pack only references Skills from their Sources. Install them with Pitbox or with the commands below.','']),
     ...(members.length?['## Contents','']:[]),
     ...members.map(member=>`- ${plainText(member.name)}: ${member.copied?'included':'external reference'}${member.origin_url?` (${plainText(member.origin_url)}, commit ${member.origin_ref})`:''}`),
     ...members.flatMap(member=>(member.bundled_external||[]).map(nested=>`- ${nested.name}: included in ${member.name} (${nested.origin_url}, commit ${nested.origin_ref})`)),
     ...(members.some(member=>!member.copied)?['','## External references','']:[]),
     ...members.filter(member=>!member.copied).flatMap(member=>[`- ${member.name}: ${member.origin_url} (recorded commit: ${member.origin_ref}; the installer may use its current default branch).`,'','```bash',`npx skills add ${member.origin_url} --skill ${member.name}`,'```','']),'',
-    ...(members.some(member=>!member.copied)?['External references are not included by the plugin or the skills installer. Pitbox ingest-from resolves their pinned commits.','']:[]),
+    ...(members.some(member=>!member.copied)?['External references are not included by the plugin or the skills installer. pitbox add resolves their pinned commits.','']:[]),
     ...(members.some(member=>member.copied&&(member.source==='external'||member.bundled_external?.length))?['Included third-party bundles retain their LICENSE files.','']:[]),
     'Generated from the workspace. Do not edit generated files; use pitbox pack export --check to detect drift.','',
     '[Made with Pitbox](https://github.com/elmokirk/pitbox).',''
@@ -136,17 +164,28 @@ export function buildPackExport(root,name,{owner,repo,license,copyExternal=false
   // Scan every generated file, including manifests and prose supplied by the user.
   const generated=scanSkillFiles([...files].filter(([file])=>!file.startsWith('skills/')));
   for(const finding of generated.findings)warnings.push({type:'scan-finding',message:`Generated: ${finding.severity} ${finding.rule} ${finding.file}:${finding.line}`, ...finding});
-  if(generated.summary.high)error('scan-high',`Generated files: ${generated.summary.high} high scan finding(s); fix the generated input. High findings in generated files cannot be overridden`);
+  if(generated.summary.high)error('scan-high',`Generated files: ${countOf(generated.summary.high,'High finding')}; fix the generated input. High findings in generated files cannot be overridden`);
   if(generated.findings.some(f=>f.rule==='unscanned'))error('unsafe-bundle','Generated files could not be fully scanned');
   const terms=denyTerms??readDenyTerms(path.join(root,DEFAULT_DENY_TERMS_FILE));
   if(!terms.length)warnings.push({type:'no-deny-terms',message:'No local deny terms configured; personal names and handles were not checked.'});
   const scan=leakScan([...files].map(([rel,bytes])=>({rel,bytes})),{allowSkillPaths:true,denyTerms:terms});
   errors.push(...scan.errors);warnings.push(...scan.warnings);
-  const plan_ref=sha256(JSON.stringify({name,owner,copyExternal,allowFindings:allowFindings||null,files:[...files].map(([name,bytes])=>[name,sha256(bytes)]),errors,warnings}));
-  return {files,members,plan,errors,warnings,plan_ref};
+  const plan_ref=sha256(JSON.stringify({name,owner,copyExternal,allowFindings:allowFindings||null,shareable,files:[...files].map(([name,bytes])=>[name,sha256(bytes)]),errors,warnings}));
+  return {files,members,plan,errors,warnings,plan_ref,shareable};
+}
+// Per-member copy or reference decision with its reason, for previews (never written to the export).
+export function memberModes(members){
+  return members.map(({name,source,copied,origin_url})=>({name,mode:copied?'copied':'referenced',
+    reason:source==='own'?'Own Skill: copied into the Pack':copied?'External Skill: copied with --copy-external and its LICENSE':`External Skill: installs from its Source ${origin_url}`}));
+}
+// Managed folders live outside every workspace: PITBOX_CACHE_DIR, XDG_CACHE_HOME/pitbox or ~/.cache/pitbox.
+export function pitboxCacheDir(env=process.env){
+  const dir=env.PITBOX_CACHE_DIR||path.join(env.XDG_CACHE_HOME||path.join(os.homedir(),'.cache'),'pitbox');
+  if(!path.isAbsolute(dir))throw new Error('PITBOX_CACHE_DIR and XDG_CACHE_HOME must be absolute');
+  return dir;
 }
 const inside=(parent,child)=>{const relative=path.relative(parent,child);return !path.isAbsolute(relative)&&relative!=='..'&&!relative.startsWith('..'+path.sep);};
-export function packExportTarget(root,out,{check=false}={}){
+export function packExportTarget(root,out,{check=false,replace=false}={}){
   if(typeof out!=='string'||!out)throw new Error('--out <directory> is required');
   const target=path.resolve(out),parentPath=path.dirname(target);
   if(!fs.existsSync(parentPath))throw new Error(`Output parent does not exist: ${parentPath}`);
@@ -155,17 +194,17 @@ export function packExportTarget(root,out,{check=false}={}){
   if(fs.existsSync(target)){
     const stat=fs.lstatSync(target);
     if(stat.isSymbolicLink()||!stat.isDirectory())throw new Error('--out must be a plain directory');
-    if(!check&&fs.readdirSync(target).length)throw new Error('--out must be empty or absent');
+    if(!check&&!replace&&fs.readdirSync(target).length)throw new Error('--out must be empty or absent');
   }else if(check)throw new Error('--check requires an existing output directory');
   return target;
 }
-export function writePackExport(result,root,out){
+export function writePackExport(result,root,out,{replace=false}={}){
   if(result.errors.length)throw new Error('Export is blocked; review the plan');
-  const target=packExportTarget(root,out),temporary=fs.mkdtempSync(path.join(path.dirname(target),'.pitbox-pack-'));
+  const target=packExportTarget(root,out,{replace}),temporary=fs.mkdtempSync(path.join(path.dirname(target),'.pitbox-pack-'));
   try{
     for(const [relative,bytes] of result.files){const dest=path.join(temporary,relative);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes);}
-    packExportTarget(root,out);
-    if(fs.existsSync(target))fs.rmdirSync(target);
+    packExportTarget(root,out,{replace});
+    if(fs.existsSync(target))replace?fs.rmSync(target,{recursive:true}):fs.rmdirSync(target);
     fs.renameSync(temporary,target);
   }finally{if(fs.existsSync(temporary))fs.rmSync(temporary,{recursive:true,force:true});}
   return target;

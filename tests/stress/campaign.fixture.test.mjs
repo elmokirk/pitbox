@@ -28,16 +28,14 @@ it('campaign p95 requires twenty samples and uses the nearest rank without pooli
   expect(percentile95(Array.from({length:20},(_,i)=>i+1))).toBe(19);
 });
 
-it('canonical snapshot requires writer quiescence even when the installed Skill differs',()=>{
+it('canonical snapshot remains readable during an unrelated writer lock',()=>{
   const f=stressFixture({count:4});
   try{
     const before=bundleSnapshot(f);
     const lock=path.join(f.root,'private/local/ui-actions.lock');
     fs.mkdirSync(path.dirname(lock),{recursive:true});
-    // A foreign owner's lock is intentionally not registered in this process's
-    // reentrant ownedLocks set. This models the installer's canonical read lock.
     fs.writeFileSync(lock,JSON.stringify({pid:process.pid,command:'sync',token:'fixture-writer'}));
-    expect(()=>bundleSnapshot(f)).toThrow(/Another Pitbox action is running/);
+    expect(bundleSnapshot(f)).toEqual(before);
     fs.renameSync(lock,path.join(path.dirname(lock),'released-action.json'));
     expect(bundleSnapshot(f)).toEqual(before);
   }finally{f.cleanup();}
@@ -53,7 +51,7 @@ it('small command diagnostic verifies reviewed operations without running the ti
   try{
     expect(Object.keys(bundleSnapshot(f))).toHaveLength(4);
     session=campaignSession(f);await session.initialize();
-    const proposal=await session.tool('propose_skill',{name:'generated-0002',agent:'campaign-agent',description:'Diagnostic proposal',files:[{path:'SKILL.md',content:'---\nname: generated-0002\ndescription: Diagnostic proposal\nmetadata:\n  author: example\n  version: 1.0.0\n  schema_version: 1\n---\n# generated-0002\nUnique diagnostic.\n'}]});
+    const proposal=await session.tool('propose_skill',{name:'generated-0002',agent:'campaign-agent',description:'Diagnostic proposal',files:[{path:'SKILL.md',content:'---\nname: generated-0002\ndescription: Diagnostic proposal\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# generated-0002\nUnique diagnostic.\n'}]});
     expect(proposal.value.queued).toBe(true);
     await reviewed(['requests','approve',proposal.value.request_id]);
     expect((await session.tool('request_status',{id:proposal.value.request_id})).value.status).toBe('approved');
@@ -63,7 +61,7 @@ it('small command diagnostic verifies reviewed operations without running the ti
     expect((await campaignCli(f,[...args,'--yes','--expect',preview.data.plan_ref])).ok).toBe(false);
     expect(bundleSnapshot(f)).toEqual(committed);
     await reviewed(['deactivate','generated-0001']);
-    expect(bundleSnapshot(f)['generated-0001'].lifecycle).toBe('in-progress');
+    expect(bundleSnapshot(f)['generated-0001'].lifecycle).toBe('inbox');
     await reviewed(['activate','generated-0001']);
     await reviewed(['sync','generated-0003','--target','claude-code']);
     expect(hashTree(path.join(f.home,'.claude/skills/generated-0003'))).toBe(hashTree(path.join(f.root,'skills/active/meta/generated-0003')));

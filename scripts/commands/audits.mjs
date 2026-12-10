@@ -1,9 +1,9 @@
-// Read-only audits: trigger-audit, duplicate-audit, audit report and search.
+import {readOperationState} from '../lib/operations.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {buildAuditReport,renderAuditHtml} from '../lib/audit-report.mjs';
 import {rankBM25} from '../lib/bm25.mjs';
-import {root,fail,records,opsAppend,report,parseSkillLoose} from '../lib/cli/core.mjs';
+import {root,fail,records,opsAppend,report,parseSkillLoose,readPreview} from '../lib/cli/core.mjs';
 import {atomicWriteFile} from '../lib/concurrency.mjs';
 import {scanHarnessSkills} from '../lib/harness-paths.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
@@ -102,7 +102,7 @@ export function searchCommand(queryTokens,opts){
   const k=Math.max(1,parseInt(String(opts.k||'5'),10)||5);
   // Ranking uses manifests and descriptions, never bundle content fingerprints.
   const rs=loadWorkspace(root,{withBundleHashes:false}).filter(r=>r.manifest?.name);
-  let corpus=rs.filter(r=>r.manifest.lifecycle==='active'||opts.all&&['in-progress','deprecated'].includes(r.manifest.lifecycle));
+  let corpus=rs.filter(r=>r.manifest.lifecycle==='active'||opts.all&&['inbox','deprecated'].includes(r.manifest.lifecycle));
   if(opts.library)corpus=corpus.filter(r=>r.manifest.library===opts.library);
   if(opts.layer)corpus=corpus.filter(r=>(r.manifest.provenance_meta?.layer||'internal')===opts.layer);
   const docs=corpus.map(r=>{
@@ -110,24 +110,28 @@ export function searchCommand(queryTokens,opts){
     const desc=parseSkillLoose(r.skillText)?.frontmatter?.description;
     const d=typeof desc==='string'?desc:(m.description||'');
     const labels=Array.isArray(m.provenance_meta?.labels)?m.provenance_meta.labels:Array.isArray(m.labels)?m.labels:[];
-    return {name:m.name,version:m.version,lifecycle:m.lifecycle,library:m.library,desc:d,labels};
+    return {name:m.name,version:m.version,lifecycle:m.lifecycle,enabled:m.enabled,library:m.library,desc:d,labels};
   });
   const scored=rankBM25(docs,query,k);
   if(!/[\p{L}\p{N}]/u.test(query))fail('Empty query.');
   const governedNames=new Set(rs.map(r=>r.manifest?.name).filter(Boolean));
-  const installed=scanHarnessSkills()
+  const installedMatches=scanHarnessSkills()
     .filter(s=>searchMatch(query,s.name,'')>0&&!governedNames.has(s.name))
     .map(s=>({name:s.name,lifecycle:'ungoverned',installed_in:s.harnesses}));
+  const installed=readPreview(installedMatches,opts.all);
+  const omitted=installedMatches.length-installed.length;
   if(opts.json){
     const results=scored.map(d=>({
-      name:d.name,version:String(d.version),lifecycle:d.lifecycle,library:d.library,description:d.desc,score:Number(d.score.toFixed(4))
+      name:d.name,version:String(d.version),lifecycle:d.lifecycle,...(d.enabled!==undefined?{enabled:d.enabled}:{}),library:d.library,description:d.desc,score:Number(d.score.toFixed(4))
     }));
     const message='Installed skills are not searchable as governed skills. Use adopt to bring them into the registry.';
     const warnings=installed.length?[{type:'installed-ungoverned',message}]:[];
-    emit(envelope({command:'search',data:{query,k,results,installed_ungoverned:installed},warnings}));
+    emit(envelope({command:'search',data:{query,k,results,installed_ungoverned:installed,...(omitted?{omitted:{installed_ungoverned:omitted}}:{}),...readOperationState(root)},warnings}));
     return;
   }
-  const installedNames=[...new Set(installed.map(s=>s.name))].join(', ');
+  const {current_operation}=readOperationState(root);
+  if(current_operation)console.log(`${current_operation.label} running (${current_operation.done}/${current_operation.total}); results may change.`);
+  const installedNames=[...new Set(installed.map(s=>s.name))].join(', ')+(omitted?` (+${omitted} more with --all)`:'');
   if(!scored.length){
     if(installed.length){
       console.log(`Installed but not governed: ${installedNames}.`);
@@ -140,7 +144,7 @@ export function searchCommand(queryTokens,opts){
   }
   console.log(`${'NAME'.padEnd(34)} ${'VERSION'.padEnd(8)} ${'LIFECYCLE'.padEnd(11)} ${'LIBRARY'.padEnd(13)} ${'SCORE'.padEnd(7)} DESCRIPTION`);
   for(const d of scored){
-    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${d.lifecycle.padEnd(11)} ${String(d.library||'-').padEnd(13)}`;
+    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${(d.lifecycle==='active'&&d.enabled===false?'Off':d.lifecycle).padEnd(11)} ${String(d.library||'-').padEnd(13)}`;
     console.log(`${columns} ${d.score.toFixed(2).padEnd(7)} ${d.desc.slice(0,80)}`);
   }
   if(installed.length){

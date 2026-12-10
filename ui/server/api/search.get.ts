@@ -1,11 +1,13 @@
-import { localOnly, registry, runSkillctl } from '../utils/pitbox'
+import { rankBM25 } from '../../../scripts/lib/bm25.mjs'
+import { localOnly, registry } from '../utils/pitbox'
 export default defineEventHandler(async event => {
   localOnly(event)
   const q = getQuery(event).q
   if (typeof q !== 'string' || !q.trim() || q.trim().startsWith('--') || q.length > 256 || /[\x00-\x1f]/.test(q)) throw createError({ statusCode: 400, statusMessage: 'Invalid search query' })
-  const count = (await registry()).skills.length
-  if (!count) return { query: q, results: [] }
-  const { data } = await runSkillctl(['search', q, '--all', '--k', String(count), '--json'])
-  if (!data || !Array.isArray(data.results)) throw createError({ statusCode: 502, statusMessage: 'Invalid search result' })
-  return { query: q, results: data.results.map((r: { name: string; description: string; score: number }) => ({ name: r.name, description: r.description, score: r.score })) }
+  const { skills, operation_running, current_operation } = await registry()
+  const docs = skills.filter(skill => ['active', 'inbox', 'deprecated'].includes(skill.lifecycle ?? '')).map(skill => ({ name: skill.name, desc: skill.description, library: skill.library, labels: skill.labels }))
+  const results = rankBM25(docs, q, docs.length).map((row: { name: string; desc: string; score: number }) => ({
+    name: row.name, description: row.desc, score: Number(row.score.toFixed(4))
+  }))
+  return { query: q, ...(operation_running ? { operation_running, current_operation } : {}), results }
 })

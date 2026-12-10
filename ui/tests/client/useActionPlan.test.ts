@@ -56,6 +56,25 @@ describe('useActionPlan preview sequencing', () => {
   })
 })
 
+it('requires a fresh review if the workspace becomes unavailable before confirmation', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const diagnostic = { code: 'workspace-busy', message: 'The workspace is busy.', hint: 'Wait for the operation to finish.' }
+  const failure = shallowRef<unknown>(null)
+  const fetch = vi.fn().mockResolvedValue(planFor('a'.repeat(64)))
+  vi.stubGlobal('$fetch', fetch)
+  const action = useActionPlan(undefined, () => failure.value)
+
+  expect(await action.preview(intent)).toBe(true)
+  failure.value = { data: { errors: [diagnostic] } }
+  await action.execute()
+  expect(action.workspaceFailure.value).toEqual(diagnostic)
+  failure.value = null
+  await action.execute()
+  expect(fetch).toHaveBeenCalledTimes(1)
+  expect(await action.preview(intent)).toBe(true)
+  expect(action.workspaceFailure.value).toBeNull()
+})
+
 it('keeps activation scan context through execution and clears it on cancel', async () => {
   vi.stubGlobal('shallowRef', shallowRef)
   const preview = { ...planFor('a'.repeat(64)), scan: { summary: { high: 1, medium: 0, low: 0 }, findings: [] } }
@@ -71,7 +90,9 @@ it('keeps activation scan context through execution and clears it on cancel', as
 it('refreshes a stale preview and requires the user to review it again', async () => {
   vi.stubGlobal('shallowRef', shallowRef)
   const fetch = vi.fn().mockResolvedValueOnce(planFor('a'.repeat(64)))
-    .mockRejectedValueOnce({ statusCode: 409 })
+    .mockRejectedValueOnce({ data: { statusCode: 409, data: { errors: [
+      { skill: 'demo', code: 'plan-stale', message: 'The reviewed Skill changed.', hint: 'Review it again.' }
+    ] } } })
     .mockResolvedValueOnce(planFor('b'.repeat(64)))
   vi.stubGlobal('$fetch', fetch)
   const action = useActionPlan()
@@ -79,6 +100,35 @@ it('refreshes a stale preview and requires the user to review it again', async (
   await action.execute()
   expect(action.phase.value).toBe('ready')
   expect(action.plan.value?.plan_ref).toBe('b'.repeat(64))
-  expect(action.error.value).toContain('Skill changed after your preview')
+  expect(action.error.value).toBe('demo: This Skill changed after you reviewed it. Review it again. (plan-stale) The preview has been refreshed.')
   expect(fetch).toHaveBeenCalledTimes(3)
+})
+
+it('retains rejected selection items until the user requests a fresh preview', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const items = [{ source: 'Selected Skill', status: 'failed', error: { code: 'invalid-name', message: 'Invalid Skill name.', hint: 'Choose a Skill from the catalog.' } }]
+  vi.stubGlobal('$fetch', vi.fn().mockRejectedValueOnce({ data: { data: { items } } }).mockResolvedValueOnce(planFor('a'.repeat(64))))
+  const actions = useActionPlan()
+  await actions.preview(intent)
+  expect(actions.phase.value).toBe('failed')
+  expect(actions.rejectedItems.value).toEqual(items)
+  await actions.preview(intent)
+  expect(actions.rejectedItems.value).toBeNull()
+  expect(actions.phase.value).toBe('ready')
+})
+
+it('identifies activation batches so an oversized request can show the Inbox recovery action', async () => {
+  vi.stubGlobal('shallowRef', shallowRef)
+  const batch = { kind: 'activateBatch', inbox: 'all' } as const
+  const fetch = vi.fn().mockResolvedValueOnce({ ...planFor('a'.repeat(64)), intent: batch })
+    .mockResolvedValueOnce({ actions: [], warnings: [], errors: [] })
+  vi.stubGlobal('$fetch', fetch)
+  const action = useActionPlan()
+  await action.preview(batch)
+  await action.execute()
+  for (const [url, options] of fetch.mock.calls) {
+    expect(url).toMatch(/^\/api\/actions\/(preview|execute)$/)
+    expect(options.headers).toEqual({ 'x-pitbox-action': 'activateBatch' })
+  }
+  expect(fetch).toHaveBeenCalledTimes(2)
 })

@@ -8,8 +8,8 @@ export const cli=fileURLToPath(new URL('../../scripts/skillctl.mjs',import.meta.
 export const server=fileURLToPath(new URL('../../scripts/mcp-server.mjs',import.meta.url));
 
 // All subprocess configuration is local to this fixture, including npm, Git and harness overrides.
-export function isolatedCli({workspaceParent}={}){
-  const base=fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-isolated-')));
+export function isolatedCli({workspaceParent,tempParent=os.tmpdir()}={}){
+  const base=fs.realpathSync.native(fs.mkdtempSync(path.join(tempParent,'pitbox-isolated-')));
   const home=path.join(base,'home'),root=path.join(workspaceParent||base,`workspace-${path.basename(base)}`);
   fs.mkdirSync(home,{recursive:true});
   const tools=path.join(base,'tools');fs.mkdirSync(tools);
@@ -27,14 +27,15 @@ for(const name of names)for(const target of targets){
   // runNodeCli's trusted debug seam also works on POSIX; no npx executable or download is used.
   const offline=path.join(base,'offline.mjs');
   fs.writeFileSync(offline,`import net from 'node:net';import tls from 'node:tls';import {syncBuiltinESMExports} from 'node:module';const denied=()=>{throw new Error('network forbidden in isolated suite');};net.connect=net.createConnection=tls.connect=denied;net.Socket.prototype.connect=denied;globalThis.fetch=denied;syncBuiltinESMExports();`);
-  const env={...process.env,HOME:home,USERPROFILE:home,PITBOX_ROOT:root,
+  const envOverrides={HOME:home,USERPROFILE:home,PITBOX_ROOT:root,
     CLAUDE_CONFIG_DIR:path.join(home,'.claude'),XDG_CONFIG_HOME:path.join(home,'.config'),
     npm_config_cache:path.join(base,'npm-cache'),npm_config_userconfig:path.join(base,'npmrc'),
     GIT_CONFIG_GLOBAL:path.join(base,'gitconfig'),GIT_CONFIG_NOSYSTEM:'1',
     PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools,NODE_OPTIONS:`--import=${pathToFileURL(offline).href}`};
+  const env={...process.env,...envOverrides};
   delete env.SKILLS_CLI_SPEC;
-  const run=(args,{timeout=120000}={})=>{
-    const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:base,env,encoding:'utf8',timeout,maxBuffer:64*1024*1024});
+  const run=(args,{timeout=120000,env:childEnv=env}={})=>{
+    const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:base,env:childEnv,encoding:'utf8',timeout,maxBuffer:64*1024*1024});
     if(result.status!==0)throw new Error(`${args.join(' ')}: ${result.error?.message||result.stdout||result.stderr}`);
     return JSON.parse(result.stdout);
   };
@@ -45,7 +46,7 @@ for(const name of names)for(const target of targets){
     if(result.status!==0)throw new Error(result.error?.message||result.stderr||'MCP failed');
     return result.stdout.trim().split('\n').map(line=>JSON.parse(line));
   };
-  return {base,home,root,env,run,apply,mcp,cleanup(){fs.rmSync(root,{recursive:true,force:true});fs.rmSync(base,{recursive:true,force:true});}};
+  return {base,home,root,env,envOverrides,run,apply,mcp,cleanup(){fs.rmSync(root,{recursive:true,force:true});fs.rmSync(base,{recursive:true,force:true});}};
 }
 
 export function writeSkill(dir,name,{crlf=false}={}){

@@ -21,7 +21,7 @@ For a coding agent setting up Pitbox for its user, follow [Agent setup: start he
 
 The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx. Local workspace operations work offline. Later syncs may contact npm; remote imports, source updates and explicit update checks need network.
 
-Python is not required for the shipped CLI, MCP server or bundled UI. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported harnesses](../reference/harnesses.md) for the six global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
+Python is not required for the shipped CLI, MCP server or bundled UI. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported agents](../reference/harnesses.md) for the five global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
 
 Configure Git once before your first commit, using your own identity:
 
@@ -41,7 +41,7 @@ pitbox init
 pitbox doctor
 ```
 
-`init` defaults to `~/pitbox`, which Pitbox finds from anywhere after creation. In a terminal you can edit that path and review the
+`init` defaults to `~/pitbox` and records the new workspace as the default, so Pitbox finds it from any folder. In a terminal you can edit that path and review the
 plan before confirming. To choose another folder, use `pitbox init ./my-skills`.
 For scripts, preview with `pitbox init --json`, then use `pitbox init --yes --json`
 when you are ready to create it.
@@ -52,13 +52,13 @@ the pinned installer version. To compare it with npm latest, explicitly run
 Pitbox when it is behind.
 
 The CLI finds your workspace through `PITBOX_ROOT` (which must be a marked workspace), a marked parent folder,
-or a marked `~/pitbox`, in that order. To work on Pitbox itself from a checkout,
+[the default workspace](../guide/workspaces.md#how-pitbox-finds-a-workspace) recorded by `pitbox init`, or a marked `~/pitbox`, in that order. To work on Pitbox itself from a checkout,
 follow [Contributing](../../../CONTRIBUTING.md).
 
 ## Next steps
 
 - [Create a workspace](./create-a-workspace.md) for the generated files and path rules.
-- [Quickstart](./quickstart.md) for your first staged Skill.
+- [Quickstart](./quickstart.md) for adding your first Skill to Inbox.
 - [Core concepts](../guide/core-concepts.md) for the registry model.
 - [Troubleshooting](../how-to/troubleshoot.md) for setup errors.
 

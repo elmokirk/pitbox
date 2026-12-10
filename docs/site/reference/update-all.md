@@ -8,7 +8,7 @@ navigation:
 
 # Update All (Batch Update)
 
-Checked sources include per-Skill security findings. Batch apply scans both changed and unchanged Skills and records successful final hashes, without unnecessary version bumps. High findings block the entire batch before any update, including in non-strict mode. After reviewing a false positive, supply `--allow-findings "<review reason>"` (1–1000 characters) on both check and apply. This explicit batch override also permits high findings under `--strict`; it does not bypass strict checks on subsequent sync. See [Security scan](../guide/security-scan.md) for rules, limitations and rescans before sync.
+Checked sources include per-Skill security findings. Batch apply scans both changed and unchanged Skills and records successful final hashes, without unnecessary version bumps. High findings block the affected Skill, including in non-strict mode. Applying the checked plan updates eligible Skills and reports the blocked Skill in its own receipt row. After reviewing a false positive, supply `--allow-findings "<review reason>"` (1–1000 characters) on both check and apply. This explicit batch override also permits high findings under `--strict`; the installation guard still requires a recorded approval for the exact installed bytes. See [Security scan](../guide/security-scan.md) for rules, limitations and rescans before sync.
 
 > Check GitHub-origin skills as a batch. A fast local preview lists the scope; `--check` fetches sources and reports material file differences without changing the workspace.
 
@@ -29,12 +29,12 @@ pitbox update --all --yes --expect PLAN_REF # replace PLAN_REF with the value pr
 
 ## What it does
 
-1. **Collects** all skills with a GitHub `origin_url` in their provenance
+1. **Collects** Active and Off Skills with a GitHub `origin_url` in their provenance
 2. **Groups** them by unique repo (1 git clone per repo, not per skill)
 3. **Checks** each skill's source files against the governed copy, ignoring registry-managed metadata and mirror-only frontmatter
 4. **Updates** only skills where content actually changed
 5. **Skips** unchanged skills with a warning (no unnecessary version bumps)
-6. **Stops before writing** if any source cannot be checked or has blocking scan findings; execution errors after approval are reported per Skill
+6. **Skips** Skills whose sources cannot be checked or have blocking scan findings and reports the reason per Skill
 
 GitHub imports record `provenance_meta.upstream_name` and `upstream_path` before applying `--rename`, plus `origin_branch` for a selected branch. Batch and single-Skill updates use that exact source identity while keeping the governed local name. A name change alone is ignored during comparison; upstream instruction and companion-file changes still appear normally. Repositories on different recorded branches are fetched separately.
 
@@ -109,19 +109,21 @@ Collision and error warnings appear BEFORE execution:
 
 ## Scope
 
-Only skills with a **GitHub origin_url** in their provenance are included. Skills from local directories or ZIP files are excluded (use `pitbox update <skill> --from <local-path>` for those).
+The batch reports GitHub-sourced Inbox Skills in `data.inbox_excluded`. To review an update for one Inbox Skill, run `pitbox update your-skill`. Active Skills refresh existing supported installations in the same reviewed plan. Off Skills stay Off. Use `--no-sync` on both check and apply to leave installations untouched. For the three reviewed workflows, see [Update or activate a batch](../how-to/update-or-activate-a-batch.md).
+
+Only Skills with a **GitHub origin_url** in their provenance are included. Skills from local directories or ZIP files are excluded (use `pitbox update <skill> --from <local-path>` for those).
 
 ## Error handling
 
 | Code | Meaning | Recovery |
 |---|---|---|
-| `clone-failed` | git clone failed for a repo | Check network/repo access; the batch writes nothing until every source is checked |
+| `clone-failed` | git clone failed for a repo | Check repository access and retry the affected Skills after previewing again |
 | `skill-not-in-source` | Skill not found in the cloned repo | Check for an upstream rename. |
 | `update-failed` | Individual update error | Run `pitbox update <skill> --from <url>` for the full diff and rollback |
 
 ### Troubleshooting batch approval
 
-Missing `--expect` or a changed plan: rerun `update --all --check --json`, review the findings and use its new `data.plan_ref`. High findings: resolve the source or explicitly review them with `--allow-findings "<reason>"` on both check and apply; `--no-strict` alone cannot permit a batch with high findings. Failed source checks block the batch before snapshots or Skill updates are written. Installed-copy refreshes preserve backups as described in [Install targets](../how-to/install-targets.md).
+If the plan changed or `--expect` is missing, rerun `update --all --check --json` and use the new `data.plan_ref`. For a Skill with High findings, resolve the source or explicitly review the findings with `--allow-findings "<reason>"` on both check and apply. The CLI exits 1 when any item fails. Use `data.items` and `data.updated` to see which Skills completed. Installed-copy refreshes preserve backups as described in [Install targets](../how-to/install-targets.md).
 
 ## Related pages
 

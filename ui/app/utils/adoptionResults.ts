@@ -13,6 +13,18 @@ const FINDING_RULES: Record<string, string> = {
   "curl-pipe-shell": "Remote script piped to a shell",
   shell: "Shell command",
 };
+const HIGH_RISKS: Record<string, string> = {
+  'prompt-injection': 'Once activated, the flagged instructions could make an agent ignore its rules.',
+  'destructive-command': 'The flagged commands could delete files or overwrite data.',
+  'shell-pipe': 'The flagged commands could run code downloaded from a remote source.',
+  'hidden-unicode': 'Hidden characters could disguise instructions.',
+  'credential-path': 'The flagged instructions could access credential files.',
+  secret: 'The flagged content could expose a secret.',
+};
+export function highRiskSummary(findings: Array<{ rule?: string }>) {
+  return [...new Set(findings.map(finding =>
+    HIGH_RISKS[finding.rule || ''] || 'Review the flagged content before activating the Skill.'))].join(' ');
+}
 export function findingReason(finding: any) {
   const label =
     FINDING_RULES[finding.rule] || finding.rule || "Known pattern finding";
@@ -24,11 +36,13 @@ export interface ImportRow {
   reason: string;
   summary: Record<string, number>;
   findings: any[];
+  acceptedHigh?: boolean;
 }
 export function adoptionRows(
   source: any[],
   skipped: Array<{ name: string; reason: string }>,
   finished = false,
+  acceptsHigh = false,
 ): ImportRow[] {
   return [
     ...source
@@ -44,7 +58,7 @@ export function adoptionRows(
           if (node.scan?.summary?.high)
             affected.push(node.name || node.target || r.target);
           for (const finding of node.scan?.findings || []) {
-            const duplicate = findings.some(
+            const duplicate = findings.find(
               (previous) =>
                 (previous.member === (node === r ? undefined : node.name || node.target) || node !== r && previous.member === undefined && previous.file?.endsWith(`/${node.name}/${finding.file}`)) && previous.rule === finding.rule &&
                 previous.line === finding.line &&
@@ -53,10 +67,7 @@ export function adoptionRows(
                 (previous.file === finding.file ||
                   previous.file?.endsWith(`/${node.name}/${finding.file}`)),
             );
-            if (duplicate && node !== r) {
-              const previous = findings.find(f => f.rule === finding.rule && f.line === finding.line);
-              if (previous) previous.member = node.name || node.target;
-            }
+            if (duplicate && node !== r) duplicate.member = node.name || node.target;
             if (duplicate)
               summary[finding.severity] = Math.max(
                 0,
@@ -70,17 +81,18 @@ export function adoptionRows(
         const grouped: any[] = [];
         for (const finding of findings) {
           const previous = grouped.find(f => f.member === finding.member && findingReason(f) === findingReason(finding) && f.severity === finding.severity && (f.excerpt || f.message) === (finding.excerpt || finding.message));
-          if (previous) { previous.count++; if (finding.member) previous.member = finding.member; }
-          else grouped.push({ ...finding, count: 1 });
+          const location = { file: finding.file, line: finding.line };
+          if (previous) previous.locations.push(location);
+          else grouped.push({ ...finding, locations: [location] });
         }
         return {
           name: String(r.target || r.name || "Skill"),
           status:
-            r.error || summary.high
+            r.error || (summary.high && !acceptsHigh)
               ? "Blocked"
               : finished
-                ? "Added"
-                : "Will be added",
+                ? "Added to Inbox"
+                : summary.high ? "High findings" : "Will be added",
           reason: String(
             r.error ||
               (summary.high
@@ -92,14 +104,19 @@ export function adoptionRows(
           ),
           summary,
           findings: grouped,
+          ...(finished && r.accepted_high === true ? { acceptedHigh: true } : {}),
         };
       }),
     ...skipped.map((r) => ({
       name: r.name,
-      status: "Left out",
+      status: finished && r.reason === 'already-governed' ? 'Already in workspace'
+        : finished && ['invalid-source', 'name-conflict', 'candidate-review-failed'].includes(r.reason) ? 'Blocked'
+        : finished && r.reason === 'not-run' ? 'Not added' : 'Left out',
       reason:
         r.reason === "not-selected"
           ? "Left out (not selected)"
+          : r.reason === 'not-run' ? 'Import stopped before this Skill was added.'
+          : r.reason === 'invalid-source' ? 'The installed copy could not be read or verified.'
           : r.reason.replaceAll("-", " "),
       summary: {},
       findings: [],
@@ -109,7 +126,7 @@ export function adoptionRows(
 export function adoptionBuckets(rows: ImportRow[]) {
   return Object.fromEntries(
     [
-      "Added",
+      "Added to Inbox",
       "Outcome unknown",
       "Will be added",
       "Left out",

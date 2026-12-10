@@ -45,8 +45,8 @@ describe('add and bare Pitbox',()=>{
     fs.mkdirSync(path.join(home,'.agents','skills'),{recursive:true});
     const json=JSON.parse(runCli(cli,root,['--json'],home).stdout);
     expect(json.data.skill_folders).toBe(2);
-    // Five harnesses share this folder; legacy folders do not add canonical destinations.
-    for(const dir of ['.cursor/skills','.copilot/skills','.pi/agent/skills','.config/opencode/skills'])fs.mkdirSync(path.join(home,dir),{recursive:true});
+    // Four harnesses share this folder; legacy folders do not add canonical destinations.
+    for(const dir of ['.cursor/skills','.pi/agent/skills','.config/opencode/skills'])fs.mkdirSync(path.join(home,dir),{recursive:true});
     expect(JSON.parse(runCli(cli,root,['--json'],home).stdout).data.skill_folders).toBe(2);
     expect(json.data).not.toHaveProperty('harnesses');
   });
@@ -86,7 +86,7 @@ describe('add and bare Pitbox',()=>{
     }
     const local=run([path.join(upstream,'skills','fresh-skill')]);
     const apply=runCli(cli,root,['add',path.join(upstream,'skills','fresh-skill'),'--yes','--expect',local.data.plan_ref,'--json'],home);
-    expect(apply.status,apply.stdout).toBe(0);expect(fs.existsSync(path.join(root,'skills','in-progress','knowledge','fresh-skill','SKILL.md'))).toBe(true);
+    expect(apply.status,apply.stdout).toBe(0);expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','fresh-skill','SKILL.md'))).toBe(true);
   });
   it('applies publication with a reviewed reference without --json',()=>{
     const root=createWorkspaceFixture();roots.push(root);fs.writeFileSync(path.join(root,'registry','skills.yaml'),'product: pitbox\nskills: []\n');const home=tempDir(),args=['provenance','set','sample-skill','--publication','eligible','--json'];
@@ -113,7 +113,7 @@ describe('add and bare Pitbox',()=>{
     }
     const args=['pack','export','fresh-tools','--repo','example/fresh-tools','--owner','Example','--license',license,'--out',out];
     const preview=inWorkspace(args),applied=inWorkspace([...args,'--yes','--expect',preview.data.plan_ref]);
-    expect(applied.data.next_commands).toHaveLength(4);
+    expect(applied.data.next_commands).toEqual(['pitbox pack publish fresh-tools --repo example/fresh-tools']);
     expect(fs.existsSync(path.join(out,'skills','fresh-tool','SKILL.md'))).toBe(true);
     expect(fs.existsSync(path.join(out,'skills','fresh-tool','skill.yaml'))).toBe(false);
     expect(inWorkspace([...args,'--check']).ok).toBe(true);

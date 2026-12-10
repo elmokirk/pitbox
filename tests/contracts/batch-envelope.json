@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "statuses": ["succeeded", "skipped", "failed"],
+  "requiredErrorKeys": ["code", "message", "hint"],
+  "optionalErrorKeys": ["skill", "source"]
+}

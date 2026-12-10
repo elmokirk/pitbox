@@ -1,6 +1,6 @@
 ---
 title: Remove a Skill
-description: Remove reviewed agent copies and canonical Skill source, then rebuild and commit the workspace inventory.
+description: Remove a Skill or a whole Source from the workspace with one reviewed plan that uninstalls managed copies, deletes the folder and updates Packs.
 navigation:
   group: How-To
   order: 90
@@ -8,34 +8,53 @@ navigation:
 
 # Remove a Skill from the workspace
 
-Use this when you no longer want a governed Skill in your workspace. To keep its source and only stop installation, use [Skill lifecycle](../guide/skill-lifecycle.md) instead. There is no `pitbox remove` command; removal is the reviewed manual procedure below.
+Use this when you no longer want a Skill in your workspace at all. To keep it and only stop using it, turn it off instead (see [Skill lifecycle](../guide/skill-lifecycle.md)). Never delete Skill folders by hand: `pitbox remove` checks what it deletes and keeps Packs and the registry consistent.
 
-## 1. Review copies and Pack membership
+## 1. Preview the removal
 
-Run `pitbox status`, `pitbox harness audit` and `pitbox pack list --json`. Note the Skill's existing source folder and every installed target before deleting anything. If it belongs to a Pack, remove that member through `pitbox pack update <pack> --members <remaining-members> --json`, then repeat with `--yes --expect PLAN_REF --json` after review. If the Skill is the only member, delete the unwanted Pack through its own reviewed `pitbox pack delete <pack>` flow. Pack membership is stored separately in private `registry/packs.yaml`; deleting a Skill folder does not remove those references. See [Local workflows](../reference/local-workflows.md#curate-local-packs).
+Name one or more Skills, or a whole Source (the repository they were imported from):
 
-For a Library, remove the whole governed root and its members as one unit. Review required dependencies and router references first. Do not delete a nested member independently without updating its Library and dependent Skills.
-
-## 2. Remove installed copies
-
-- **Active:** preview `pitbox deactivate your-skill --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. This removes verified copies across declared targets and marks the Skill staged.
-- **Staged or retired:** preview `pitbox deactivate your-skill --harness agents --require-plan --json`, then repeat with `--expect PLAN_REF --yes --json`. Repeat for every separate installed target, such as `--harness claude-code`. Target removal keeps lifecycle unchanged; activation is unnecessary. In the app, untick verified copies through **Manage in agents** and review removal.
-
-Use each preview's own `data.plan_ref`. General agents is a shared target: use `agents` for the whole group. Changed, broken, invalid or legacy copies need inspection before removal; do not bypass a refusal. Run `pitbox harness audit` again and confirm the intended copies are gone. See [Uninstall](uninstall.md#step-1-remove-installed-copies-by-lifecycle) and [Install targets](install-targets.md).
-
-## 3. Delete the source folder
-
-Delete only the reviewed Skill folder, including its `skill.yaml` and `SKILL.md`. Lifecycle metadata can differ from the containing directory after deactivation or retirement; inspect the existing location rather than constructing a new path from its status.
-
-On PowerShell, substitute the actual existing workspace-relative folder, inspect the resolved target, then remove that folder:
-
-```powershell
-$skillFolder = Resolve-Path -LiteralPath './skills/active/meta/your-skill'
-Get-Item -LiteralPath $skillFolder.Path
-Remove-Item -LiteralPath $skillFolder.Path -Recurse
+```bash
+pitbox remove your-skill
+pitbox remove your-skill other-skill
+pitbox remove --source owner/repo
 ```
 
-## 4. Validate, rebuild and commit
+The preview lists everything that goes away, in one plan:
+
+- every **managed installed copy** (for example `your-skill -> claude-code`); an Active Skill is uninstalled and removed in the same plan, so you do not turn it off first;
+- the **workspace folder** under `skills/`, shown relative to the workspace;
+- every **Pack** that loses a member. The apply drops the member; a Pack left with no members stays and you get a `pack-empty` warning.
+
+A Bundle member cannot be removed alone. The refusal names the Bundle root to remove instead, for example `pitbox remove bundle-root`.
+
+## 2. Apply the reviewed plan
+
+Copy the `plan_ref` from the preview (`data.plan_ref` in JSON, or the `Next:` line in text). With `--brief` the preview names what the apply touches, with agent names, for example `did: "Removes 4 Skills (alpha, beta, delta +1 more) from Claude Code, General agents; updates Pack kit"`, and `next` asks you to review, then apply with `--yes --expect PLAN_REF`:
+
+```bash
+pitbox remove your-skill --yes --expect PLAN_REF # replace PLAN_REF with the value printed above
+```
+
+If anything changed after the preview (a folder, an installed copy or a Pack), the apply stops with `plan-stale` and changes nothing. Preview again. A run with several Skills or a whole Source writes a receipt; its ID is `data.run_id`, and each Skill reports `succeeded` or `failed` in `data.items`.
+
+In the app, choose **Remove from workspace** in a Skill's row menu, on its detail page, or in the selection bar's **Actions** menu. The review dialog lists the same plan.
+
+An agent cannot remove a Skill on its own. Over MCP it files `lifecycle_request` with `action: "remove"`; you approve it in the Inbox or with `pitbox requests approve <id>`, and approval only names the command. You still run and review `pitbox remove`.
+
+## What Pitbox refuses
+
+| Case | Code | What to do |
+| --- | --- | --- |
+| A copy in an agent folder differs from the workspace (you edited it there, or another tool put it there) | `unmanaged-copy` | Compare with `pitbox diff your-skill --target <id>`, keep what you need, move the copy out of the agent folder, then preview again. |
+| The Skill folder contains a link or junction, or lies outside `skills/` | `unsafe-path` | Remove the link after review, then preview again. |
+| You named a bundle member | `bundle-member` | Remove the bundle root named in the hint. |
+
+Pitbox never deletes anything outside the workspace `skills/` folder and never touches copies it cannot prove are its own. See [Troubleshooting](../reference/troubleshooting.md#removing-a-skill-is-refused-unmanaged-copy-unsafe-path-bundle-member).
+
+## 3. Check and commit
+
+The apply refreshes `registry/skills.yaml` and `REPO_MAP.md`. If the result warns that the registry was not refreshed, run:
 
 <!-- e2e:remove-refresh -->
 ```bash
@@ -43,18 +62,11 @@ pitbox validate
 pitbox registry build --yes
 ```
 
-If validation reports a required dependency on the removed Skill, repair that reference before rebuilding. Check `pitbox status`, `pitbox registry check` and Pack membership again. Review `git diff`, stage only the intended deletion and projections, then commit; substitute the removed folder:
-
-```bash
-git add -u -- skills/active/meta/your-skill registry/skills.yaml REPO_MAP.md
-git commit -m "Remove your-skill"
-```
-
-Pack definitions are ignored by Git by default. Preserve any deliberate private Pack backup separately; never force-add all ignored files. Git history retains previously committed source, and removal does not erase instructions already loaded in an agent session.
+Review `git diff` and commit the deletion. Committed versions stay in Git history, so you can restore one with `git checkout <commit> -- <folder>`. Removing a Skill does not erase instructions already loaded in a running agent session.
 
 ## Related pages
 
-- [Skill lifecycle](../guide/skill-lifecycle.md) to deactivate or retire without deleting source.
+- [Skill lifecycle](../guide/skill-lifecycle.md) to turn a Skill off without deleting it.
+- [Command reference](../reference/commands.md) for every `remove` option.
+- [Local workflows](../reference/local-workflows.md#curate-local-packs) for Packs.
 - [Uninstall](uninstall.md) to remove Pitbox itself.
-- [Troubleshooting](troubleshoot.md) for validation and installation conflicts.
-- [New machine setup](new-machine.md) for private Pack backups and machine-local state.

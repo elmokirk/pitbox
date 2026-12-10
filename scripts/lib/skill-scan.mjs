@@ -97,7 +97,6 @@ export function scanSkillBundle(dir){
   return scanEntries(visit=>walkFiles(dir,(abs,entry)=>visit(path.relative(dir,abs).replaceAll(path.sep,'/'),entry,()=>fs.readFileSync(abs),entry.isFile()?fs.lstatSync(abs).size:0),{maxDepth:MAX_DEPTH,maxFiles:MAX_FILES+1}));
 }
 
-// Scan the exact output bytes in memory, using the same rules as source bundles.
 export function scanSkillFiles(entries){
   return scanEntries(visit=>{for(const [file,bytes] of entries)visit(file,{isFile:()=>true},()=>bytes,bytes.length);});
 }

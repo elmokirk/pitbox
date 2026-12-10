@@ -8,26 +8,26 @@ import { auditTargetIds } from '../../app/utils/harnessStorage'
 import type { AuditResponse, AuditSkill } from '../../shared/types/pitbox'
 
 const source = (file: string) => readFileSync(new URL(`../../app/${file}`, import.meta.url), 'utf8')
-const SIX = ['claude-code', 'agents', 'pi', 'opencode', 'cursor', 'github-copilot']
+const TARGETS = ['claude-code', 'agents', 'pi', 'opencode', 'cursor']
 
 describe('R3-K owner feedback round 5', () => {
   it('lists every available install target in matrix order, not only the audit harness counts', () => {
     const audit = {
-      install_targets: [...SIX, 'unavailable'].map(id => ({ id, label: id, destination: `/${id}`, available: id !== 'unavailable', visible_to: [id] })),
+      install_targets: [...TARGETS, 'unavailable'].map(id => ({ id, label: id, destination: `/${id}`, available: id !== 'unavailable', visible_to: [id] })),
       harnesses: { per_skill_counts: { 'claude-code': 1, codex: 1 } },
       skills: []
     } as AuditResponse
-    expect(auditTargetIds(audit)).toEqual(SIX)
+    expect(auditTargetIds(audit)).toEqual(['agents', 'claude-code', 'pi', 'opencode', 'cursor'])
     expect(auditTargetIds({ harnesses: { per_skill_counts: { 'claude-code': 1 } } })).toEqual(['claude-code'])
   })
 
   it('shows installed, missing and drifted targets as states without letter glyphs', () => {
     const row: AuditSkill = {
       name: 'alpha', status: 'drifted', kind: {}, registry: { lifecycle: 'active' },
-      targets: { 'claude-code': { kind: 'copy' }, agents: { kind: 'junction' }, pi: { kind: 'copy', drift: { kind: 'content' } }, opencode: { kind: 'missing' }, cursor: { kind: 'missing' }, 'github-copilot': { kind: 'missing' } }
+      targets: { 'claude-code': { kind: 'copy' }, agents: { kind: 'junction' }, pi: { kind: 'copy', drift: { kind: 'content' } }, opencode: { kind: 'missing' }, cursor: { kind: 'missing' } }
     }
-    const chips = installChips(row, SIX)
-    expect(chips.map(chip => [chip.harness, chip.state])).toEqual([['claude-code', 'in_sync'], ['agents', 'in_sync'], ['pi', 'differs'], ['opencode', 'not_installed'], ['cursor', 'not_installed'], ['github-copilot', 'not_installed']])
+    const chips = installChips(row, TARGETS)
+    expect(chips.map(chip => [chip.harness, chip.state])).toEqual([['claude-code', 'in_sync'], ['agents', 'in_sync'], ['pi', 'differs'], ['opencode', 'not_installed'], ['cursor', 'not_installed']])
     expect(chips[2]!.text).toBe('Pi: Differs from workspace. Installed version: not recorded; workspace version: not recorded')
     expect(chips[3]!.text).toBe('OpenCode: Not installed')
     expect(chips.some(chip => 'glyph' in chip)).toBe(false)

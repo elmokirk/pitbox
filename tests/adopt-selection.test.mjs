@@ -73,7 +73,7 @@ it('selects exactly two reviewed sources in one isolated locked batch and preser
   await f.adopt.adoptAllCommand({all:true,sources,json:true,yes:true,expect:(await preview(f,sources)).data.plan_ref});
   const result=JSON.parse(f.output.at(-1));expect(result.data).toMatchObject({selected:2,adopted:2,deferred:1});
   expect(f.staging).toHaveBeenCalledTimes(1);expect(tree(home)).toEqual(before);
-  expect(fs.readFileSync(path.join(workspace,'skills/in-progress/knowledge/good-one/notes.txt'),'utf8')).toBe('chosen');
+  expect(fs.readFileSync(path.join(workspace,'skills/inbox/knowledge/good-one/notes.txt'),'utf8')).toBe('chosen');
 });
 
 async function preview(f,sources,extra={}){
@@ -103,7 +103,7 @@ it('rolls back the real batch when copying the second unit fails after the first
   vi.spyOn(fs,'mkdtempSync').mockImplementation((...args)=>{const dir=mkdtemp(...args);temps.push(dir);return dir;});
   const original=fs.copyFileSync;let injected=false;
   vi.spyOn(fs,'copyFileSync').mockImplementation((from,to,...rest)=>{
-    if(String(to).includes(path.join('skills','in-progress','knowledge','good-two'))){
+    if(String(to).includes(path.join('skills','inbox','knowledge','good-two'))){
       expect(fs.readFileSync(path.join(workspace,'ingest/ledger.yaml'),'utf8')).toContain('good-one');
       injected=true;throw Object.assign(new Error('Synthetic disk write failure'),{code:'EIO'});
     }
@@ -111,7 +111,7 @@ it('rolls back the real batch when copying the second unit fails after the first
   });
   await expect(f.adopt.adoptAllCommand({all:true,sources,json:true,yes:true,expect:p.data.plan_ref})).rejects.toThrow('Synthetic disk write failure');
   expect(injected).toBe(true);expect(f.staging).toHaveBeenCalledTimes(1);
-  expect(tree(path.join(workspace,'skills/in-progress'))).toEqual([]);
+  expect(tree(path.join(workspace,'skills/inbox'))).toEqual([]);
   expect(fs.readFileSync(path.join(workspace,'ingest/ledger.yaml'),'utf8')).not.toContain('good-one');
   expect(fs.existsSync(path.join(workspace,'registry/scan-state.json'))).toBe(false);
   expect(fs.existsSync(path.join(workspace,'private/local/ui-actions.lock'))).toBe(false);
@@ -138,11 +138,13 @@ it('does not offer adoption against an incompletely readable registry',async()=>
   expect(process.exitCode).toBe(1);expect(f.staging).not.toHaveBeenCalled();
 });
 
-it.each(['permission','description','linked-child','hardlink','limit'])('retains a per-unit %s error while allowing review of the other unit',async kind=>{
+it.each(['permission','description','linked-child','hardlink','limit','oversized','traversal'])('retains a per-unit %s error while allowing review of the other unit',async kind=>{
   const f=await fixture(),bad=f.install('broken-one');f.install('good-one');
   if(kind==='description')fs.writeFileSync(path.join(bad,'SKILL.md'),'---\nname: broken-one\n---\n');
   if(kind==='linked-child')fs.symlinkSync(path.join(workspace,'skills/active'),path.join(bad,'linked'),process.platform==='win32'?'junction':'dir');
   if(kind==='hardlink')fs.linkSync(path.join(bad,'SKILL.md'),path.join(bad,'hardlinked.md'));
+  if(kind==='oversized')fs.truncateSync(path.join(bad,'SKILL.md'),1024*1024+1);
+  if(kind==='traversal')fs.writeFileSync(path.join(bad,'SKILL.md'),'---\nname: ../outside\ndescription: Fixture source.\n---\n');
   if(kind==='permission'){
     const read=fs.readFileSync;
     vi.spyOn(fs,'readFileSync').mockImplementation((file,...args)=>{
@@ -155,7 +157,9 @@ it.each(['permission','description','linked-child','hardlink','limit'])('retains
     fs.mkdirSync(path.join(bad,...Array(9).fill('nested')),{recursive:true});
   }
   const c=await f.catalog();expect(c.complete).toBe(true);
-  expect(c.units.find(unit=>unit.name==='broken-one').sources[0].errors.length).toBeGreaterThan(0);
+  const invalid=c.units.find(unit=>unit.name===(kind==='traversal'?'../outside':'broken-one')).sources[0];
+  expect(invalid.errors.length).toBeGreaterThan(0);
+  expect(invalid.source_id).toBeNull();
   const source=c.units.find(unit=>unit.name==='good-one').sources[0];expect(source.errors).toEqual([]);
   const p=await preview(f,source.source_id);expect(p.errors).toEqual([]);expect(p.data.selected).toBe(1);
   expect(f.staging).not.toHaveBeenCalled();
@@ -167,8 +171,8 @@ it('keeps a single selected bundle when its conflicting peer is explicitly exclu
   const p=await preview(f,id);expect(p.errors).toEqual([]);
   await f.adopt.adoptAllCommand({all:true,sources:id,json:true,yes:true,expect:p.data.plan_ref});
   expect(JSON.parse(f.output.at(-1)).data).toMatchObject({adopted:1,deferred:1});
-  expect(fs.existsSync(path.join(workspace,'skills/in-progress/knowledge/bundle-one/members/shared-member/skill.yaml'))).toBe(true);
-  expect(fs.existsSync(path.join(workspace,'skills/in-progress/knowledge/bundle-two'))).toBe(false);
+  expect(fs.existsSync(path.join(workspace,'skills/inbox/knowledge/bundle-one/members/shared-member/skill.yaml'))).toBe(true);
+  expect(fs.existsSync(path.join(workspace,'skills/inbox/knowledge/bundle-two'))).toBe(false);
 });
 
 it('refuses a scan-default change across confirmation instead of silently changing the reviewed mode',async()=>{
@@ -188,7 +192,7 @@ it('stages only isolated reviewed bytes when the live source changes after locke
     return f.stage(units,opts);
   });
   await f.adopt.adoptAllCommand({all:true,sources,json:true,yes:true,expect:p.data.plan_ref});
-  expect(fs.readFileSync(path.join(workspace,'skills/in-progress/knowledge/good-one/notes.txt'),'utf8')).toBe('reviewed');
+  expect(fs.readFileSync(path.join(workspace,'skills/inbox/knowledge/good-one/notes.txt'),'utf8')).toBe('reviewed');
   expect(fs.readFileSync(path.join(source,'notes.txt'),'utf8')).toBe('late external edit');
 });
 
@@ -233,7 +237,7 @@ it.each(['success','error'])('releases the lock and attempts every snapshot clea
     expect(fs.existsSync(path.join(workspace,'private/local/ui-actions.lock'))).toBe(false);
     if(outcome==='error'){
       expect(warning).toHaveBeenCalledWith(expect.stringMatching(/cleanup.*temporary/i));
-      expect(fs.existsSync(path.join(workspace,'skills/in-progress/knowledge/good-one'))).toBe(false);
+      expect(fs.existsSync(path.join(workspace,'skills/inbox/knowledge/good-one'))).toBe(false);
       expect(JSON.parse(f.output.at(-1)).actions).toEqual([]);
     }
   }finally{cleanup.mockRestore();for(const dir of snapshots)remove(dir,{recursive:true,force:true});}

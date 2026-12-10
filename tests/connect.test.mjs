@@ -49,7 +49,7 @@ describe('pitbox connect',()=>{
   function fakeClaude(){
     const bin=path.join(home,'bin with spaces');fs.mkdirSync(bin);
     const script=path.join(bin,'claude.js');
-    seed(script,`const fs=require('node:fs');const args=process.argv.slice(2);fs.appendFileSync(process.env.CLAUDE_LOG,JSON.stringify(args)+'\\n');if(args[1]==='get'){const value=process.env.CLAUDE_ENTRY;if(!value)process.exit(1);console.log(value);}else fs.writeFileSync(process.env.CLAUDE_ADDED,JSON.stringify(args));`);
+    seed(script,`const fs=require('node:fs');const args=process.argv.slice(2);fs.appendFileSync(process.env.CLAUDE_LOG,JSON.stringify(args)+'\\n');if(args[1]==='get'){const value=process.env.CLAUDE_ENTRY;if(!value){console.error('No MCP server named "pitbox".');process.exit(1);}console.log(value);}else fs.writeFileSync(process.env.CLAUDE_ADDED,JSON.stringify(args));`);
     if(process.platform==='win32')seed(path.join(bin,'claude.cmd'),`@echo off\r\n"${process.execPath}" "%~dp0claude.js" %*\r\n`);
     else {seed(path.join(bin,'claude'),`#!/bin/sh\nexec '${process.execPath}' '${script}' "$@"\n`);fs.chmodSync(path.join(bin,'claude'),0o755);}
     return {cwd:project,env:{...process.env,HOME:home,USERPROFILE:home,PATH:bin,CLAUDE_LOG:path.join(home,'calls'),CLAUDE_ADDED:path.join(home,'added')}};
@@ -126,7 +126,9 @@ describe('pitbox connect',()=>{
     expect(content).toContain(marker);
     expect(content).toContain(JSON.stringify(workspace).slice(1,-1));
     const operations=fs.readFileSync(path.join(workspace,'registry','operations.jsonl'),'utf8');
-    expect(JSON.parse(operations.trim())).toMatchObject({command:'connect',harnesses:[client]});
+    const [audit,receipt]=operations.trim().split('\n').map(line=>JSON.parse(line));
+    expect(audit).toMatchObject({command:'connect',harnesses:[client]});
+    expect(receipt).toMatchObject({command:'connect',op:expect.any(String),detail:firstBody});
 
     const second=invoke(client,'--yes','--json');
     const secondBody=parse(second);

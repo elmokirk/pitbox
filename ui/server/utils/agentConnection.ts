@@ -1,11 +1,16 @@
 import { spawn } from 'node:child_process'
 import path from 'node:path'
+import { uiErrorBody } from './uiError'
 
 export type AgentClient = 'codex' | 'opencode' | 'claude-code'
-export type ProbeResult = { server: 'ready' | 'blocked'; clientConnection: 'unknown'; toolCount?: number; reason?: string }
+export type ConnectError = { code: string; source: string; message: string; hint: string }
+export type BlockedProbe = { server: 'blocked'; clientConnection: 'unknown'; error: ConnectError }
+export type ProbeResult = BlockedProbe | { server: 'ready'; clientConnection: 'unknown'; toolCount: number }
 
-// Example config bodies for the UI only. Real paths are resolved locally by
-// `pitbox connect <client>`; this payload never contains machine paths.
+export function blockedProbe(code: string, message: string, hint = 'Run pitbox doctor in your workspace, then check again.'): BlockedProbe {
+  return uiErrorBody({ server: 'blocked', clientConnection: 'unknown', error: { code, source: 'Local Pitbox server', message, hint } })
+}
+
 export const CLIENT_LABELS: Record<AgentClient, string> = {
   codex: 'Codex',
   opencode: 'OpenCode',
@@ -26,10 +31,9 @@ const EXAMPLE_CONFIGS: Record<AgentClient, string> = {
   }, null, 2)
 }
 
-// Local setup API only; displayed inside an explicit configuration disclosure.
-export function genericStdioConfig(workspaceRoot: string, packageRoot: string) {
+export function genericStdioConfig() {
   return JSON.stringify({ mcpServers: { pitbox: {
-    type: 'stdio', command: 'node', args: [path.join(packageRoot, 'scripts', 'mcp-server.mjs')], env: { PITBOX_ROOT: workspaceRoot }
+    type: 'stdio', command: 'node', args: [SERVER_PATH], env: SERVER_ENV
   } } }, null, 2)
 }
 
@@ -40,7 +44,7 @@ export function connectInstructions(client: AgentClient) {
     label: CLIENT_LABELS[client],
     oneLiner,
     applyCommand: `pitbox connect ${client} --yes --json`,
-    agentPrompt: `Verify pitbox --version first. If unavailable, install it with npm install -g pitbox, or npm link from a checkout. Run ${oneLiner} in the client project, show its plan and obtain the owner's confirmation before running pitbox connect ${client} --yes --json. Do not install Skills or publish anything.`,
+    agentPrompt: `Run ${oneLiner} in the client project, show its plan and obtain the owner's confirmation before running pitbox connect ${client} --yes --json. Do not install Skills or publish anything.`,
     exampleFormat: client === 'codex' ? 'TOML' : 'JSON',
     exampleJson: EXAMPLE_CONFIGS[client]
   }
@@ -64,39 +68,39 @@ export function probeAgentServer(root: string, packageRoot = root): Promise<Prob
       child.stderr.destroy()
       resolve(result)
     }
-    const blocked = (reason: string) => finish({ server: 'blocked', clientConnection: 'unknown', reason })
-    const timer = setTimeout(() => blocked('Server probe timed out (5 seconds).'), 5000)
+    const blocked = (code: string, message: string) => finish(blockedProbe(`agent-probe-${code}`, message))
+    const timer = setTimeout(() => blocked('timeout', 'Server probe timed out (5 seconds).'), 5000)
     const send = (message: object) => child.stdin.write(JSON.stringify(message) + '\n')
-    child.on('error', () => blocked('Local MCP server could not start.'))
-    child.on('close', () => blocked('Local MCP server exited before completing the probe.'))
-    child.stdin.on('error', () => blocked('Local MCP server input closed.'))
-    child.stdout.on('error', () => blocked('Local MCP server output closed.'))
-    child.stderr.on('error', () => blocked('Local MCP server diagnostics closed.'))
+    child.on('error', () => blocked('start', 'Local MCP server could not start.'))
+    child.on('close', () => blocked('exit', 'Local MCP server exited before completing the probe.'))
+    child.stdin.on('error', () => blocked('io', 'Local MCP server input closed.'))
+    child.stdout.on('error', () => blocked('io', 'Local MCP server output closed.'))
+    child.stderr.on('error', () => blocked('io', 'Local MCP server diagnostics closed.'))
     child.stderr.on('data', (chunk: Buffer) => {
       diagnosticBytes += chunk.length
-      if (diagnosticBytes > 16 * 1024) blocked('Server diagnostic limit exceeded.')
+      if (diagnosticBytes > 16 * 1024) blocked('limit', 'Server diagnostic limit exceeded.')
     })
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', (chunk: string) => {
       if (done) return
       outputBytes += Buffer.byteLength(chunk)
-      if (outputBytes > 64 * 1024) { blocked('Server output limit exceeded.'); return }
+      if (outputBytes > 64 * 1024) { blocked('limit', 'Server output limit exceeded.'); return }
       buffer += chunk
       let newline: number
       while (!done && (newline = buffer.indexOf('\n')) >= 0) {
         const line = buffer.slice(0, newline)
         buffer = buffer.slice(newline + 1)
         let message
-        try { message = JSON.parse(line) } catch { blocked('Malformed server response.'); return }
-        if (!message || message.jsonrpc !== '2.0' || message.error || message.id !== (initialized ? 2 : 1) || !message.result) { blocked('Unexpected server response.'); return }
+        try { message = JSON.parse(line) } catch { blocked('protocol', 'Malformed server response.'); return }
+        if (!message || message.jsonrpc !== '2.0' || message.error || message.id !== (initialized ? 2 : 1) || !message.result) { blocked('protocol', 'Unexpected server response.'); return }
         if (!initialized) {
-          if (message.result.protocolVersion !== '2024-11-05' || !message.result.capabilities?.tools || typeof message.result.serverInfo?.name !== 'string') { blocked('Invalid server handshake.'); return }
+          if (message.result.protocolVersion !== '2024-11-05' || !message.result.capabilities?.tools || typeof message.result.serverInfo?.name !== 'string') { blocked('protocol', 'Invalid server handshake.'); return }
           initialized = true
           send({ jsonrpc: '2.0', method: 'notifications/initialized' })
           send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
         } else {
           const tools = message.result.tools
-          if (!Array.isArray(tools) || !tools.length || tools.length > 100 || tools.some((tool: { name?: string; inputSchema?: { type?: string } } | null) => !tool || typeof tool.name !== 'string' || tool.name.length > 128 || tool.inputSchema?.type !== 'object')) { blocked('Invalid server tool list.'); return }
+          if (!Array.isArray(tools) || !tools.length || tools.length > 100 || tools.some((tool: { name?: string; inputSchema?: { type?: string } } | null) => !tool || typeof tool.name !== 'string' || tool.name.length > 128 || tool.inputSchema?.type !== 'object')) { blocked('protocol', 'Invalid server tool list.'); return }
           finish({ server: 'ready', clientConnection: 'unknown', toolCount: tools.length })
         }
       }

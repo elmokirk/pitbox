@@ -9,11 +9,14 @@ it('bulk edit 50 Skills, reuse workspace spelling and expose counts through CLI 
   try{
     f.apply(['provenance','set','generated-0000','--labels','Design,cafe\u0301']);
     const labels=Object.fromEntries(Array.from({length:50},(_,i)=>[`generated-${String(i).padStart(4,'0')}`,['design','DESIGN','New tag','new TAG','CAFÉ']]));
-    const preview=f.run(['provenance','set','--labels-map',JSON.stringify(labels)]);
+    const file=path.join(fs.realpathSync(f.base),'tags with spaces.json');
+    fs.writeFileSync(file,JSON.stringify(labels));
+    const args=['provenance','set','--labels-map-file',file];
+    const preview=f.run(args);
     const changes=preview.plan.filter(item=>item.type==='provenance');
     expect(changes).toHaveLength(50);
     for(const entry of changes)expect(entry.fields.labels).toEqual(['Design','New tag','café']);
-    f.apply(['provenance','set','--labels-map',JSON.stringify(labels)]);
+    expect(f.run([...args,'--yes','--expect',preview.data.plan_ref]).data.updated).toBe(50);
     for(const name of Object.keys(labels))expect(YAML.parse(fs.readFileSync(path.join(f.root,'skills/active/meta',name,'skill.yaml'),'utf8')).provenance_meta.labels).toEqual(['Design','New tag','café']);
     const report=f.run(['registry','report']);
     const vocabulary=report.data.tag_vocabulary;

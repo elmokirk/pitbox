@@ -1,0 +1,9 @@
+[
+  {"url": "/?q=sample-query&source=sample-source&areas=meta&tags=sample-tag&lifecycle=active&installed=pi&page=2", "markers": ["sample-query", "sample-source", "sample-tag"]},
+  {"url": "/ingest", "markers": ["Inbox · Pitbox"]},
+  {"url": "/skills/import", "markers": ["Import"]},
+  {"url": "/skills/pitbox?manage=1", "markers": ["pitbox", "Manage in agents"]},
+  {"url": "/audit?q=sample-audit", "markers": ["sample-audit"]},
+  {"url": "/audit/pitbox?target=pi", "markers": ["pitbox"]},
+  {"url": "/packs?pack=sample-pack&fromSelection=1", "markers": ["sample-pack", "Create pack"]}
+]

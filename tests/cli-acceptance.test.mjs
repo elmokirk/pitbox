@@ -46,7 +46,7 @@ describe('CLI acceptance',()=>{
     expect(JSON.parse(missing.stdout).errors[0].message).toContain('--target');
     const plan=run('sync','sample-skill','--target','agents','--json');
     expect(plan.status).toBe(0);
-    expect(JSON.parse(plan.stdout).plan).toEqual([expect.objectContaining({type:'install',target:'sample-skill -> agents',shared_with:['codex','opencode','pi','github-copilot','cursor']})]);
+    expect(JSON.parse(plan.stdout).plan).toEqual([expect.objectContaining({type:'install',target:'sample-skill -> agents',shared_with:['codex','opencode','pi','cursor']})]);
     const flagFirst=run('sync','--json','sample-skill','--target','agents');
     expect(flagFirst.status).toBe(0);
     expect(JSON.parse(flagFirst.stdout).plan).toEqual(JSON.parse(plan.stdout).plan);
@@ -92,7 +92,7 @@ describe('CLI acceptance',()=>{
       fs.writeFileSync(path.join(dir,'sample.skill'),skillArchive());
       const result=run('adopt','--path',dir,'--json');
       expect(result.status).toBe(0);
-      expect(JSON.parse(result.stdout).plan).toContainEqual(expect.objectContaining({type:'adopt',target:'archive-example',detail:'skills/in-progress (copied; source untouched)',scan:{findings:[],summary:{high:0,medium:0,low:0}}}));
+      expect(JSON.parse(result.stdout).plan).toContainEqual(expect.objectContaining({type:'adopt',target:'archive-example',detail:'skills/inbox (copied; source untouched)',scan:{findings:[],summary:{high:0,medium:0,low:0}}}));
       expect(fs.existsSync(path.join(dir,'sample.skill'))).toBe(true);
     }finally{fs.rmSync(dir,{recursive:true,force:true});}
   });

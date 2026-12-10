@@ -5,7 +5,7 @@ const hintCommands = ['pitbox validate', 'pitbox registry build --yes', 'npm run
 
 export default defineEventHandler(async event => {
   localOnly(event)
-  const result = await runSkillctl(['doctor', '--json'], 30000)
+  const result = await runSkillctl(['doctor', '--verbose', '--json'], 30000)
   const checks: DoctorResponse['checks'] = result.data!.checks.map(({ id, status, message, hint }: DoctorResponse['checks'][number]) => {
     const command = hintCommands.find(command => hint.includes(command))
     return { id, status, message, hint, ...(command ? { command } : {}) }

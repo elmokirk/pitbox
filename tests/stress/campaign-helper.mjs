@@ -3,6 +3,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {cli,server} from '../fixtures/isolated-cli.mjs';
 import {loadWorkspace} from '../../scripts/lib/workspace.mjs';
+import {withWorkspaceRead} from '../../scripts/lib/concurrency.mjs';
 import {hashTree} from '../../scripts/lib/hashing.mjs';
 
 export function decodeToolReply(reply,name){
@@ -107,15 +108,17 @@ export function percentile95(samples){
 }
 
 export function bundleSnapshot(f){
-  const records=loadWorkspace(f.root,{withBundleHashes:false});
-  if(new Set(records.map(record=>record.manifest.name)).size!==records.length)throw new Error('duplicate canonical Skill names');
-  return Object.fromEntries(records.map(record=>[record.manifest.name,{
-    hash:hashTree(record.dir), lifecycle:record.manifest.lifecycle,
-    payload_hash:hashTree(record.dir,{include:relative=>!['SKILL.md','skill.yaml'].includes(relative)}),
-    manifest:record.manifest,
-    version:record.manifest.version, actor:record.manifest.provenance_meta?.updated_by,
-    text:fs.readFileSync(record.skillPath||`${record.dir}/SKILL.md`,'utf8')
-  }]));
+  return withWorkspaceRead(f.root,()=>{
+    const records=loadWorkspace(f.root,{withBundleHashes:false});
+    if(new Set(records.map(record=>record.manifest.name)).size!==records.length)throw new Error('duplicate canonical Skill names');
+    return Object.fromEntries(records.map(record=>[record.manifest.name,{
+      hash:hashTree(record.dir), lifecycle:record.manifest.lifecycle,
+      payload_hash:hashTree(record.dir,{include:relative=>!['SKILL.md','skill.yaml'].includes(relative)}),
+      manifest:record.manifest,
+      version:record.manifest.version, actor:record.manifest.provenance_meta?.updated_by,
+      text:fs.readFileSync(record.skillPath||`${record.dir}/SKILL.md`,'utf8')
+    }]));
+  });
 }
 
 export function campaignCli(f,args){

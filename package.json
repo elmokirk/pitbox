@@ -4,8 +4,20 @@
   "description": "Pitbox gives reviewed Skills a home you own and lets you carry them across coding agents.",
   "license": "MIT",
   "author": "Kirk Kleinau (https://github.com/elmokirk)",
-  "keywords": ["agent-skills", "claude-code", "codex", "cursor", "mcp", "skills", "pi-package"],
-  "pi": {"extensions": ["./plugins/pi/extensions"]},
+  "keywords": [
+    "agent-skills",
+    "claude-code",
+    "codex",
+    "cursor",
+    "mcp",
+    "skills",
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./plugins/pi/extensions"
+    ]
+  },
   "private": false,
   "publishConfig": {
     "access": "public",
@@ -45,6 +57,9 @@
     "registry:check": "node scripts/skillctl.mjs registry check",
     "doctor": "node scripts/skillctl.mjs doctor",
     "test": "vitest run",
+    "fixture:scale": "node tests/fixtures/scale.mjs",
+    "test:repro:scale": "vitest run --config vitest.repro.config.mjs",
+    "test:export": "node scripts/test-export.mjs",
     "test:e2e": "vitest run --config vitest.e2e.config.mjs",
     "test:stress": "vitest run --config vitest.stress.config.mjs",
     "test:campaign": "vitest run --config tests/stress/campaign.config.mjs tests/stress/mixed-load.campaign.mjs",
@@ -73,6 +88,7 @@
     "url": "https://github.com/elmokirk/pitbox/issues"
   },
   "overrides": {
-    "minimatch": "^11.0.3"
+    "minimatch": "^11.0.3",
+    "tar": "7.5.21"
   }
 }

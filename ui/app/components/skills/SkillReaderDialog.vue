@@ -23,7 +23,7 @@ function restoreFocus(event: Event) {
 </script>
 
 <template>
-  <UModal v-model:open="guardedOpen" :title="name" description="Read and edit the Skill bundle. Saving requires a reviewed diff and security scan."
+  <UModal v-model:open="guardedOpen" :title="name" description="Read and edit the Skill folder. Saving requires a reviewed diff and security scan."
     :dismissible="!busy" :close="busy ? { disabled: true } : true" :content="{ onCloseAutoFocus: restoreFocus }"
     :ui="{ content: 'sm:max-w-6xl h-[calc(100dvh-2rem)] max-h-[calc(100dvh-2rem)]', body: 'min-h-0 flex-1 overflow-hidden flex flex-col' }">
     <template #body><SkillReaderContent v-if="open" :key="name" ref="reader" :name="name" @busy="busy = $event" /></template>

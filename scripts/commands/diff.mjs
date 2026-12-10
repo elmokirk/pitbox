@@ -1,22 +1,20 @@
-// pitbox diff: read-only comparison of the workspace copy with an installed copy.
 import fs from 'node:fs';
 import path from 'node:path';
 import {fail,root,report} from '../lib/cli/core.mjs';
-import {installTargets} from '../lib/harness-paths.mjs';
+import {installTargets,unsupportedTarget} from '../lib/harness-paths.mjs';
 import {loadWorkspace} from '../lib/workspace.mjs';
 import {registryNames} from './ingest.mjs';
 import {compareSides,directorySide} from '../lib/copy-diff.mjs';
 
 const USAGE='pitbox diff <name> --target <target> [--json] | pitbox diff <name> --path <folder> [--json]';
 
-// Use the same folder targets as sync; Codex remains an alias for shared agents.
 function comparedDirectory(name,opts){
   if(Boolean(opts.target)===Boolean(opts.path))fail(`Choose exactly one comparison side. Usage: ${USAGE}`);
   if(opts.target){
     const destinations=Object.fromEntries(installTargets().map(target=>[target.id,target.destination]));
     destinations.codex=destinations.agents;
     const id=String(opts.target);
-    if(!Object.hasOwn(destinations,id))fail(`unknown target: ${id} (known: ${Object.keys(destinations).join(', ')})`);
+    if(!Object.hasOwn(destinations,id))throw unsupportedTarget([id]);
     const dir=path.join(destinations[id],name);
     if(!fs.existsSync(path.join(dir,'SKILL.md')))fail(`"${name}" is not installed in ${id} (expected ${dir}). Install or adopt it first.`);
     return {dir,compared:{target:id,path:dir}};

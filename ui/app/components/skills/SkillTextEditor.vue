@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import { computed, ref, watch } from 'vue'
 import SkillMarkdown from './SkillMarkdown.vue'
 import ActionPlanDialog from '../actions/ActionPlanDialog.vue'
@@ -37,13 +38,13 @@ function close() {
     <template v-if="action.phase.value === 'idle'">
     <div class="flex flex-wrap gap-2">
       <UButton color="neutral" variant="outline" :label="preview ? 'Text' : 'Preview'" @click="preview = !preview" />
-      <UButton label="Review save" :disabled="!dirty || tooLarge || (descriptionOnly && !draft.trim())" @click="review" />
+      <WorkspaceActionTooltip write v-slot="{ busy: operationBusy }"><UButton label="Review save" :disabled="operationBusy || !dirty || tooLarge || (descriptionOnly && !draft.trim())" @click="review" /></WorkspaceActionTooltip>
       <UButton color="neutral" variant="ghost" label="Close editor" @click="close" />
     </div>
     <SkillMarkdown v-if="preview" :source="draft" />
     <UTextarea v-else v-model="draft" autoresize :rows="8" :maxrows="30" class="w-full" :ui="{ base: 'font-mono' }" :aria-label="descriptionOnly ? 'Description' : `Edit ${file}`" />
     <p v-if="tooLarge" role="alert" class="text-error">Text exceeds the 256 KiB edit limit.</p>
-    <p class="text-xs text-muted">Review the diff, scan and patch version before confirming. Lifecycle stays unchanged.</p>
+    <p class="text-xs text-muted">Review the diff, scan and patch version before confirming. Skill status stays unchanged.</p>
     </template>
     <ActionPlanDialog :action="action" embedded @busy="emit('busy', $event)" @back="action.cancel()" />
   </section>

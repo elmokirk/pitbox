@@ -1,12 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { matrixCell, manageChanges, previewChanges, executeChanges, activationChanges } from '../../app/utils/manageAgents'
-import { packExportCommand, packAgentPrompt, filterPackMembers } from '../../app/utils/packSharing'
+import { packPublishCommand, packAgentPrompt, filterPackMembers, validRepo } from '../../app/utils/packSharing'
 const source = (file: string) => readFileSync(new URL('../../app/' + file, import.meta.url), 'utf8')
 const target = { id: 'pi', label: 'Pi', destination: '/pi/skills', available: true, visible_to: ['pi'] }
-const staged = { name: 'demo', registry: { lifecycle: 'in-progress', targets: ['pi'] } }
+const staged = { name: 'demo', registry: { lifecycle: 'inbox', targets: ['pi'] } }
 describe('Manage and Pack flows', () => {
-  it('staged activation order and failure stop', async () => {
+  it('skips installs that depend on activation and still removes unrelated copies', async () => {
     const cell = matrixCell(staged, target)
     expect(cell.reason).toBe('')
     const changes = manageChanges([{ ...cell, checked: true }])
@@ -15,9 +15,14 @@ describe('Manage and Pack flows', () => {
     const preview = vi.fn(async intent => ({ intent, plan_ref: intent.kind, plan: [], warnings: [] }))
     const plans = await previewChanges([...changes, { kind: 'manageRemove', names: ['old'], targets: ['pi'] }, ...activations], preview)
     expect(plans.map(p => p.intent.kind)).toEqual(['activate', 'manageRemove', 'manageInstall'])
-    const execute = vi.fn(async () => ({ actions: [], warnings: [], errors: [{ message: 'Stopped' }] }))
-    expect(await executeChanges(plans, execute)).toHaveLength(1)
-    expect(execute).toHaveBeenCalledTimes(1)
+    const execute = vi.fn(async (plan: (typeof plans)[number]) => ({
+      actions: [], warnings: [], errors: plan.intent.kind === 'activate' ? [{ message: 'The Skill changed.' }] : []
+    }))
+    const receipts = await executeChanges(plans, execute)
+    expect(execute.mock.calls.map(([plan]) => plan.intent.kind)).toEqual(['activate', 'manageRemove'])
+    expect(receipts.map(receipt => receipt.data?.items)).toMatchObject([
+      [{ skill: 'demo', status: 'failed' }], [{ skill: 'old', status: 'succeeded' }], [{ skill: 'demo', status: 'skipped' }]
+    ])
   })
   it('single-dialog matrix, header and summary', () => {
     const manage = source('components/skills/ManageAgentsDialog.vue')
@@ -41,10 +46,15 @@ describe('Manage and Pack flows', () => {
     expect(source('components/packs/PackMemberTable.vue')).toContain('<table')
     expect(source('components/packs/PackMemberTable.vue')).toContain('Selected only')
   })
-  it('visible export and agent prompt', () => {
-    expect(packExportCommand('team')).toBe('pitbox pack export team --repo <owner>/<repo> --out ./team-pack')
-    expect(packAgentPrompt('team')).toBe('Use Pitbox to publish the Pack "team" to GitHub. Ask me for the repository owner, name and visibility, run "pitbox pack export team --repo <owner>/<repo> --out <folder>" and show me the preview, then after my confirmation create the repository with gh and push it.')
+  it('publishes privately unless public is chosen, and the agent prompt asks private or public', () => {
+    expect(packPublishCommand('team')).toBe('pitbox pack publish team --repo <owner>/<repo>')
+    expect(packPublishCommand('team', 'public')).toBe('pitbox pack publish team --repo <owner>/<repo> --public')
+    expect(packAgentPrompt('team')).toContain('"private or public?"')
+    expect(['owner/team-tools', 'a-b/c.d_e'].every(validRepo)).toBe(true)
+    expect(['owner/x;rm', 'owner/..', 'owner/x.git', 'owner', '$(id)/x'].some(validRepo)).toBe(false)
     const next = source('components/packs/PackNextSteps.vue')
+    expect(next).not.toContain('v0.2')
+    expect(next).toContain("ref<'private' | 'public'>(props.published?.visibility || 'private')")
     expect(next).not.toContain('v-if="exportOpen"')
     expect(next).toContain('Copy agent prompt')
     expect(source('components/packs/PacksWorkspace.vue')).toContain('Share as repository')

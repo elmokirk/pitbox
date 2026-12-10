@@ -13,7 +13,6 @@ import {REGISTRY_REMINDER,LOCAL_REGISTRY_REMINDER,pluginSearch} from '../scripts
 const repo=fileURLToPath(new URL('..',import.meta.url));
 const read=file=>fs.readFileSync(path.join(repo,file),'utf8');
 const json=file=>JSON.parse(read(file));
-const reminder='Before non-trivial tasks, search the Pitbox registry for a matching Skill (registry_search, then skill_detail); finding one does not authorize installation, use lifecycle_request for registry installs and request_status for follow-up. The pitbox CLI works without MCP: for a GitHub URL, skills.sh link or `npx skills add` request, preview `pitbox add <source>` instead of `npx skills add` or copying folders, show the plan and confirm before `--yes --expect <plan_ref>`. If pitbox is not on PATH, tell the user and ask before falling back.';
 
 describe('native plugins',()=>{
   it('operator Skill describes proposal writes and decision-only approvals truthfully',()=>{
@@ -24,11 +23,12 @@ describe('native plugins',()=>{
     expect(text).toContain('lifecycle and sync approvals record the decision and name the next command');
     expect(text).toContain('General agents -> '+String.fromCharCode(96)+'agents'+String.fromCharCode(96));
     expect(text).not.toContain('records a decision only');
-    expect(text).toMatch(/version: 0\.1\.4/);
+    const manifest=parse(read('examples/skills/pitbox/skill.yaml'));
+    expect(parse(text.split('---\n')[1]).metadata.version).toBe(manifest.version);
   });
   it('operator Skill lists current harness IDs and all stable commands',()=>{
     const text=read('examples/skills/pitbox/SKILL.md');
-    const ids=[...text.match(/^Harness ids: (.+)$/m)[1].split(' (')[0].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
+    const ids=[...text.match(/^Target IDs: (.+)$/m)[1].split(' (')[0].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
     expect(ids.every(id=>id==='agents'||Object.hasOwn(HARNESS_PATHS,id))).toBe(true);
     const stable=[...text.match(/stable` \((.+?)\), `advanced/m)[1].matchAll(/`([^`]+)`/g)].map(match=>match[1]);
     expect(stable.sort()).toEqual(Object.keys(COMMAND_TIERS).filter(id=>COMMAND_TIERS[id]==='stable').sort());
@@ -36,21 +36,26 @@ describe('native plugins',()=>{
     expect(text).toContain('Pi-only');
     expect(text).toContain('installiere den Skill <github-url>');
     expect(text).toContain('install this skill');
-    expect(text).toContain('`pitbox add <url>`');
-    expect(text).toContain('`--install <targets>` only after asking which agents');
+    expect(text).toContain('`pitbox add <src> --install <targets>`');
+    expect(text).toContain('else the current agent (ask only if ambiguous)');
+    expect(text).toContain('A clear user request is consent');
+    expect(text).toContain('`pitbox adopt <name> --activate`');
+    expect(text).toContain('`pitbox update <skill> --from <installed-dir>`');
     expect(text).toContain('If `pitbox` is not on PATH, tell the user and ask before falling back.');
   });
   it('names only available local tools in reminders',()=>{
-    expect(REGISTRY_REMINDER).toBe(reminder);
+    expect(REGISTRY_REMINDER).toContain('use lifecycle_request for registry installs and request_status for follow-up');
     expect(LOCAL_REGISTRY_REMINDER).toContain('(pitbox_search, then pitbox_skill_detail)');
     expect(LOCAL_REGISTRY_REMINDER).not.toMatch(/\b(?:lifecycle_request|request_status|registry_search|skill_detail)\b/);
     expect(LOCAL_REGISTRY_REMINDER).toContain('finding one does not authorize installation');
     for(const text of [REGISTRY_REMINDER,LOCAL_REGISTRY_REMINDER]){
       expect(text).toContain('The pitbox CLI works without MCP');
-      expect(text).toContain('preview `pitbox add <source>`');
+      expect(text).toContain('preview `pitbox add <src> --install <targets>`');
+      expect(text).toContain('default: current agent');
+      expect(text).toContain('`pitbox adopt <name> --activate`');
+      expect(text).toContain('`pitbox update <skill> --from <installed-dir>`');
       expect(text).toContain('confirm before `--yes --expect <plan_ref>`');
       expect(text).toContain('If pitbox is not on PATH, tell the user and ask before falling back.');
-      expect(text.split('. ').length).toBe(3);
     }
     expect(()=>pluginSearch({query:null})).toThrow(/query/);
   });
@@ -70,7 +75,7 @@ describe('native plugins',()=>{
       expect(hook.hooks[0].command).toContain('${'+variable+'}');
       const result=spawnSync(process.execPath,[path.join(repo,prefix,'scripts/session-context.mjs')],{encoding:'utf8'});
       expect(result.status).toBe(0);
-      expect(result.stdout).toBe(reminder+'\n');
+      expect(result.stdout).toBe(REGISTRY_REMINDER+'\n');
       expect(result.stderr).toBe('');
     });
   }

@@ -1,10 +1,9 @@
-// Bounded native copies for harness-own targets and reviewed conflict replacement.
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {walkFiles,hashFile,sha256} from './hashing.mjs';
-import {directoryIdentity,assertWritableTarget,installTargetInfo,OWN_TARGET_IDS,HARNESS_PATHS} from './harness-paths.mjs';
-import {atomicWriteFile} from './concurrency.mjs';
+import {directoryIdentity,assertWritableTarget,installTargetInfo,OWN_TARGET_IDS,HARNESS_PATHS,targetFolderMissing} from './harness-paths.mjs';
+import {atomicWriteFile,renameWithRetry} from './concurrency.mjs';
 import {replaceDirectoryFromCopy} from './directory-swap.mjs';
 
 export const backupPlan=(name,target)=>`registry/_backups/${name}/${target}-<yyyymmddHHMMss>-<6 hex>`;
@@ -38,7 +37,7 @@ export function backupInstall(workspaceRoot,name,target,destination,{copy=false}
     else{
       fs.rmdirSync(backup);
       owned=false;
-      try{fs.renameSync(destination,backup);}
+      try{renameWithRetry(destination,backup);}
       catch(error){
         if(error.code!=='EXDEV')throw error;
         fs.mkdirSync(backup);owned=true;
@@ -46,7 +45,7 @@ export function backupInstall(workspaceRoot,name,target,destination,{copy=false}
         complete=true;
         try{fs.rmSync(destination,{recursive:true});}
         catch(removeError){
-          try{restoreInstall(destination,backup);}
+          try{restoreInstall(destination,backup,workspaceRoot);}
           catch(restoreError){throw new Error(`Backup preserved at ${backup}; restore failed: ${restoreError.message}`,{cause:restoreError});}
           throw new Error(`Could not remove installed copy; restored from ${backup}`,{cause:removeError});
         }
@@ -59,11 +58,11 @@ export function backupInstall(workspaceRoot,name,target,destination,{copy=false}
   }
   return backup;
 }
-export function restoreInstall(destination,backup){
+export function restoreInstall(destination,backup,workspaceRoot){
   const copy=(source,dest)=>fs.cpSync(source,dest,{recursive:true});
-  if(fs.existsSync(destination))return replaceDirectoryFromCopy({source:backup,destination,stagingRoot:path.dirname(destination),copy});
+  if(fs.existsSync(destination))return replaceDirectoryFromCopy({source:backup,destination,readRoot:workspaceRoot,stagingRoot:workspaceRoot?path.join(path.dirname(destination),'.pitbox-swaps'):path.dirname(destination),copy});
   const staging=fs.mkdtempSync(path.join(path.dirname(destination),'.pitbox-restore-'));
-  try{copy(backup,path.join(staging,'copy'));fs.renameSync(path.join(staging,'copy'),destination);}
+  try{copy(backup,path.join(staging,'copy'));renameWithRetry(path.join(staging,'copy'),destination);}
   finally{fs.rmSync(staging,{recursive:true,force:true});}
 }
 export function pruneInstallBackups(workspaceRoot,name,target){
@@ -111,11 +110,11 @@ export function replacementDiff(installed,source){
   const fingerprint=files=>sha256(JSON.stringify([...files].map(([rel,row])=>[rel,row.hash]).sort(([a],[b])=>a.localeCompare(b))));
   return {added,removed,changed,installed_sha256:fingerprint(old),workspace_sha256:fingerprint(next),counts:{added:added.length,removed:removed.length,changed:changed.length}};
 }
-export function nativeInstall(source,target,name,{workspaceRoot}={}){
+export function nativeInstall(source,target,name,{workspaceRoot,checkCopy,beforeWrite}={}){
   assertWritableTarget(target);
   const info=installTargetInfo(target),destination=path.join(info.destination,name);
   const files=treeFiles(source);
-  if(!info.available)throw new Error(`${target} is not available; create its harness config folder first`);
+  if(!info.available)throw targetFolderMissing(target);
   let backup=null;
   const present=fs.existsSync(destination);
   if(present&&fs.lstatSync(destination).isSymbolicLink())throw new Error('Native install refuses to overwrite a link');
@@ -128,11 +127,12 @@ export function nativeInstall(source,target,name,{workspaceRoot}={}){
       const out=path.join(staging,rel);fs.mkdirSync(path.dirname(out),{recursive:true});
       fs.copyFileSync(file,out);
     }
-    if(present)backup=backupInstall(workspaceRoot,name,target,destination);
-    fs.renameSync(staging,destination);
-  }catch(error){
-    if(backup&&fs.existsSync(backup)&&!fs.existsSync(destination))restoreInstall(destination,backup);
-    throw error;
+    checkCopy?.(staging);
+    if(present)backup=backupInstall(workspaceRoot,name,target,destination,{copy:true});
+    beforeWrite?.(staging);
+    if(present)replaceDirectoryFromCopy({source:staging,destination,readRoot:workspaceRoot,
+      stagingRoot:path.join(info.destination,'.pitbox-swaps'),copy:renameWithRetry});
+    else renameWithRetry(staging,destination);
   }finally{fs.rmSync(staging,{recursive:true,force:true});}
   return backupReceipt(workspaceRoot,name,target,backup);
 }

@@ -28,35 +28,34 @@ async function render(props: Record<string, unknown>) {
 }
 
 describe('SkillTable', () => {
-  it('labels absent target columns as unchecked when no explicit check state was passed', async () => {
-    expect(await render({ rows: [skill('alpha')], auditRows: [], harnesses: [] })).toContain('Unknown / unchecked')
+  it('shows a neutral checking state in the Findings cell until the Inbox count arrives', async () => {
+    const rows = [skill('alpha', { lifecycle: 'inbox' }), skill('beta', { lifecycle: 'inbox', high_findings: 0 })]
+    const findings = (html: string) => [...html.matchAll(/class="cell-findings"[^>]*>(.*?)<\/td>/gs)].map(match => match[1].replace(/<[^>]+>/g, '').trim())
+    expect(findings(await render({ rows, review: true, findingsPending: true }))).toEqual(['Checking…', '-'])
+    expect(findings(await render({ rows, review: true }))).toEqual(['-', '-'])
   })
-  it.each([
-    ['loading', 'Checking installations'], ['refreshing', 'Refreshing'], ['busy', 'Temporarily unavailable'],
-    ['error', 'Check failed'], ['stale', 'Older snapshot'], ['unknown', 'Unknown / unchecked']
-  ])('labels %s installation checks even without target columns', async (auditState, label) => {
+  it.each([undefined, 'loading', 'refreshing', 'busy', 'error', 'stale', 'unknown', 'ready'])('keeps installation cells free of snapshot badges in %s state without targets', async (auditState) => {
     const html = await render({ rows: [skill('alpha')], auditRows: null, harnesses: [], auditState })
-    expect(html).toContain(label)
-    expect(html).not.toContain('class="tool-more">-')
-    expect(html).not.toContain('Not installed')
+    const cell = html.match(/aria-label="Installations of alpha"[^>]*>(.*?)<\/div>/s)
+    expect(cell?.[1].replace(/<!--.*?-->/g, '').trim()).toBe('')
   })
-  it('keeps previous chips qualified during refresh and error, and distinguishes verified absence', async () => {
+  it('keeps previous install chips without a snapshot badge and distinguishes verified absence', async () => {
     for (const auditState of ['refreshing', 'error', 'stale']) {
       const html = await render({ rows: [skill('alpha')], auditState })
       expect(html).toContain('data-state="in_sync"')
-      expect(html).toContain('Previous result')
+      expect(html).not.toContain('Previous result')
     }
     const html = await render({ rows: [skill('alpha')], auditRows: [{ ...audit[0], kind: {}, targets: { codex: { kind: 'missing', state: 'not_installed' } } }], auditState: 'ready' })
     expect(html).toContain('Codex: Not installed')
     expect(html).not.toContain('Previous result')
   })
   it('renders one row per skill with install chips and a review badge for candidates', async () => {
-    const html = await render({ rows: [skill('alpha'), skill('beta', { lifecycle: 'in-progress' })] })
+    const html = await render({ rows: [skill('alpha'), skill('beta', { lifecycle: 'inbox' })] })
     expect(html).toContain('alpha')
     expect(html).toContain('beta')
-    expect(html).toContain('>Staged for review<')
+    expect(html).toContain('>Inbox<')
     expect(html).toContain('Activate it before installing it anywhere new')
-    expect(html).not.toContain('>in-progress<')
+    expect(html).not.toContain('>inbox<')
     expect(html).toContain('aria-label="Codex: In sync" data-state="in_sync"')
     expect(html).toContain('aria-label="Claude Code: Unknown / unchecked" data-state="unknown"')
   })
@@ -80,7 +79,8 @@ it('labels select-all with its filtered scope and exposes mixed and checked stat
 
 it('shows Update available only beside Skills affected by the last source check', async () => {
   const html = await render({ rows: [skill('alpha'), skill('beta')], updateNames: ['alpha'] })
-  expect(html.match(/Update available/g)).toHaveLength(1)
-  expect(html.indexOf('Update available')).toBeGreaterThan(html.indexOf('title="alpha"'))
-  expect(html.indexOf('Update available')).toBeLessThan(html.indexOf('title="beta"'))
+  const rows = html.match(/<tr\b[^>]*>[\s\S]*?<\/tr>/g) || []
+  expect(rows.find(row => row.includes('>alpha<'))).toContain('Update available')
+  expect(rows.find(row => row.includes('>beta<'))).toContain('>beta<')
+  expect(rows.find(row => row.includes('>beta<'))).not.toContain('Update available')
 })

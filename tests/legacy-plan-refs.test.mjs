@@ -59,7 +59,7 @@ describe('UI-bound legacy command plans',()=>{
       expect(fs.readFileSync(path.join(manual,'SKILL.md'),'utf8')).toContain('Manual copy');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });
-  it.each(['sync','sync-all'])('executes %s with exactly its previewed installer arguments',command=>{
+  it.each(['sync','sync-all'])('executes %s with its reviewed selection and an isolated source copy',command=>{
     const root=createWorkspaceFixture();
     try{
       const bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
@@ -76,7 +76,13 @@ describe('UI-bound legacy command plans',()=>{
       const applied=invoke('--expect',ref(preview),'--yes');
       expect(applied.status,JSON.stringify(applied.body)).toBe(0);
       const invocation=command==='sync'?preview.body.data.invocation:preview.body.plan[0].invocation;
-      expect(JSON.parse(fs.readFileSync(path.join(root,'argv.json'),'utf8'))).toEqual(invocation.slice(1));
+      const argv=JSON.parse(fs.readFileSync(path.join(root,'argv.json'),'utf8'));
+      expect(argv[2]).not.toBe(invocation[3]);
+      expect(fs.existsSync(argv[2])).toBe(false);
+      expect([argv[0],argv[1],...argv.slice(3)]).toEqual([invocation[1],invocation[2],...invocation.slice(4)]);
+      expect(fs.readFileSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toEqual(
+        fs.readFileSync(path.join(root,'skills','active','meta','sample-skill','SKILL.md')));
+
       if(command==='sync')expect(applied.body.actions[0].target).toBe('sample-skill');
       expect(fs.existsSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toBe(true);
       expect(fs.existsSync(path.join(root,'.agents','skills','sample-helper'))).toBe(false);
@@ -89,8 +95,8 @@ describe('UI-bound legacy command plans',()=>{
       const preview=run(root,root,...args);
       const applied=run(root,root,...args,'--expect',ref(preview),'--yes');
       expect(applied.status,JSON.stringify(applied.body)).toBe(0);
-      expect(applied.body.data.lifecycleChanged).toBe(true);
-      expect(fs.readFileSync(path.join(root,'skills','active','meta','sample-skill','skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+      expect(applied.body.data.enabledChanged).toBe(true);
+      expect(fs.readFileSync(path.join(root,'skills','active','meta','sample-skill','skill.yaml'),'utf8')).toContain('enabled: false');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });
   it('binds request decisions to every draft byte, action and answers',()=>{
@@ -133,12 +139,12 @@ describe('UI-bound legacy command plans',()=>{
       fs.appendFileSync(skillMd,'Changed after preview\n');
       const stale=run(root,root,...args,'--expect',ref(preview),'--yes');
       expect(stale.status).not.toBe(0);
-      expect(fs.existsSync(path.join(root,'skills','in-progress','knowledge','your-skill'))).toBe(false);
+      expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','your-skill'))).toBe(false);
       expect(fs.existsSync(path.join(root,'ingest','raw'))).toBe(false);
       const fresh=run(root,root,...args);
       const applied=run(root,root,...args,'--expect',ref(fresh),'--yes');
       expect(applied.status,JSON.stringify(applied.body)).toBe(0);
-      expect(fs.readFileSync(path.join(root,'skills','in-progress','knowledge','your-skill','SKILL.md'),'utf8')).toContain('Changed after preview');
+      expect(fs.readFileSync(path.join(root,'skills','inbox','knowledge','your-skill','SKILL.md'),'utf8')).toContain('Changed after preview');
     }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(source,{recursive:true,force:true});}
   });
   it('stages a renamed ingest whose original name collides with the registry',()=>{
@@ -151,7 +157,7 @@ describe('UI-bound legacy command plans',()=>{
       expect(preview.status,JSON.stringify(preview.body)).toBe(0);
       const applied=run(root,root,...args,'--expect',ref(preview),'--yes');
       expect(applied.status,JSON.stringify(applied.body)).toBe(0);
-      expect(fs.existsSync(path.join(root,'skills','in-progress','knowledge','renamed-skill','SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','renamed-skill','SKILL.md'))).toBe(true);
     }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(source,{recursive:true,force:true});}
   });
   it('binds named adoption to the unique installed source and stages only a verified snapshot',()=>{
@@ -165,11 +171,11 @@ describe('UI-bound legacy command plans',()=>{
       expect(run(root,home,...args,'--yes').status).not.toBe(0);
       fs.appendFileSync(source,'Changed');
       expect(run(root,home,...args,'--expect',ref(preview),'--yes').status).not.toBe(0);
-      expect(fs.existsSync(path.join(root,'skills','in-progress','knowledge','your-skill'))).toBe(false);
+      expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','your-skill'))).toBe(false);
       const fresh=run(root,home,...args);
       const accepted=run(root,home,...args,'--expect',ref(fresh),'--yes');
       expect(accepted.status,JSON.stringify(accepted.body)).toBe(0);
-      expect(fs.readFileSync(path.join(root,'skills','in-progress','knowledge','your-skill','SKILL.md'),'utf8')).toContain('Changed');
+      expect(fs.readFileSync(path.join(root,'skills','inbox','knowledge','your-skill','SKILL.md'),'utf8')).toContain('Changed');
       expect(fs.readFileSync(source,'utf8')).toContain('Changed');
     }finally{fs.rmSync(root,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   });
@@ -186,7 +192,7 @@ describe('UI-bound legacy command plans',()=>{
       const stale=run(root,root,...args,'--expect',ref(preview),'--yes');
       expect(stale.status).not.toBe(0);
       expect(fs.readdirSync(raw)).toEqual(['your-skill.skill']);
-      expect(fs.existsSync(path.join(root,'skills','in-progress','knowledge','your-skill'))).toBe(false);
+      expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','your-skill'))).toBe(false);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });
 });

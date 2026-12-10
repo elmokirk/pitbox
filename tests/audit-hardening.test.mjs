@@ -91,7 +91,7 @@ it('audit text uses complete per-target UI labels and keeps JSON state keys',()=
     expect(result.status).toBe(0);
     expect(result.stdout.split('\n').find(line=>line.startsWith('generated-0000 '))).toContain('In sync');
     expect(result.stdout.split('\n').find(line=>line.startsWith('generated-0001 '))).toContain('Differs from workspace');
-    for(const label of ['Claude Code','General agents','Pi','OpenCode','Cursor','GitHub Copilot'])expect(result.stdout).toContain(label);
+    for(const label of ['Claude Code','General agents','Pi','OpenCode','Grok Build'])expect(result.stdout).toContain(label);
     expect(result.stdout).not.toMatch(/LEGACY READERS|STATUS COUNTS:|ROUTER GUARANTEE:/);
     const rows=f.run(['harness','audit']).data.skills;
     expect(rows.find(row=>row.name==='generated-0001').targets.agents.state).toBe('differs');

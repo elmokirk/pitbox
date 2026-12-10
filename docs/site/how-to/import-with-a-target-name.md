@@ -20,7 +20,7 @@ Names use lowercase letters and digits separated by single hyphens, with at most
 pitbox ingest-from https://github.com/example/your-repo --skill your-skill --rename team-your-skill --require-plan --json
 ```
 
-The imported Skill retains its upstream name, path, repository and revision when the source supplies them. Its workspace name changes; upstream identity remains available for source tracking. This does not rename a Skill already in the workspace, recursively rename a Library, or rename its members.
+The imported Skill retains its upstream name, path, repository and revision when the source supplies them. Its workspace name changes; upstream identity remains available for source tracking. This does not rename a Skill already in the workspace, recursively rename a Bundle, or rename its nested Skills.
 
 ## Resolve a workspace conflict
 
@@ -30,11 +30,11 @@ Open the existing entry, choose a different source unit, or change the target na
 
 ## Find Skills from a repository
 
-On **Skills**, use **Filters → Origin** to filter the loaded registry rows. For example, enter `example/your-repo`, `ZIP archive`, or `local copy`. This filter combines with the existing search and filters without changing CLI search ranking. **Clear source filter** removes it and resets pagination.
+On **Skills**, use **Filters → Source** to filter the loaded registry rows. Choose a repository such as `example/your-repo`, or `ZIP archive`, `Local copy` or `Local folder`. This filter combines with the existing search and filters without changing CLI search ranking. **Clear source filter** removes it and resets pagination.
 
-Enable **Columns → Source** to see each recorded origin. The Skill reader also shows **Source** and offers **Find Skills from this source** when a remote URL is recorded. Displayed links and filter text omit URL credentials, query strings and fragments. GitHub repository links use their recorded owner/repository identity, including when the original URL named a subfolder.
+Enable **Columns → Source** to see where each Skill came from. The Skill reader also shows **Source** and offers **Find Skills from this source** when a remote URL is recorded. Displayed links and filter text omit URL credentials, query strings and fragments. GitHub repository links use their recorded owner/repository identity, including when the original URL named a subfolder.
 
-ZIP imports remain labelled as archives. Adopted local copies with no recorded remote URL say **Local copy · repository unknown**; no provider is guessed. Missing provenance says **Origin not recorded**. Local source paths are not shown in this view.
+ZIP imports remain labelled as archives. Adopted local copies with no recorded remote URL say **Local copy · repository unknown**; no provider is guessed. Missing provenance says **Source not recorded**. Local source paths are not shown in this view.
 
 ## Troubleshooting
 

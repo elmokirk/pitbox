@@ -13,8 +13,8 @@ export function diffBlobSets(oldMap,newMap){
   return {added,removed,changed};
 }
 
-export function skillMdChangeClass(oldMap,newMap){
-  const old=oldMap.get('SKILL.md'),next=newMap.get('SKILL.md');
+export function skillMdChangeClass(oldMap,newMap,file='SKILL.md'){
+  const old=oldMap.get(file),next=newMap.get(file);
   if(!old&&!next)return 'none';
   if(!old||!next)return 'behavior';
   const a=old.toString('utf8'),b=next.toString('utf8');
@@ -25,6 +25,9 @@ export function skillMdChangeClass(oldMap,newMap){
 export function materialSourceDiffFromMaps(oldMap,newMap){
   const diff=diffBlobSets(oldMap,newMap);
   const mdClass=skillMdChangeClass(oldMap,newMap);
-  const effectiveChanged=diff.changed.filter(f=>f!=='SKILL.md'||mdClass==='behavior');
+  const effectiveChanged=diff.changed.filter(file=>{
+    if(file==='SKILL.md')return mdClass==='behavior';
+    return !file.endsWith('/SKILL.md')||skillMdChangeClass(oldMap,newMap,file)==='behavior';
+  });
   return {diff,mdClass,effectiveChanged,changed:!!(diff.added.length||diff.removed.length||effectiveChanged.length)};
 }

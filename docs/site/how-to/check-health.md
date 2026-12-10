@@ -14,12 +14,22 @@ Run these inside your workspace:
 
 ```bash
 pitbox doctor
-pitbox doctor --json
+pitbox doctor --verbose --json
 ```
 
-Doctor reports Node, Git and the pinned installer, validates Skills, checks that the registry is readable and current, and checks access to all six installation folders without writing probe files. Missing folders produce a warning with a hint; inaccessible folders and invalid workspaces fail. The MCP (Model Context Protocol) check sends one initialization message through a short stdio subprocess and closes it. No listening server is started. The UI check looks for a built package; it does not launch the UI.
+Doctor reports Node, Git and the pinned installer, validates Skills, checks that the registry is readable and current, and checks access to all five installation folders without writing probe files. Missing folders produce a warning with a hint; inaccessible folders and invalid workspaces fail. The MCP (Model Context Protocol) check sends one initialization message through a short stdio subprocess and closes it. No listening server is started. The UI check looks for a built package; it does not launch the UI.
 
-Every health entry in JSON `data.checks` includes `id`, `status` (`pass`, `warn`, `fail`, or advisory `info`), `message` and `hint`. Any failure returns exit code 1; warnings alone return 0. Existing installer and tool fields remain available.
+Doctor shows warnings and failures by default. Use `--verbose` for every check, including passing checks, advisory notes and individual validation findings. Each entry in JSON `data.checks` includes `id`, `status`, `message` and `hint`. Any failure returns exit code 1. Warnings alone return 0.
+
+After an upgrade, `pitbox doctor`, `pitbox status` and the Health card flag retired target IDs still listed in your workspace registry or Skill manifests. The check leaves existing copies and settings in place. See [retired targets and changed copies](./troubleshoot.md#sync--deactivate).
+
+## Integration settings
+
+In `pitbox doctor --json`, `data.integration.binding.source` shows how Doctor selected the project. It is `environment` for `PITBOX_PROJECT`, `detected` for a project discovered from the working directory, or `unbound` when Doctor uses global settings. An unbound run includes a **Project not detected** warning with a recovery hint.
+
+`data.integration.effective` maps supported setting keys to their `value`, `source` layer and relative `file` when a file supplied the value. For example, when `preferences.integration.enabled` is false with source `local`, the local settings file restricted the integration. Disabling integration or reminders is a valid configuration and does not make Doctor fail.
+
+If Doctor cannot resolve the project binding or read a settings layer, `data.integration` is `null` and Doctor exits 1. Check `errors` for the code, message, recovery hint and source. Use `pitbox doctor --verbose` to see both effective integration values in text. See [Settings troubleshooting](../reference/settings.md#troubleshooting).
 
 Doctor also checks Git ignore coverage for machine-local state, including backups, requests, settings and logs. It warns above 100 MiB of backups or 10 MiB of operations log. Pack membership remains ignored and private by default; its informational hint explains how an owner can explicitly track it in a private repository. Doctor never changes ignore rules or tracks files.
 
@@ -44,5 +54,7 @@ PITBOX_STRESS_ENFORCE=1 npm run test:stress
 ```
 
 The root unit-test include stays `tests/*.test.mjs`. E2E tests use local CLI flows and an offline fake installer. Stress scenarios run sequentially, append ignored JSONL timing records and warn on budgets unless enforcement is explicitly enabled. CI budgets have a four-times multiplier. See `tests/e2e/README.md` and `tests/stress/README.md` in the source checkout for the coverage and fixture maintenance map.
+
+See `tests/repro/README.md` in the source checkout.
 
 Related: [Commands](../reference/commands.md), [Troubleshooting](troubleshoot.md), [Connect agents](connect-agents.md), [Create a workspace](../getting-started/create-a-workspace.md).

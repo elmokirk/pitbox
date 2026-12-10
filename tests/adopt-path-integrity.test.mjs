@@ -132,9 +132,9 @@ it.each([false,true])('copies the explicitly chosen snapshot under lock (late so
     return f.stage(units,options);
   });
   await f.apply();
-  const target=path.join(workspace,'skills/in-progress/knowledge/selected-skill');
+  const target=path.join(workspace,'skills/inbox/knowledge/selected-skill');
   expect(fs.readFileSync(path.join(target,'reference.txt'),'utf8')).toBe('Reviewed reference\n');
-  expect(fs.readFileSync(path.join(target,'skill.yaml'),'utf8')).toMatch(/lifecycle: in-progress/);
+  expect(fs.readFileSync(path.join(target,'skill.yaml'),'utf8')).toMatch(/lifecycle: inbox/);
   expect(fs.readFileSync(path.join(workspace,'ingest/ledger.yaml'),'utf8')).toContain('selected-skill');
   expect(JSON.parse(fs.readFileSync(path.join(workspace,'registry/scan-state.json'))).skills['selected-skill']).toMatch(/^[a-f0-9]{64}$/);
   expect(tree(path.join(workspace,'skills/active'))).toEqual(canonical);

@@ -17,9 +17,9 @@ const linkDir=(target,link)=>fs.symlinkSync(target,link,process.platform==='win3
 
 function aliasFixture(){
   const home=createWorkspaceFixture();dirs.push(home);
-  fs.writeFileSync(path.join(home,'registry','harnesses.yaml'),'harnesses:\n  codex: {enabled: true}\n  opencode: {enabled: true}\n  pi: {enabled: true}\n  github-copilot: {enabled: true}\n  cursor: {enabled: true}\n  claude-code: {enabled: true}\n');
+  fs.writeFileSync(path.join(home,'registry','harnesses.yaml'),'harnesses:\n  codex: {enabled: true}\n  opencode: {enabled: true}\n  pi: {enabled: true}\n  cursor: {enabled: true}\n  claude-code: {enabled: true}\n');
   const file=path.join(home,'skills','active','meta','sample-skill','skill.yaml');
-  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]','targets: [codex, opencode, pi, github-copilot, cursor]'));
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]','targets: [codex, opencode, pi, cursor]'));
   const bin=path.join(home,'fake-bin');fs.mkdirSync(bin);
   const runner=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
   fs.writeFileSync(runner,`#!/usr/bin/env node
@@ -54,10 +54,8 @@ describe('legacy folder aliasing a managed destination',()=>{
     fs.mkdirSync(path.join(home,'.agents','skills'),{recursive:true});
     fs.mkdirSync(path.join(home,'.pi','agent','skills'),{recursive:true});
     linkDir(path.join(home,'.agents'),path.join(home,'.opencode'));
-    linkDir(path.join(home,'.agents','skills'),path.join(home,'.copilot'));
     const ids=Object.fromEntries(legacyHarnessDirs(home));
     expect(ids['opencode-old-legacy']).toBeUndefined();
-    expect(ids['github-copilot-legacy']).toBeUndefined();
     expect(ids['pi-legacy']).toBeUndefined();
     expect(ids['codex-legacy']).toBe(path.join(home,'.codex','skills'));
   });
@@ -78,7 +76,7 @@ describe('legacy folder aliasing a managed destination',()=>{
     expect(audit.body.data.legacy_hints.map(h=>h.id)).not.toContain('opencode-old-legacy');
     const candidates=run(['adopt']).body.data.candidates.filter(c=>c.name==='sample-skill');
     expect(candidates).toHaveLength(1);
-    expect(candidates[0].harnesses).toBe('codex,cursor,github-copilot,opencode,pi');
+    expect(candidates[0].harnesses).toBe('codex,cursor,opencode,pi');
     const removal=run(['deactivate','sample-skill','--harness','agents','--require-plan']);
     expect(removal.status,removal.stdout+removal.stderr).toBe(0);
     const removed=run(['deactivate','sample-skill','--harness','agents','--require-plan','--expect',removal.body.data.plan_ref,'--yes']);

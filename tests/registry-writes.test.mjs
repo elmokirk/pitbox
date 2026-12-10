@@ -41,7 +41,7 @@ it('measures the added projection write on a 50-Skill fixture while the command 
   const manifest=fs.readFileSync(path.join(sample,'skill.yaml'),'utf8'),text=fs.readFileSync(path.join(sample,'SKILL.md'),'utf8');
   fs.rmSync(sample,{recursive:true});
   for(let i=0;i<50;i++){
-    const name='fixture-'+i,dir=path.join(f.root,'skills/active/meta',name);writeSkill(dir,name);fs.writeFileSync(path.join(dir,'SKILL.md'),text.replaceAll('pitbox',name));
+    const name='fixture-'+i,dir=path.join(f.root,'skills/active/meta',name);writeSkill(dir,name);fs.writeFileSync(path.join(dir,'SKILL.md'),text.replaceAll(/\bpitbox\b/g,name));
     fs.writeFileSync(path.join(dir,'skill.yaml'),manifest.replaceAll('pitbox',name));
   }
   const registry=new URL('../scripts/commands/registry.mjs',import.meta.url).href;

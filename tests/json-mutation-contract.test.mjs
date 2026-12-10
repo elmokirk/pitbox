@@ -24,17 +24,17 @@ function run(workspace,...args){
 }
 
 describe('approved JSON mutation output',()=>{
-  it('refuses to preview a named in-progress skill as installable',()=>{
+  it('refuses to preview a named inbox skill as installable',()=>{
     const {workspace,source}=isolatedWorkspace();
     try{
-      const draft=path.join(workspace,'skills','in-progress','meta','draft-skill');
+      const draft=path.join(workspace,'skills','inbox','meta','draft-skill');
       fs.mkdirSync(draft,{recursive:true});
-      fs.writeFileSync(path.join(draft,'skill.yaml'),'schema_version: 1\nname: draft-skill\nversion: 0.1.0\nauthor: example\ncategory: meta\nlibrary: null\nlifecycle: in-progress\npublication: private\nrepository: null\nartifact_type: skill\nruntime_scope: portable\nprivacy:\n  personal_context: false\n  personal_workflow: false\n  personal_dependencies: false\ncustomization:\n  supported: false\ndependencies: []\ntargets: [opencode]\nmodule: null\n');
-      fs.writeFileSync(path.join(draft,'SKILL.md'),'---\nname: draft-skill\nmetadata:\n  author: example\n  version: 0.1.0\n  schema_version: 1\n---\n# Draft\n');
+      fs.writeFileSync(path.join(draft,'skill.yaml'),'schema_version: 1\nname: draft-skill\nversion: 0.1.0\nauthor: example\ncategory: meta\nlibrary: null\nlifecycle: inbox\npublication: private\nrepository: null\nartifact_type: skill\nruntime_scope: portable\nprivacy:\n  personal_context: false\n  personal_workflow: false\n  personal_dependencies: false\ncustomization:\n  supported: false\ndependencies: []\ntargets: [opencode]\nmodule: null\n');
+      fs.writeFileSync(path.join(draft,'SKILL.md'),'---\nname: draft-skill\nmetadata:\n  author: example\n  version: 0.1.0\n  pitbox_schema_version: "1"\n---\n# Draft\n');
       const result=run(workspace,'sync','draft-skill','--target','opencode','--json');
       expect(result.status).not.toBe(0);
       const message=JSON.parse(result.stdout).errors[0].message;
-      expect(message).toContain('draft-skill is in-progress, and only active Skills can be installed.');
+      expect(message).toContain('draft-skill is inbox, and only active Skills can be installed.');
       expect(message).toContain('pitbox activate draft-skill');
     }finally{fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(source,{recursive:true,force:true});}
   });

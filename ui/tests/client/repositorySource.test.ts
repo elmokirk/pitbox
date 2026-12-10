@@ -28,7 +28,7 @@ it('uses recorded repository identity, strips URL credentials and tokens, and la
   expect(skillSource(rows[0])).toEqual({ label: 'Repository · github.com/example/source', repository: 'github.com/example/source', href: 'https://github.com/example/source' })
   expect(skillSource(rows[1])).toEqual({ label: 'ZIP archive' })
   expect(skillSource(rows[2])).toEqual({ label: 'Local copy · repository unknown' })
-  expect(skillSource(rows[3])).toEqual({ label: 'Origin not recorded' })
+  expect(skillSource(rows[3])).toEqual({ label: 'Source not recorded' })
   expect(filterBySource(rows, 'EXAMPLE/source').map(row => row.name)).toEqual(['renamed-tool'])
   expect(filterBySource(rows, 'secret')).toEqual([])
   expect(filterBySource(rows, '')).toEqual(rows)
@@ -40,7 +40,7 @@ it('renders an explicit source filter and its clear action', async () => {
   app.component('USelect', { setup: () => () => h('select') })
   app.component('UButton', { props: ['label'], setup: (p: any) => () => h('button', p.label) })
   const html = await renderToString(app)
-  expect(html).toContain('Origin');expect(html).toContain('Clear source filter')
+  expect(html).toContain('aria-label="Source"');expect(html).toContain('Clear source filter')
 })
 it('renders safe recorded origins in the existing table and reader, including a repository-filter link', async () => {
   for (const [key, value] of Object.entries({ computed, ref, shallowRef, watch })) vi.stubGlobal(key, value)
@@ -61,7 +61,7 @@ it('renders safe recorded origins in the existing table and reader, including a 
     expect(html).not.toMatch(/password|token=|secret|#private|C:\/private/)
   }
   expect(table).toContain('ZIP archive');expect(table).toContain('Local copy · repository unknown')
-  expect(reader).toContain('Find Skills from this source')
+  expect(reader).toContain('Find Skills from this Source')
   expect(reader).toContain('&quot;source&quot;:&quot;github.com/example/source&quot;')
 })
 it('filters the loaded catalog and clears without a CLI search or ranking change', async () => {

@@ -8,7 +8,7 @@ navigation:
 
 # Installation states
 
-Run `pitbox harness audit --json` or refresh **Installations** to compare all six installation folders. Each target has a `state`; the CLI supplies the classification, and the local UI and MCP `drift_report` use the same snapshot. MCP remains read-only and always marks the snapshot as potentially stale, with a CLI refresh hint.
+Run `pitbox harness audit --json` or refresh **Installations** to compare all five installation folders. Each target has a `state`; the CLI supplies the classification, and the local UI and MCP `drift_report` use the same snapshot. MCP remains read-only and always marks the snapshot as potentially stale, with a CLI refresh hint.
 
 | State | Label | Colour and logo shape | Meaning / next step |
 | --- | --- | --- | --- |
@@ -22,7 +22,7 @@ Run `pitbox harness audit --json` or refresh **Installations** to compare all si
 | `not_installed` | Not installed | Neutral outline | No copy in this folder; no uncovered declared reader. |
 | `foreign` | Not in workspace | Blue square | Valid installed Skill has no workspace source. Bring into workspace after review. |
 
-General agents can serve several declared readers. A missing own folder is not a missing installation if another installed target already serves that reader. Skill summary status considers every target, including harness-own folders. Existing `kind`, `drift`, `status` and compatibility fields remain available.
+General agents can serve several declared readers. A missing own folder is not a missing installation if another installed target already serves that reader. Skill summary status considers every target, including agent-specific folders. Existing `kind`, `drift`, `status` and compatibility fields remain available.
 
 ## Compare and choose
 

@@ -27,7 +27,7 @@ it.each([new Error('connection lost'), {statusCode:500}, {statusCode:422}])('ren
 })
 it('keeps known partial receipt results and marks missing rows unknown', async () => {
  const html=await render(Table,{plan:{plan:[pending,{...pending,target:'missing'}]},receipt:{actions:[pending],data:{adopted:1},errors:[]}})
- expect(html).toContain('Outcome unknown');expect(html).toContain('missing');expect(html).toContain('1 Added')
+ expect(html).toContain('Outcome unknown');expect(html).toContain('missing');expect(html).toContain('Added to Inbox');expect(html).toContain('Check Skills before starting another review.')
 })
 it('blocks execution of a blocked plan and reload discards a mid-flow plan', async () => {
  const fetch=vi.fn().mockResolvedValueOnce({intent:{kind:'adoptSelected',sourceIds:['a']},plan_ref:'a',plan:[pending],blocked:true}).mockResolvedValueOnce({complete:true,units:[]})
@@ -50,7 +50,7 @@ it('retains High findings by source ID across Import more and excludes them from
  const state=useImportPage()
  const source={source_id:'a',errors:[],conflicts:[],harnesses:[],names:[{name:'example',role:'root'}],newest:false}
  const catalog={complete:true,catalog_version:1,discovery_errors:[],units:[{name:'example',divergent:false,sources:[source],changed_files:[],state:'identical',difference:null,changed_files_total:0}]}
- vi.stubGlobal('$fetch',vi.fn().mockResolvedValue(catalog))
+ vi.stubGlobal('$fetch',vi.fn().mockImplementation(async () => structuredClone(catalog)))
  await state.selection.load();state.selection.selectConflictFree()
  state.action.plan.value={plan:[{...pending,scan:{summary:{high:1},findings:[{rule:'shell-pipe',severity:'high',excerpt:'curl example | sh'}]}}]} as any
  await nextTick()

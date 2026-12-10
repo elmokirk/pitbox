@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import type { AuditResponse } from '#shared/types/pitbox'
 import { storageOptions } from '../../utils/harnessStorage'
 import { toggleItem } from '../../utils/view/toggleItem'
@@ -30,7 +31,7 @@ function preview() { open.value = false; emit('plan', [...selected.value]) }
     </template>
     <template #footer>
       <UButton color="neutral" variant="outline" label="Cancel" @click="open = false" />
-      <UButton label="Review installation" :disabled="!selected.length" @click="preview" />
+      <WorkspaceActionTooltip write v-slot="{ busy }"><UButton label="Review installation" :disabled="busy || !selected.length" @click="preview" /></WorkspaceActionTooltip>
     </template>
   </UModal>
 </template>

@@ -19,3 +19,8 @@ it('explains divergent replacement with its backup and proposal application', ()
   expect(planSummary({ type: 'replace-divergent', target: 'demo -> agents', backup_dir: 'registry/_backups/demo-agents-<timestamp>' })).toContain('backup')
   expect(planSummary({ type: 'apply', target: 'demo', detail: 'write 2 files (lifecycle active unchanged)' })).toContain('lifecycle active unchanged')
 })
+
+it('describes the reviewed Off and Turn on steps', () => {
+  expect(planSummary({ type: 'lifecycle', target: 'demo', enabled: false })).toBe('Turn off Skill demo after removing its installations')
+  expect(planSummary({ type: 'activate', target: 'demo', enabled: true })).toBe('Turn on Skill demo without installing it')
+})

@@ -1,4 +1,3 @@
-// Single source of truth for agent harness brand presentation.
 // Asset provenance and fallback policy: docs/site/reference/agent-brand-assets.md.
 export interface AgentBrand {
   description?: string
@@ -6,21 +5,26 @@ export interface AgentBrand {
   label: string
   /** Shorter visible name for narrow column headings; `label` stays the accessible name. */
   short?: string
+  /** Pitbox-supported readers of a shared folder; also matches the CLI label `<path> (<readers>)`. */
+  readers?: string
   monogram: string
   color: string
   iconLabel: string
 }
 
+// Other agents that read ~/.agents/skills according to their own docs (checked 2026-12-04).
+// Re-check the sources before changing this list: docs/site/how-to/install-targets.md.
+export const generalFolderReaders = 'Also read by Amp, Gemini CLI, GitHub Copilot CLI, Goose, Junie, Kimi Code CLI, Kiro CLI (3.7.1 and later), Roo Code, Warp, Windsurf and Zed, according to their docs (checked 2026-12-04).'
+
 export const agentBrands: Record<string, AgentBrand> = {
-  agents: { icon: 'i-lucide-folder', label: 'General agents', short: 'Agents', description: 'Codex, Cursor, GitHub Copilot, OpenCode, Pi', monogram: 'A', color: 'currentColor', iconLabel: 'Shared Skills folder' },
-  'github-copilot': { icon: 'i-simple-icons-githubcopilot', label: 'GitHub Copilot', short: 'Copilot', monogram: 'G', color: 'currentColor', iconLabel: 'GitHub Copilot mark' },
-  cursor: { icon: 'i-lucide-bot', label: 'Cursor', monogram: 'C', color: 'currentColor', iconLabel: 'Cursor: generic agent icon, not an official logo' },
+  agents: { icon: 'i-lucide-bot', label: 'General agents', short: 'Agents', readers: 'Codex, Grok Build, OpenCode, Pi', description: `Codex, Grok Build, OpenCode, Pi. ${generalFolderReaders}`, monogram: 'A', color: 'currentColor', iconLabel: 'General agents · shared Skills folder' },
+  cursor: { icon: 'i-simple-icons-cursor', label: 'Grok Build', monogram: 'G', color: 'currentColor', iconLabel: 'Grok Build, formerly Cursor · Cursor logo, kept after the rename' },
   'claude-code': { icon: 'i-simple-icons-claude', label: 'Claude Code', short: 'Claude', monogram: 'C', color: 'currentColor', iconLabel: 'Claude Code · Claude mark' },
-  'Codex (legacy folder)': { icon: 'i-simple-icons-openai', label: 'Codex (legacy folder)', monogram: 'X', color: 'currentColor', iconLabel: 'Codex ? OpenAI parent-brand mark' },
+  'Codex (legacy folder)': { icon: 'i-simple-icons-openai', label: 'Codex (legacy folder)', monogram: 'X', color: 'currentColor', iconLabel: 'Codex · OpenAI parent-brand mark' },
   codex: { icon: 'i-simple-icons-openai', label: 'Codex', monogram: 'X', color: 'currentColor', iconLabel: 'Codex · OpenAI parent-brand mark' },
   opencode: { icon: 'i-simple-icons-opencode', label: 'OpenCode', monogram: 'O', color: 'currentColor', iconLabel: 'OpenCode mark' },
   pi: { icon: 'i-simple-icons-pi', label: 'Pi', monogram: 'P', color: 'currentColor', iconLabel: 'Pi mark' },
-  hermes: { icon: 'i-lucide-bot', label: 'Hermes', monogram: 'H', color: 'currentColor', iconLabel: 'Hermes · generic agent icon, not an official logo' },
+  hermes: { icon: 'i-pitbox-hermes-agent', label: 'Hermes', monogram: 'H', color: 'currentColor', iconLabel: 'Hermes Agent · Nous Research mark' },
 }
 
 function fallbackBrand(harnessId: string): AgentBrand {
@@ -34,13 +38,13 @@ export function brandFor(harnessId: string): AgentBrand {
   return Object.hasOwn(agentBrands, id) ? agentBrands[id]! : fallbackBrand(id)
 }
 
-// CLI labels stay unchanged. Only the UI resolves their path/name variants.
 export const targetPaths: Record<string, string> = {
   agents: '~/.agents/skills', 'claude-code': '~/.claude/skills', pi: '~/.pi/agent/skills',
-  opencode: '~/.config/opencode/skills', cursor: '~/.cursor/skills', 'github-copilot': '~/.copilot/skills'
+  opencode: '~/.config/opencode/skills', cursor: '~/.cursor/skills'
 }
 export function targetId(value: string): string {
   const text = typeof value === 'string' ? value.trim() : ''
+  if (text === 'codex-legacy') return 'Codex (legacy folder)'
   return Object.keys(agentBrands).find(id =>
     text === id || text === agentBrands[id]!.label ||
     (targetPaths[id] && (text === targetPaths[id] || text.startsWith(targetPaths[id] + ' (') || text === agentBrands[id]!.label + ' (' + targetPaths[id] + ')'))
@@ -57,7 +61,7 @@ const aliases = Object.keys(agentBrands).flatMap(id => {
   const path = targetPaths[id]
   const names = id === 'agents' ? [label] : [id, label]
   if (!path) return names
-  const readers = agentBrands[id]!.description
+  const readers = agentBrands[id]!.readers
   return [...names, path, `${path} (${label})`, `${label} (${path})`, ...(readers ? [`${path} (${readers})`] : [])]
 }).sort((a, b) => b.length - a.length)
 const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

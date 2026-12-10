@@ -4,7 +4,7 @@ export type AuditLoadState = 'ready' | 'loading' | 'refreshing' | 'busy' | 'erro
 
 // Nuxt can clear data on a failed refresh. Keep the last observation visible,
 // with its check state, in both the Skills table and the installation audit.
-export function useAuditObservation(request: { data: Ref<AuditResponse | null | undefined>; pending: Ref<boolean>; error: Ref<unknown> }, refreshing: Ref<boolean>, refreshError: Ref<string>) {
+export function useAuditObservation(request: { data: Ref<AuditResponse | null | undefined>; pending: Ref<boolean>; error: Ref<unknown> }, refreshing: Ref<boolean>, refreshError: Ref<unknown>) {
   const lastAudit = shallowRef<AuditResponse | null>(null)
   watch(request.data, value => { if (value) lastAudit.value = value }, { immediate: true, flush: 'sync' })
   const audit = computed(() => request.data.value || lastAudit.value)

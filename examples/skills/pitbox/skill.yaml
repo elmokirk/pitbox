@@ -1,6 +1,6 @@
 schema_version: 1
 name: pitbox
-version: 0.1.4
+version: 0.1.19
 author: pitbox
 category: meta
 library: null
@@ -16,5 +16,5 @@ privacy:
 customization:
   supported: false
 dependencies: []
-targets: [codex, claude-code, opencode, pi, github-copilot, cursor]
+targets: [codex, claude-code, opencode, pi, cursor]
 module: null

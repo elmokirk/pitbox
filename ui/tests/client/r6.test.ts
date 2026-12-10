@@ -35,7 +35,7 @@ describe('Round 6 owner feedback', () => {
     expect(legend).toContain('v-for="(hint, lifecycle) in LIFECYCLE_HINTS"')
     expect(legend).toContain('<LifecycleBadge :lifecycle="lifecycle" />')
     for (const [lifecycle, label, color] of [
-      ['active', 'Active', 'success'], ['in-progress', 'Staged for review', 'info'],
+      ['active', 'Active', 'success'], ['inbox', 'Inbox', 'info'],
       ['deprecated', 'Retired', 'error'], ['', 'Unknown', 'neutral']
     ]) {
       const app = createSSRApp(LifecycleBadge, { lifecycle })

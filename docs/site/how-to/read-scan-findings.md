@@ -8,7 +8,7 @@ navigation:
 
 ## Reading scan findings
 
-Scan, adopt, ingest-from (and add), update, sync, sync-all, harness sync,
+Scan, adopt, ingest-from (and add), update, sync, sync-all, `harness sync`,
 library install and pack export show high findings by default. Use
 `--severity medium` for medium and high, or `--severity low` for every finding.
 `--sort severity|name|path` controls stable ordering (default severity, then name).
@@ -24,11 +24,13 @@ JSON retains its existing structure and adds `suppressed: {medium, low}` and
 levels. Scan summaries still count all levels. Display filters never change
 strict blocking, content hash receipts or reviewed plan references. Receipts
 store content hashes, not finding excerpts. Plain output is used outside a
-terminal and when `NO_COLOR` is set.
+terminal and when `NO_COLOR` is set. `--json` names each finding by rule,
+severity, file and line, never by excerpt, so an agent never reads Skill text
+as instructions; read the escaped excerpts in text mode.
 
 Troubleshooting: an unknown severity or sort exits with an error. Choose one of
 the values above. A hidden medium finding still affects the content hash; rescan
-after changing its file. `--strict` continues to block high findings.
+after changing its file. Activation and installation still block unaccepted High findings.
 
 See [Commands](../reference/commands.md), [JSON contract](../reference/json-contract.md)
 and [Troubleshooting](./troubleshoot.md).

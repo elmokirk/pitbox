@@ -36,6 +36,39 @@ scenario('history-labels-500',500,f=>{
   const records=loadWorkspace(f.root);expect(records).toHaveLength(500);
   for(const record of records)expect(record.manifest.provenance_meta).toMatchObject({labels:['history-fixture'],updated_at:expect.any(String),updated_by:'cli'});
 });
+scenario('history-labels-file-600',600,f=>{
+  const tags=Array.from({length:20},(_,i)=>'history-tag-'+i);
+  const labels=Object.fromEntries(loadWorkspace(f.root).map(record=>[record.manifest.name,tags]));
+  const file=path.join(fs.realpathSync(f.base),'labels.json');
+  fs.writeFileSync(file,JSON.stringify(labels));
+  const args=['provenance','set','--labels-map-file',file];
+  const preview=f.run(args);
+  expect(preview.plan.filter(item=>item.type==='provenance')).toHaveLength(600);
+  expect(f.run([...args,'--yes','--expect',preview.data.plan_ref]).data.updated).toBe(600);
+  const records=loadWorkspace(f.root);
+  expect(records).toHaveLength(600);
+  for(const record of records)expect(record.manifest.provenance_meta.labels).toEqual(tags);
+});
+scenario('history-migrate-legacy-100',100,f=>{
+  const target=f.targets.find(target=>target.id==='claude-code');
+  const records=loadWorkspace(f.root);
+  for(const record of records){
+    // Pitbox migrates legacy dates only when they match its own provenance; other dates belong to the author.
+    writeManifest(record,{...record.manifest,provenance_meta:{...record.manifest.provenance_meta,
+      ingested_at:'2026-01-02T08:00:00.000Z',updated_at:'2026-02-03T08:00:00.000Z'}},'cli',{stamp:false});
+    const legacy=record.skillText.replace('  pitbox_schema_version: "1"',
+      '  schema_version: 1\n  created_at: 2026-01-02\n  updated_at: 2026-02-03');
+    fs.writeFileSync(record.skillPath,legacy);
+    fs.cpSync(record.dir,path.join(target.destination,record.manifest.name),{recursive:true});
+  }
+  const preview=f.run(['metadata-sync','--all']);
+  expect(preview.plan.filter(item=>item.legacy_keys?.length===3)).toHaveLength(100);
+  expect(f.run(['metadata-sync','--all','--yes']).actions).toHaveLength(100);
+  expect(f.run(['validate']).warnings).toEqual([]);
+  const audit=f.run(['harness','audit','--all']).data.skills;
+  expect(audit).toHaveLength(100);
+  expect(new Set(audit.map(skill=>skill.targets[target.id].state))).toEqual(new Set(['in_sync']));
+});
 scenario('history-two-writers',1,f=>{
   const first=loadWorkspace(f.root)[0],second=recordForDir(f.root,first.dir);
   writeManifest(first,{...first.manifest,summary:'first writer'},'cli');
@@ -45,7 +78,7 @@ scenario('history-two-writers',1,f=>{
 });
 scenario('history-concurrent-approve-edit-sync',1,async f=>{
   const name='generated-0000';
-  const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',_meta:{clientInfo:{name:'claude-code'}},arguments:{name,agent:'fixture-agent',description:'History proposal',files:[{path:'SKILL.md',content:`---\nname: ${name}\ndescription: Proposal change\nmetadata:\n  author: example\n  version: 1.0.0\n  schema_version: 1\n---\n# Safe changed instructions\n`}]}}}]);
+  const [reply]=f.mcp([{method:'tools/call',params:{name:'propose_skill',_meta:{clientInfo:{name:'claude-code'}},arguments:{name,agent:'fixture-agent',description:'History proposal',files:[{path:'SKILL.md',content:`---\nname: ${name}\ndescription: Proposal change\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# Safe changed instructions\n`}]}}}]);
   const request=JSON.parse(reply.result.content[0].text);expect(request.queued).toBe(true);
   const args=[['requests','approve',request.request_id],['edit',name,'--description','Concurrent UI edit'],['sync',name,'--target','pi']];
   const plans=args.map(args=>f.run(args).data.plan_ref);
@@ -82,7 +115,8 @@ scenario('history-concurrent-approve-edit-sync',1,async f=>{
       check(()=>expect(fs.existsSync(installed)).toBe(outcomes[2]?.ok===true));
       if(fs.existsSync(installed))check(()=>expect([before,digest(expected)]).toContain(digest(installed)));
       const log=check(()=>f.run(['ops','log','100']).data.entries)||[];
-      const changes=log.filter(entry=>['edit','requests approve'].includes(entry.command)&&entry.result===0);
+      // Operation detail rows (with op) accompany each change; count the change rows.
+      const changes=log.filter(entry=>['edit','requests approve'].includes(entry.command)&&entry.result===0&&!entry.op);
       check(()=>expect(changes).toHaveLength(winners.length));
       if(winners.length)check(()=>expect(changes[0].actor).toBe(winners[0]===0?'mcp:claude-code':'pitbox-ui'));
       for(const file of ['ui-actions.lock','request-decisions.lock','sync-runs/install.lock'])check(()=>expect(fs.existsSync(path.join(f.root,'private/local',file))).toBe(false));

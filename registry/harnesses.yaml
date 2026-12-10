@@ -4,6 +4,5 @@ harnesses:
   claude-code: {enabled: true}
   opencode: {enabled: true}
   pi: {enabled: true}
-  github-copilot: {enabled: true}
   cursor: {enabled: true}
   hermes: {enabled: false}

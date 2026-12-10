@@ -20,7 +20,7 @@ export default defineNuxtConfig({
   colorMode: { preference: 'dark', fallback: 'dark' },
   // Bundle only icons used by the app, including dynamic choices in TS and Nuxt UI.
   // No icon API route or external fallback is needed in this local-only product.
-  icon: { serverBundle: false, provider: 'none', fallbackToApi: false, collections: ['lucide', 'simple-icons'], clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] } } },
+  icon: { serverBundle: false, provider: 'none', fallbackToApi: false, collections: ['lucide', 'simple-icons'], customCollections: [{ prefix: 'pitbox', dir: './app/assets/icons' }], clientBundle: { scan: { globInclude: ['app/**/*.{vue,ts}'] } } },
   devServer: {
     port: Number(process.env.PITBOX_PORT) || 3690,
     host: '127.0.0.1'

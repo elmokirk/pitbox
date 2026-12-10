@@ -29,7 +29,7 @@ it('gives every dialog an accessible title and every icon-only button a label', 
     for (const node of nodes.filter(node => node.tag === 'UButton' && has(node, 'icon') && !has(node, 'label') && !node.children.length)) expect(has(node, 'aria-label'), file).toBe(true)
   }
   expect(reviewed.sort()).toEqual([
-    'HelpCenterDialog.vue', 'actions/ActionPlanDialog.vue', 'agents/AgentConnectDialog.vue', 'inbox/RequestQueue.vue', 'packs/PacksWorkspace.vue',
+    'HelpCenterDialog.vue', 'actions/ActionPlanDialog.vue', 'actions/OperationCenter.vue', 'agents/AgentConnectDialog.vue', 'inbox/RequestQueue.vue', 'packs/PacksWorkspace.vue',
     'skills/InstallTargetsDialog.vue', 'skills/ManageAgentsDialog.vue', 'skills/SkillReaderDialog.vue', 'skills/TagEditorDialog.vue', 'skills/UpdateCheckDialog.vue'
   ])
 })

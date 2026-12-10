@@ -102,11 +102,11 @@ it('uploads before opening the import preview and keeps failures retryable', asy
     await upload()
     expect(events).toEqual(['upload', 'preview'])
     expect(ingest).toHaveBeenCalledWith({ source: 'ingest/raw/demo.skill' })
-    rejection = { statusCode: 409, data: { statusMessage: 'Staged file already exists' } }
+    rejection = { statusCode: 409, data: { data: { code: 'duplicate-upload', source: 'other.zip', message: 'other.zip is already uploaded.', hint: 'Open Uploaded files to review it, or rename your upload.' } } }
     selectFile(new File(['zip'], 'other.zip'))
     await upload()
     expect(ingest).toHaveBeenCalledTimes(1)
-    expect(toast.add).toHaveBeenLastCalledWith({ title: 'Upload file', color: 'error', description: 'Staged file already exists. Open Staged files to review it, or rename your upload.' })
+    expect(toast.add).toHaveBeenLastCalledWith({ title: 'Upload file', color: 'error', description: 'other.zip is already uploaded. Open Uploaded files to review it, or rename your upload. (duplicate-upload)' })
     rejection = new Error('Upload failed'); await upload()
     expect(ingest).toHaveBeenCalledTimes(1)
     rejection = undefined; empty = true; await upload()

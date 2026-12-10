@@ -10,7 +10,8 @@ import { actionArgs, runSkillctl, WORKSPACE } from './pitbox'
 export async function runAction(input: unknown, suffix: string[], timeout: number) {
   const built = await actionArgs(input)
   const { intent, args } = built
-  if (intent.kind !== 'edit') return { ...built, result: await runSkillctl([...args, ...suffix], timeout, intent.kind === 'editDescription') }
+  if (intent.kind !== 'edit') return { ...built, result: await runSkillctl([...args, ...suffix], timeout, intent.kind === 'editDescription', undefined, undefined,
+    intent.kind === 'activateBatch' && 'names' in intent ? intent.names : undefined) }
   let temporary: string | undefined
   try {
     bundleRelativePath(intent.file)

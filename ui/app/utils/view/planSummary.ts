@@ -14,12 +14,17 @@ export function planSummary(value: unknown) {
     case 'pack-create': return `Create Pack ${target} with ${skills}`
     case 'pack-update': return `Update Pack ${target} to contain ${skills}`
     case 'pack-delete': return `Delete Pack ${target}; keep its Skills`
+    case 'repo-create': return `Create a ${entry.detail || 'private repository'} ${target.replace(/^github:/, '')} on GitHub and push the Pack`
+    case 'push': return `Push a new commit of the Pack to ${target.replace(/^github:/, '')}`
+    case 'copy': return `Copy Skill ${target} into the Pack${entry.detail ? `: ${entry.detail}` : ''}`
+    case 'reference': return `Reference Skill ${target}${entry.detail ? `: ${entry.detail}` : ''}`
     case 'replace-divergent': return `Replace the installed ${name} in ${tool} with the workspace version; review the backup destination below`
     case 'apply': return `Apply reviewed files to ${target}: ${entry.detail || 'inspect the listed files'}`
-    case 'activate': return `Activate Skill ${target}`
+    case 'activate': return entry.enabled === true ? `Turn on Skill ${target} without installing it` : `Activate Skill ${target}`
     case 'provenance': return Array.isArray(entry.fields?.labels) ? `Set tags of ${target}: ${entry.fields.labels.join(', ') || 'no tags'}` : `Update provenance of ${target}`
-    case 'lifecycle': return `Stage Skill ${target} for review after removing its installations`
-    case 'deinstall': case 'unsync': return `Remove Skill ${name} from ${tool}`
+    case 'lifecycle': return `Turn off Skill ${target} after removing its installations`
+    case 'deinstall': case 'unsync': case 'uninstall': return `Remove Skill ${name} from ${tool}`
+    case 'delete-folder': return `Delete Skill ${name} from the workspace${entry.detail ? ` (${entry.detail})` : ''}; Git history keeps committed versions`
     case 'already-absent': return `Skill ${name} is already absent from ${tool}`
     case 'already-installed': return `Skill ${name} is already installed in ${tool}`
     case 'install': case 'sync': return `Install Skill ${name} in ${tool}`

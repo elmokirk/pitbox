@@ -29,14 +29,14 @@ describe('Pack reference ingest',()=>{
   it('rejects duplicate manifest members before staging',()=>{
     const {root,manifest,write,run}=fixture();manifest.members.push({...manifest.members[0]});write();
     const result=run();expect(result.status).toBe(1);expect(result.stdout).toContain('duplicate');
-    expect(fs.existsSync(path.join(root,'skills','in-progress'))).toBe(false);
+    expect(fs.existsSync(path.join(root,'skills','inbox'))).toBe(false);
   });
   it('stages copied Skills and external references at their pinned commit, preserving provenance',()=>{
     const {root,run,ref}=fixture(),preview=run();expect(preview.status,preview.stdout+preview.stderr).toBe(0);
     const plan=JSON.parse(preview.stdout);expect(plan.plan.filter(item=>item.type==='stage').map(item=>item.target).sort()).toEqual(['external-tool','own-tool']);
-    expect(fs.existsSync(path.join(root,'skills','in-progress'))).toBe(false);
+    expect(fs.existsSync(path.join(root,'skills','inbox'))).toBe(false);
     const apply=run('--yes','--expect',plan.data.plan_ref);expect(apply.status,apply.stdout+apply.stderr).toBe(0);
-    const dir=path.join(root,'skills','in-progress','knowledge','external-tool');
+    const dir=path.join(root,'skills','inbox','knowledge','external-tool');
     expect(fs.readFileSync(path.join(dir,'SKILL.md'),'utf8')).toContain('Pinned version');
     expect(fs.readFileSync(path.join(dir,'SKILL.md'),'utf8')).not.toContain('New default');
     expect(YAML.parse(fs.readFileSync(path.join(dir,'skill.yaml'),'utf8')).provenance_meta).toMatchObject({origin_url:'https://github.com/example/upstream',origin_ref:ref});
@@ -45,10 +45,10 @@ describe('Pack reference ingest',()=>{
     const {root,manifest,write,run}=fixture(),plan=JSON.parse(run().stdout);
     manifest.members.pop();write();
     expect(run('--yes','--expect',plan.data.plan_ref).status).toBe(1);
-    expect(fs.existsSync(path.join(root,'skills','in-progress'))).toBe(false);
+    expect(fs.existsSync(path.join(root,'skills','inbox'))).toBe(false);
     manifest.members.push({name:'external-tool',copied:false,origin_url:'file:///private/secret',origin_ref:'main'});write();
     const failed=run();expect(failed.status).toBe(1);expect(failed.stdout).toMatch(/pinned|GitHub/);
-    expect(fs.existsSync(path.join(root,'skills','in-progress'))).toBe(false);
+    expect(fs.existsSync(path.join(root,'skills','inbox'))).toBe(false);
   });
   it('treats external hashes as canonical workspace hashes and fetches the immutable commit',()=>{
     const {manifest,write,run}=fixture();

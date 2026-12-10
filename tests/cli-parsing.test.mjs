@@ -49,8 +49,8 @@ describe('CLI value parsing',()=>{
     expect(inline.plan).toEqual(separate.plan);
     expect(inline.data.plan_ref).toBe(separate.data.plan_ref);
   });
-  it('preserves every equals sign in an inline query-string URL',()=>{
-    const value='https://example.com/repo?ref=abc&x=y=z';
+  it('preserves every equals sign in an inline URL path',()=>{
+    const value='https://example.com/repo/ref=abc/x=y=z';
     expect(provenance(`--url=${value}`)).toEqual({url:value});
     expect(provenance('--url',value)).toEqual({url:value});
   });
@@ -118,7 +118,7 @@ describe('CLI rejection',()=>{
 
 describe('CLI limits and positional robustness',()=>{
   it('preserves a 100 KB option value through the real CLI',()=>{
-    const value=`https://example.com/?value=${'x'.repeat(100*1024)}&ref=abc`;
+    const value=`https://example.com/value=${'x'.repeat(100*1024)}/ref=abc`;
     // Feed argv over stdin to bypass Windows command-line length limits. The
     // unmodified CLI still performs all parsing, routing and JSON rendering.
     const launcher=`import {pathToFileURL} from 'node:url';

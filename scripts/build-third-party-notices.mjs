@@ -1,4 +1,3 @@
-// Offline attribution for code in the existing UI build, never the entire toolchain.
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash} from 'node:crypto';
@@ -58,7 +57,6 @@ export async function buildNotices(){
     if(pkg.version!==locked.version)throw new Error(`Installed version differs from UI lock: ${pkg.name}`);
     return {dir,pkg,hits:new Set()};
   }
-  // Validate manifests with at most eight reads, retaining lock order.
   // The lock's production flag is a cross-check, never an inclusion signal.
   const entries=Object.entries(lock.packages);
   const scanned=new Array(entries.length);
@@ -75,9 +73,6 @@ export async function buildNotices(){
       if(/\.(?:[cm]?js|ts|vue|json)$/.test(file)&&!file.endsWith('.d.ts')&&!/(?:package|tsconfig[^/]*)\.json$/.test(file))yield {candidate,file};
     }
   }
-  // Share eight source-read slots across files, including within a large package.
-  // Traverse lazily; retain every candidate's ownership evidence, including build
-  // tools. No cross-run cache or retained source text.
   const pending=sources();
   await Promise.all(Array.from({length:8},async()=>{
     for(const {candidate,file} of pending){

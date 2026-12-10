@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
+import { useOperations } from '../../composables/useOperations'
 import PackMemberTable from './PackMemberTable.vue'
 import type { Pack, RegistrySkill } from '#shared/types/pitbox'
 import OverlapDisclosure from '../skills/OverlapDisclosure.vue'
@@ -7,6 +9,7 @@ import { PACK_NAME_PATTERN, PACK_NAME_GUIDANCE, composePackDescription, initialW
 
 const props = defineProps<{ selected: string[]; skills: RegistrySkill[]; busy: boolean }>()
 const emit = defineEmits<{ save: [pack: Pack]; cancel: [] }>()
+const { current } = useOperations()
 const name = ref('')
 const description = ref('')
 const notes = ref('')
@@ -24,7 +27,7 @@ function toggle(member: string) {
   overlapMembers.value = [...members.value]
 }
 function save() {
-  if (!isValidPackName(name.value) || !members.value.length) return
+  if (current.value || props.busy || !isValidPackName(name.value) || !members.value.length) return
   emit('save', { name: name.value.trim(), description: composePackDescription(description.value, notes.value), members: [...members.value] })
 }
 </script>
@@ -39,7 +42,7 @@ function save() {
       <UFormField label="Description"><UInput v-model="description" class="w-full" placeholder="What belongs in this pack?" /></UFormField>
     </div>
     <UFormField label="Notes (optional)">
-      <UInput v-model="notes" class="w-full" placeholder="e.g. intended repository or prefix (publishing to a separate repository is planned, not available yet)" />
+      <UInput v-model="notes" class="w-full" placeholder="e.g. intended repository or prefix (publish it later from the Pack page)" />
     </UFormField>
     <fieldset>
       <legend class="text-sm font-medium mb-1">Members ({{ members.length }})</legend>
@@ -48,7 +51,7 @@ function save() {
       <p v-if="!members.length" class="text-xs text-muted">No members: the pack needs at least one Skill.</p>
     </fieldset>
     <OverlapDisclosure class="text-sm text-muted" summary="Similar Skills in this Pack" :pack="true" :members="overlapMembers" />
-    <div class="flex justify-end gap-2"><UButton type="button" color="neutral" variant="outline" label="Cancel" @click="emit('cancel')" /><UButton type="submit" :disabled="busy || !isValidPackName(name) || !members.length" label="Review new pack" /></div>
+    <div class="flex justify-end gap-2"><UButton type="button" color="neutral" variant="outline" label="Cancel" @click="emit('cancel')" /><WorkspaceActionTooltip write v-slot="{ busy: operationBusy }"><UButton type="submit" :disabled="operationBusy || busy || !isValidPackName(name) || !members.length" label="Review new pack" /></WorkspaceActionTooltip></div>
   </form>
 </template>
 

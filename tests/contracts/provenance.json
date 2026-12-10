@@ -1,0 +1,19 @@
+{
+  "origin": {
+    "github": "GitHub URL, skills.sh link or npx command that resolves to GitHub",
+    "zip": "Local ZIP or .skill archive",
+    "directory": "Local source directory",
+    "harness-adoption": "Existing installed Skill adopted from an agent",
+    "agent-proposal": "Agent proposal applied through the review queue"
+  },
+  "existingKeys": ["origin", "origin_url", "origin_ref", "origin_branch", "upstream_name", "upstream_path", "layer", "labels", "ingested_at", "updated_at", "updated_by", "author_handle", "custom"],
+  "intake": {
+    "source_id": "github:<owner>/<repo>|folder:<hex16>|archive:<hex16>|installed:<target>|agent:<label>",
+    "declared_author": "string|null",
+    "source_owner": "string|null",
+    "source_digest": {"algorithm": "sha256", "value": "hex64"},
+    "changed_at": "verified ISO-8601 timestamp|null",
+    "prefix": "string|null",
+    "reviewed": {"scan_fingerprint": "hex64", "approved_at": "ISO-8601 timestamp|null"}
+  }
+}

@@ -28,7 +28,6 @@ function isInside(base,target){
   return path.resolve(target).startsWith(path.resolve(base)+path.sep);
 }
 
-// Extract error that pitbox surfaces as a clean CLI fail.
 export class ZipExtractError extends Error{}
 
 // Safe ZIP extraction using node:zlib inflate for deflate/stored entries.

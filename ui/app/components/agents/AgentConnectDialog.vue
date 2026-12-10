@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../LoadingSkeleton.vue'
-import { useFeedback } from '../../composables/useFeedback'
-const feedback = useFeedback()
-import type { AgentClient, ProbeResult } from '../../../server/utils/agentConnection'
+import LoadingSpinner from '../LoadingSpinner.vue'
+import StatusBadge from '../StatusBadge.vue'
+import type { AgentClient, ConnectError, ProbeResult } from '../../../server/utils/agentConnection'
 import { brandIconItems } from '../../utils/agentBrands'
 import AgentTargetSelect from '../brand/AgentTargetSelect.vue'
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
@@ -18,41 +18,54 @@ const setup = ref<Setup>()
 const busy = ref(false)
 const loading = ref(false)
 const result = ref<ProbeResult>()
-const error = ref('')
-const { copied, copyError, copy, reset: resetCopy } = useCopy('Clipboard unavailable. Select and copy the command text below.')
+const error = ref<ConnectError>()
+const { copied, copyError, copy, reset: resetCopy } = useCopy('The browser could not copy the text.')
+const issue = computed(() => error.value ?? (result.value?.server === 'blocked' ? result.value.error : undefined) ?? (copyError.value ? {
+  code: 'agent-connect-clipboard', source: 'Clipboard', message: copyError.value, hint: 'Select the connection text and copy it manually.'
+} : undefined))
 const selected = computed(() => setup.value?.clients[client.value])
 watch(client, resetCopy)
-watch(open, async value => {
-  if (!value || setup.value || loading.value) return
+async function loadSetup() {
+  if (setup.value || loading.value) return
   loading.value = true
-  error.value = ''
+  error.value = undefined
   try { setup.value = await $fetch<Setup>('/api/agents/setup', { timeout: 6000 }) }
-  catch (cause) { error.value = feedback.failure('Load connection instructions', cause) }
+  catch {
+    error.value = { code: 'agent-connect-setup', source: 'Connection instructions', message: 'Pitbox could not load the setup instructions.', hint: 'Select Retry setup.' }
+  }
   finally { loading.value = false }
-}, { immediate: true })
+}
+watch(open, value => { if (value) void loadSetup() }, { immediate: true })
 async function probe() {
+  if (busy.value) return
   busy.value = true
+  resetCopy()
   result.value = undefined
-  error.value = ''
-  try { result.value = await $fetch<ProbeResult>('/api/agents/probe', { method: 'POST', body: {}, timeout: 6500 }) }
-  catch (cause) { error.value = feedback.failure('Check connection', cause) }
+  error.value = undefined
+  try {
+    const response = await $fetch<ProbeResult>('/api/agents/probe', { method: 'POST', body: {}, timeout: 9000, ignoreResponseError: true })
+    if (response?.server !== 'ready' && response?.server !== 'blocked') throw new Error('Invalid probe response')
+    result.value = response
+  }
+  catch {
+    error.value = { code: 'agent-probe-unavailable', source: 'Local Pitbox server', message: 'Pitbox could not complete the server check.', hint: 'Run pitbox doctor in your workspace, then check again.' }
+  }
   finally { busy.value = false }
 }
 </script>
 
 <template>
-  <UModal v-model:open="open" title="Connect your agent" description="Let your agent find Skills and ask you to approve changes in Pitbox.">
+  <UModal v-model:open="open" :dismissible="!busy" :close="busy ? { disabled: true } : true" title="Connect your agent" description="Let your agent find Skills and ask you to approve changes in Pitbox.">
     <template #body>
-      <div class="grid gap-4">
-        <p class="text-sm">Install the command with <code>npm install -g pitbox</code>, or run <code>npm link</code> in a checkout.</p>
+      <LoadingSkeleton v-if="loading" label="Loading connect instructions" :rows="4" />
+      <div v-else class="grid gap-4">
         <div class="text-sm">
           <p>Native plugins: <a :href="documentationLink('install-plugins')" target="_blank" rel="noopener noreferrer" class="underline">installation guide</a>.</p>
           <div class="flex flex-wrap items-center gap-3 mt-2">
             <AgentTargetLabel v-for="target in ['claude-code', 'codex', 'pi', 'opencode', 'hermes']" :key="target" :target="target" />
           </div>
         </div>
-        <AgentTargetSelect v-model="client" :items="clients" aria-label="Agent client" class="w-full" />
-        <LoadingSkeleton v-if="loading" label="Loading connect instructions" :rows="4" />
+        <AgentTargetSelect v-model="client" :items="clients" v-if="setup" aria-label="Agent client" class="w-full" />
         <template v-if="selected">
           <div class="grid gap-2">
             <p class="text-sm">Copy this command to preview the connection in your terminal.</p>
@@ -60,7 +73,7 @@ async function probe() {
               <code class="sb-code px-3 py-2 rounded-lg bg-muted break-all">{{ selected.oneLiner }}</code>
               <UButton :label="copied === 'one' ? 'Copied' : 'Copy command'" icon="i-lucide-clipboard-copy" @click="copy(selected.oneLiner, 'one')" />
             </div>
-            <details class="text-sm text-muted"><summary>Terminal setup and confirmation</summary><p class="mt-2">Run the preview in your client project. It writes nothing; paths are resolved locally.</p>
+            <details class="text-sm text-muted"><summary>Terminal setup and confirmation</summary><p class="mt-2">Run the preview in your Agent project. It writes nothing; paths are resolved locally.</p>
             <p class="text-sm text-muted">After reviewing the plan, apply explicitly: <code>{{ selected.applyCommand }}</code>. Existing conflicting registrations are not overwritten.</p></details>
           </div>
           <details class="text-sm">
@@ -82,21 +95,30 @@ async function probe() {
           <div class="grid gap-3 mt-3">
             <p><a :href="documentationLink('connect-hermes')" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 underline"><AgentTargetLabel target="hermes" /> connection guide</a>.</p>
             <p>Agents in Docker / containers or on a VPS: use <a :href="documentationLink('connect-remote-agents')" target="_blank" rel="noopener noreferrer" class="underline">the remote connection guide</a>. MCP stays stdio-only, reached over SSH with no open MCP port.</p>
-            <p>Any MCP client that supports stdio can use this local configuration. It uses the installed server path and PITBOX_ROOT for this workspace; adapt the surrounding config keys to your client. For a remote host, use SSH as described in the guide above.</p>
+            <p>Any MCP client that supports stdio can use this local configuration. Replace the package and workspace placeholders locally and adapt the configuration keys to your agent. For a remote host, use SSH as described in the guide above.</p>
             <pre v-if="setup" class="sb-code overflow-auto rounded-lg bg-muted p-3" tabindex="0" aria-label="Generic stdio MCP configuration">{{ setup.genericStdioJson }}</pre>
           </div>
         </details>
-        <div role="status" aria-live="polite" class="text-sm">
-          <p>{{ result?.server === 'ready' ? `Server ready · ${result.toolCount} tools advertised` : result?.server === 'blocked' ? 'Server check blocked' : 'Server not checked' }}</p>
-          <p v-if="result?.reason">{{ result.reason }}</p>
-          <p>Client connection: unknown. Verify Pitbox in your client’s MCP status.</p>
+        <div role="status" aria-live="polite" class="grid justify-items-start gap-2 text-sm">
+          <StatusBadge v-if="busy" color="info" icon=""><LoadingSpinner /> Checking local server</StatusBadge>
+          <StatusBadge v-else-if="result?.server === 'ready'" color="success" icon="i-lucide-check">Server ready &middot; {{ result.toolCount }} tools advertised</StatusBadge>
+          <StatusBadge v-else-if="result?.server === 'blocked'" color="error" icon="i-lucide-circle-alert">Server check blocked</StatusBadge>
+          <StatusBadge v-else-if="error?.code === 'agent-probe-unavailable'" color="error" icon="i-lucide-circle-alert">Server check incomplete</StatusBadge>
+          <StatusBadge v-else>Server not checked</StatusBadge>
+          <StatusBadge>Agent connection unknown</StatusBadge>
+          <p>Verify Pitbox in your agent&apos;s MCP status.</p>
         </div>
-        <p v-if="error || copyError" role="alert" class="text-sm">{{ error || copyError }}</p>
+        <div v-if="issue" role="alert" class="grid gap-1 text-sm">
+          <p><strong>{{ issue.source }}</strong> <code>{{ issue.code }}</code></p>
+          <p>{{ issue.message }}</p>
+          <p>{{ issue.hint }}</p>
+        </div>
       </div>
     </template>
     <template #footer>
-      <UButton color="neutral" variant="outline" label="Close" @click="open = false" />
-      <UButton label="Check local server" :loading="busy" :disabled="busy || !setup" @click="probe" />
+      <UButton color="neutral" variant="outline" :label="result && !busy ? 'Close' : 'Cancel'" :disabled="busy" @click="open = false" />
+      <UButton v-if="!setup && !loading" label="Retry setup" @click="loadSetup" />
+      <UButton v-else label="Check local server" :loading="busy" :disabled="busy || loading" @click="probe" />
     </template>
   </UModal>
 </template>

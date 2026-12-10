@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import LoadingSkeleton from '../LoadingSkeleton.vue'
 import { computed, ref, shallowRef, watch } from 'vue'
 import SkillMarkdown from './SkillMarkdown.vue'
@@ -67,7 +68,7 @@ function followLink(event: MouseEvent) {
   event.preventDefault()
   const path = resolveSkillMarkdownLink(selected.value, href)
   if (path && tree.value.some(row => row.path === path && row.kind !== 'folder')) select(path)
-  else linkMessage.value = 'This link is outside the bundle or is not in the available file listing.'
+  else linkMessage.value = 'This link is outside the Skill folder or is not in the available file listing.'
 }
 
 watch(name, () => { selected.value = 'SKILL.md'; collapsed.value.clear(); linkMessage.value = '' }, { flush: 'sync' })
@@ -75,10 +76,10 @@ watch(name, () => { selected.value = 'SKILL.md'; collapsed.value.clear(); linkMe
 
 <template>
   <div class="bundle-viewer">
-    <nav class="bundle-files" aria-label="Skill bundle files" tabindex="0">
-      <h3 class="panel-title">Bundle files</h3>
+    <nav class="bundle-files" aria-label="Skill files" tabindex="0">
+      <h3 class="panel-title">Skill folder</h3>
       <LoadingSkeleton v-if="listingPending" label="Loading file listing" :rows="5" />
-      <div v-if="listingError" role="alert" class="file-notice"><p>Unable to list bundle files. {{ listingError.message }}</p><UButton color="neutral" variant="outline" size="xs" label="Retry listing" @click="refresh()" /></div>
+      <div v-if="listingError" role="alert" class="file-notice"><p>Unable to list Skill files. {{ listingError.message }}</p><UButton color="neutral" variant="outline" size="xs" label="Retry listing" @click="refresh()" /></div>
       <div v-if="listing?.name === name && listing.truncated" class="file-notice" role="status"><p>Partial listing. Enumeration is limited to {{ LISTING_LIMIT_TEXT }}.</p><UButton color="neutral" variant="outline" size="xs" label="Retry listing" @click="refresh()" /></div>
       <p v-for="(warning, index) in listing?.name === name ? listing.warnings : []" :key="index" class="file-notice">{{ warning.message }}</p>
       <ul class="file-list">
@@ -95,7 +96,7 @@ watch(name, () => { selected.value = 'SKILL.md'; collapsed.value.clear(); linkMe
       </ul>
     </nav>
     <section class="bundle-preview" tabindex="0" aria-label="File preview" :aria-busy="busy">
-      <div class="preview-heading"><h3 class="panel-title">{{ selected }}</h3><UButton v-if="editable && !editing" label="Edit file" icon="i-lucide-pencil" color="neutral" variant="outline" size="sm" @click="startEdit" /><span>{{ selected === 'SKILL.md' ? 'Markdown' : entry?.kind === 'blocked' ? 'Blocked' : preview?.kind || 'Preview' }}</span></div>
+      <div class="preview-heading"><h3 class="panel-title">{{ selected }}</h3><WorkspaceActionTooltip v-if="editable && !editing" write v-slot="{ busy: operationBusy }"><UButton :disabled="operationBusy" label="Edit file" icon="i-lucide-pencil" color="neutral" variant="outline" size="sm" @click="startEdit" /></WorkspaceActionTooltip><span>{{ selected === 'SKILL.md' ? 'Markdown' : entry?.kind === 'blocked' ? 'Blocked' : preview?.kind || 'Preview' }}</span></div>
       <p v-if="editError" role="alert">{{ editError }}</p>
       <p v-if="linkMessage" role="status" class="file-notice">{{ linkMessage }}</p>
       <SkillTextEditor v-if="editing" :name="name" :file="selected" :content="editContent" @dirty="setDirty" @busy="emit('busy', $event)" @close="editing = false" @saved="retry(); emit('saved')" />

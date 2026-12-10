@@ -10,7 +10,7 @@ it('returns read-only doctor checks, counts and generation time after local acce
   const handler = (await import('../../server/api/doctor.get')).default
   const result = await handler({} as any)
   expect(api.localOnly).toHaveBeenCalledBefore(api.runSkillctl)
-  expect(api.runSkillctl).toHaveBeenCalledWith(['doctor', '--json'], 30000)
+  expect(api.runSkillctl).toHaveBeenCalledWith(['doctor', '--verbose', '--json'], 30000)
   expect(result).toEqual({ checks: checks.map(({ private: _, ...check }) => check), counts: { pass: 1, info: 1, warn: 1, fail: 1 }, generated: expect.any(String) })
   expect(Number.isNaN(Date.parse(result.generated))).toBe(false)
 })

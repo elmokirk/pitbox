@@ -11,7 +11,7 @@ export function stressFixture({count=0,installed=false,foreign=0,workspaceParent
     fs.cpSync(path.join(seed,'registry'),path.join(f.root,'registry'),{recursive:true});
     const template=fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/skill.yaml'),'utf8');
     const skillText=fs.readFileSync(path.join(seed,'skills/active/meta/sample-skill/SKILL.md'),'utf8');
-    fs.writeFileSync(path.join(f.root,'registry','harnesses.yaml'),'harnesses:\n'+['claude-code','codex','opencode','cursor','github-copilot','pi'].map(id=>`  ${id}: {enabled: true}\n`).join(''));
+    fs.writeFileSync(path.join(f.root,'registry','harnesses.yaml'),'harnesses:\n'+['claude-code','codex','opencode','cursor','pi'].map(id=>`  ${id}: {enabled: true}\n`).join(''));
     // Model the child's isolated folders independently of ambient caller overrides.
     const targets=[
       ['claude-code',path.join(f.env.CLAUDE_CONFIG_DIR,'skills')],
@@ -19,7 +19,6 @@ export function stressFixture({count=0,installed=false,foreign=0,workspaceParent
       ['pi',path.join(f.home,'.pi','agent','skills')],
       ['opencode',path.join(f.env.XDG_CONFIG_HOME,'opencode','skills')],
       ['cursor',path.join(f.home,'.cursor','skills')],
-      ['github-copilot',path.join(f.home,'.copilot','skills')]
     ].map(([id,destination])=>({id,destination}));
     for(const target of targets)fs.mkdirSync(target.destination,{recursive:true});
     f.targets=targets;
@@ -28,7 +27,7 @@ export function stressFixture({count=0,installed=false,foreign=0,workspaceParent
       fs.mkdirSync(dir,{recursive:true});
       const text=skillText.replaceAll('sample-skill',name);
       fs.writeFileSync(path.join(dir,'SKILL.md'),i%2===0?text.replaceAll('\n','\r\n'):text);
-      fs.writeFileSync(path.join(dir,'skill.yaml'),template.replaceAll('sample-skill',name).replace('targets: [codex, opencode]','targets: [claude-code, codex, opencode, cursor, github-copilot, pi]'));
+      fs.writeFileSync(path.join(dir,'skill.yaml'),template.replaceAll('sample-skill',name).replace('targets: [codex, opencode]','targets: [claude-code, codex, opencode, cursor, pi]'));
       if(i%25===0){
         // Distinct NFC and NFD filenames (not Skill IDs, whose contract is ASCII kebab-case).
         for(const file of ['café.txt','cafe\u0301-notes.txt'])fs.writeFileSync(path.join(dir,file),'Unicode fixture\r\n');

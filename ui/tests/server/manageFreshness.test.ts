@@ -66,7 +66,7 @@ it('keeps the fresh Manage snapshot after a read-only action and rejected execut
   expect(stored()).toBe(before)
 }, 30000)
 
-it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit publication, then explicitly applies and checks the new snapshot', async kind => {
+it.each(['manageInstall', 'manageRemove'] as const)('applies %s during audit publication and refreshes the earlier snapshot', async kind => {
   const api = await import('../../server/utils/pitbox')
   const manage = (await import('../../server/api/manage-state.get')).default
   const preview = (await import('../../server/api/actions/preview.post')).default
@@ -86,14 +86,14 @@ it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit pub
   const body = await prepare(kind)
   const canonical = path.join(root, 'skills/active/meta/sample-skill')
   const installation = path.join(root, 'test-home/.pi/agent/skills/sample-skill')
-  const canonicalHash = hashTree(canonical), installedHash = kind === 'manageRemove' ? hashTree(installation) : null
+  const canonicalHash = hashTree(canonical)
   const logFile = path.join(root, 'registry/operations.jsonl')
   const logBefore = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : ''
   const hook = path.join(root, 'pause.mjs')
   const barrier = path.join(root, 'barrier.cjs')
   // readSync on a nonblocking stdin pipe can throw EAGAIN after signalling ready.
   // Let an event loop await the release byte while spawnSync holds the real CLI.
-  // The parent releases it only after checking the confirmed writer's refusal.
+  // The parent releases it after applying the confirmed write.
   fs.writeFileSync(barrier, `
     process.stdin.once('data', chunk => process.exit(chunk.toString() === 'x' ? 0 : 1));
     process.stdin.once('end', () => process.exit(1));
@@ -130,23 +130,18 @@ it.each(['manageInstall', 'manageRemove'] as const)('refuses %s during audit pub
   })
   try {
     await ready
-    expect(JSON.parse(fs.readFileSync(path.join(root, 'private/local/ui-actions.lock'), 'utf8')).pid).toBe(child.pid)
+    expect(fs.existsSync(path.join(root, 'private/local/ui-actions.lock'))).toBe(false)
     vi.stubGlobal('readBody', async () => body)
-    await expect(execute(event)).rejects.toMatchObject({ statusCode: 503, data: { errors: [expect.objectContaining({ code: 'workspace-busy' })] } })
+    expect((await execute(event)).errors).toEqual([])
     expect(hashTree(canonical)).toBe(canonicalHash)
-    expect(kind === 'manageRemove' ? hashTree(installation) : null).toBe(installedHash)
-    expect(fs.existsSync(installation)).toBe(kind === 'manageRemove')
-    expect(fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '').toBe(logBefore)
+    expect(fs.existsSync(installation)).toBe(kind === 'manageInstall')
+    if (kind === 'manageInstall') expect(hashTree(installation)).toBe(canonicalHash)
+    expect(fs.readFileSync(logFile, 'utf8')).not.toBe(logBefore)
     child.stdin.end('x')
     expect(await done, stderr).toBe(0)
     const old = JSON.parse(stdout).data
     expect(old.skills.find((row: any) => row.name === 'sample-skill').targets.pi.kind).toBe(kind === 'manageInstall' ? 'missing' : 'copy')
     expect(fs.existsSync(path.join(root, 'private/local/ui-actions.lock'))).toBe(false)
-    // Only an explicit new preview and confirmation can change installations.
-    await apply(kind)
-    expect(fs.existsSync(path.join(root, 'test-home/.pi/agent/skills/sample-skill/SKILL.md'))).toBe(kind === 'manageInstall')
-    expect(hashTree(canonical)).toBe(canonicalHash)
-    if (kind === 'manageInstall') expect(hashTree(installation)).toBe(canonicalHash)
     expect((await manage(event)).skills[0].targets.pi.kind).toBe(kind === 'manageInstall' ? 'copy' : 'missing')
     expect(api.auditSnapshotInvalidated(old.started)).toBe(true)
     const rebuilt = stored()

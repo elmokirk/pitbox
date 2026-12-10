@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { loadWorkspace, bundleHash } from '../../../scripts/lib/workspace.mjs'
-import { directoryIdentity } from '../../../scripts/lib/harness-paths.mjs'
+import { loadWorkspace } from '../../../scripts/lib/workspace.mjs'
+import { hashTree, skipSkillCopyEntry } from '../../../scripts/lib/hashing.mjs'
+import { directoryIdentity, isOwnTarget } from '../../../scripts/lib/harness-paths.mjs'
 import type { ActionIntent } from '#shared/types/pitbox'
 
 type InstallIntent = Extract<ActionIntent, { kind: 'manageInstall' | 'manageRemove' }>
@@ -12,15 +13,22 @@ type Target = { id: string; destination: string; available: boolean; visible_to:
 // CLI creates and checks its own plan reference after activation, before writing.
 export function stagedInstallPreview(root: string, intent: InstallIntent, targets: Target[]) {
   const records = loadWorkspace(root, { withBundleHashes: false })
-  const fingerprints: unknown[] = []
+  const fingerprints: string[] = []
   const plan = intent.names.flatMap(name => {
     const skill = records.find((record: any) => record.manifest?.name === name)
-    if (!skill || !['in-progress', 'active'].includes(skill.manifest.lifecycle) || skill.manifest.runtime_scope !== 'portable') throw new Error('Skill cannot be activated and installed')
+    if (!skill || !['inbox', 'active'].includes(skill.manifest.lifecycle) || skill.manifest.runtime_scope !== 'portable') throw new Error('Skill cannot be activated and installed')
     const unit = records.filter((record: any) => record.dir === skill.dir || record.dir.startsWith(skill.dir + path.sep))
-    fingerprints.push(unit.map((record: any) => [path.relative(skill.dir, record.dir), record.manifestText.replace(/^lifecycle:\s*(in-progress|active)\s*$/m, 'lifecycle: active'), bundleHash(record.dir)]))
+    const manifests = new Set(unit.map((record: any) => record.manifestPath))
+    const readFile = (file: string) => {
+      const bytes = fs.readFileSync(file)
+      return manifests.has(file)
+        ? Buffer.from(bytes.toString('utf8').replace(/^lifecycle:[ \t]*(inbox|active)(?=[ \t]*\r?$)/m, 'lifecycle: active'))
+        : bytes
+    }
     return intent.targets.map(id => {
       const target = targets.find(target => target.id === id)
       if (!target?.available || !target.visible_to.some(id => skill.manifest.targets?.includes(id))) throw new Error('Install target unavailable or incompatible')
+      fingerprints.push(hashTree(skill.dir, { readFile, skip: isOwnTarget(id) ? undefined : skipSkillCopyEntry }) as string)
       const destination = path.join(target.destination, name)
       // Never turn a newly appearing copy into an unreviewed overwrite or refresh.
       try { fs.lstatSync(destination); throw new Error('Install destination changed; review again') }

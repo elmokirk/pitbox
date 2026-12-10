@@ -56,6 +56,11 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     await expect(api.actionArgs({ kind: 'adoptAll', yes: true })).rejects.toMatchObject({ statusCode: 400 })
     await expect(api.actionArgs({ kind: 'manageInstall', names: ['demo'], targets: ['unknown'] })).rejects.toMatchObject({ statusCode: 400 })
   })
+  it('AC9 turns a remove intent into exact remove argv and rejects flags, paths and extra keys', async () => {
+    expect(await api.actionArgs({ kind: 'remove', names: ['demo', 'other'] })).toMatchObject({ args: ['remove', 'demo', 'other'], legacy: false })
+    for (const names of [[], ['--yes'], ['../demo'], ['demo', 'demo'], 'demo']) await expect(api.actionArgs({ kind: 'remove', names })).rejects.toMatchObject({ statusCode: expect.any(Number) })
+    await expect(api.actionArgs({ kind: 'remove', names: ['demo'], source: 'acme/tools' })).rejects.toMatchObject({ statusCode: 400 })
+  })
   it('validates replacement argv and diff boundary inputs', async () => {
     expect((await api.actionArgs({ kind: 'replaceDivergent', name: 'demo', target: 'agents' })).args).toEqual(['sync', 'demo', '--target', 'agents', '--replace-divergent']);
     for (const input of [{name:'../demo',target:'agents'}, {name:'demo',target:'unknown'}, {name:'demo',path:'/unaudited'}, {name:'demo',target:'agents',path:'/unaudited'}]) await expect(api.readCopyDiff(input)).rejects.toMatchObject({statusCode:400});
@@ -66,11 +71,24 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     expect((await api.actionArgs({ kind: 'requestDecision', id: 'prop-demo', decision: 'approve', answers: [''] })).args).toEqual(['requests', 'approve', 'prop-demo'])
     expect((await api.actionArgs({ kind: 'requestDecision', id: 'prop-demo', decision: 'approve', answers: ['  ', 'Use the project defaults'] })).args).toEqual(['requests', 'approve', 'prop-demo', '--answers', 'No answer,Use the project defaults'])
   })
+  it('AC12/S1/S3: maps Pack export and publish to strict argv, private unless public is explicit', async () => {
+    expect((await api.actionArgs({ kind: 'packExport', name: 'team', repo: 'example/team-tools' })).args).toEqual(['pack', 'export', 'team', '--repo', 'example/team-tools'])
+    expect((await api.actionArgs({ kind: 'packPublish', name: 'team', repo: 'example/team-tools', visibility: 'private' })).args).toEqual(['pack', 'publish', 'team', '--repo', 'example/team-tools'])
+    expect((await api.actionArgs({ kind: 'packPublish', name: 'team', repo: 'example/team-tools', visibility: 'public' })).args).toEqual(['pack', 'publish', 'team', '--repo', 'example/team-tools', '--public'])
+    for (const intent of [
+      { kind: 'packPublish', name: 'team', repo: 'example/team-tools' },
+      { kind: 'packPublish', name: 'team', repo: 'example/team-tools', visibility: 'PUBLIC' },
+      { kind: 'packPublish', name: 'team', repo: 'example/team-tools', visibility: 'private', yes: true },
+      { kind: 'packExport', name: 'team', repo: 'example/team-tools', visibility: 'public' },
+      { kind: 'packExport', name: '--yes', repo: 'example/team-tools' },
+      ...['example/x;touch y', '$(id)/x', 'example/..', 'example/x.git', '--public', 'example', 'a/b c'].map(repo => ({ kind: 'packPublish', name: 'team', repo, visibility: 'private' }))
+    ]) await expect(api.actionArgs(intent)).rejects.toMatchObject({ statusCode: 400 })
+  })
   it('passes a validated optional ingest Skill as a separate argv entry', async () => {
     expect((await api.actionArgs({ kind: 'ingest', source: 'https://github.com/example/repo', skill: 'media-use' })).args).toEqual(['ingest-from', 'https://github.com/example/repo', '--skill', 'media-use'])
     for (const skill of ['--yes', '../demo', 'Bad Name', 1]) await expect(api.actionArgs({ kind: 'ingest', source: 'https://github.com/example/repo', skill })).rejects.toMatchObject({ statusCode: 400 })
   })
-  it('explains missing staged files and pasted local paths without a staging directory error', async () => {
+  it('explains missing uploaded files and pasted local paths without a staging directory error', async () => {
     await rm(path.join(root, 'ingest/raw'), { recursive: true })
     try {
       await expect(api.rawSource('ingest/raw/missing.zip')).rejects.toThrow('Staged file unavailable')
@@ -227,7 +245,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     vi.stubGlobal('readBody', async () => ({ intent, extra: true }))
     await expect(preview(event)).rejects.toMatchObject({ statusCode: 400 })
   })
-  it('lists staged files even when one vanishes between readdir and stat', async () => {
+  it('lists uploaded files even when one vanishes between readdir and stat', async () => {
     vi.stubGlobal('defineEventHandler', (handler: unknown) => handler)
     vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => ({ host: '127.0.0.1:3690' })[key as 'host'])
     await writeFile(path.join(root, 'ingest/raw/gone.zip'), 'x')
@@ -248,7 +266,7 @@ describe('local HTTP to CLI boundary (synthetic workspace)', () => {
     await writeFile(path.join(dir, 'skill.yaml'), `name: demo\nprovenance_meta:\n  origin_url: ${JSON.stringify(path.join(root, 'ingest/raw/demo.zip'))}\n`)
     try {
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'active', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
-      expect(await api.importedUploads([{ name: 'demo', lifecycle: 'in-progress', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
+      expect(await api.importedUploads([{ name: 'demo', lifecycle: 'inbox', path: 'skills/active/demo' }])).toEqual({ 'demo.zip': ['demo'] })
       await expect(api.actionArgs({ kind: 'ingest', source: 'ingest/raw/demo.zip' })).rejects.toThrow('Already in your workspace as demo')
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'deprecated', path: 'skills/active/demo' }])).toEqual({})
       expect(await api.importedUploads([{ name: 'demo', lifecycle: 'active', path: '../../private' }])).toEqual({})

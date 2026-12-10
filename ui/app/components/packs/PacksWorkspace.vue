@@ -1,15 +1,19 @@
 <script setup lang="ts">
 import LoadingSkeleton from '../LoadingSkeleton.vue'
-import type { Pack, PacksResponse, RegistryResponse } from '#shared/types/pitbox'
+import type { ActionIntent, Pack, PacksResponse, RegistryResponse } from '#shared/types/pitbox'
 import PackEditor from './PackEditor.vue'
 import PackNextSteps from './PackNextSteps.vue'
 import ManageAgentsDialog from '../skills/ManageAgentsDialog.vue'
 import OverlapDisclosure from '../skills/OverlapDisclosure.vue'
 import ActionPlanDialog from '../actions/ActionPlanDialog.vue'
+import WorkspaceLoadError from '../actions/WorkspaceLoadError.vue'
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
+import { observeWorkspaceReads } from '../../composables/useOperations'
 import { useFeedback } from '../../composables/useFeedback'
 import { useSkillSelection } from '../../composables/useSkillSelection'
 const { data, pending, error, refresh } = useLazyFetch<PacksResponse>('/api/packs', { key: 'packs' })
-const { data: registry, pending: registryPending, error: registryError } = useLazyFetch<RegistryResponse>('/api/registry', { key: 'registry' })
+observeWorkspaceReads(() => data.value)
+const { data: registry, pending: registryPending, error: registryError, refresh: refreshRegistry } = useLazyFetch<RegistryResponse>('/api/registry', { key: 'registry' })
 const selection = useSkillSelection()
 const feedback = useFeedback()
 const sharing = ref<Pack | null>(null)
@@ -25,21 +29,27 @@ const showEditor = ref(route.query.fromSelection === '1')
 const overlapMembers = ref<string[]>([...selection.names.value])
 const detailError = ref('')
 const query = ref(typeof route.query.pack === 'string' ? route.query.pack : '')
-// Keep the list on screen while a refresh runs; only the first load replaces it.
 const loading = computed(() => pending.value && !data.value)
 const visible = computed(() => (data.value?.packs || []).filter(pack => pack.name.toLowerCase().includes(query.value.toLowerCase())))
 const reviewBusy = ref(false)
-const action = useActionPlan(async () => { await refresh() })
+const workspaceError = computed(() => registryError.value || error.value)
+const action = useActionPlan(async () => { await refresh() }, () => workspaceError.value)
 watch(showEditor, open => { if (!open) action.cancel() })
 watch(showEditor, (open) => { if (!open) editing.value = null })
 
+function retryWorkspace() {
+  return Promise.all([refreshRegistry(), refresh()])
+}
+
 function create() {
+  if (action.blockIfWorkspaceUnavailable()) return
   editing.value = null
   overlapMembers.value = [...selection.names.value]
   editorKey.value++
   showEditor.value = true
 }
 async function edit(name: string) {
+  if (action.blockIfWorkspaceUnavailable()) return
   detailError.value = ''
   try {
     const { pack } = await $fetch<{ pack: Pack }>('/api/packs/detail', { query: { name } })
@@ -62,6 +72,12 @@ function reviewDeletion() {
   deleting.value = null
   void action.preview({ kind: 'packDelete', name })
 }
+// Export and publish go through the same reviewed action plan as every other Pack change.
+function share(intent: ActionIntent) {
+  if (action.phase.value !== 'idle' || action.blockIfWorkspaceUnavailable()) return
+  sharing.value = null
+  void action.preview(intent)
+}
 function packMenu(pack: Pack) {
   return [
     { label: 'Manage in agents', icon: 'i-lucide-settings-2', onSelect: () => { managedPack.value = pack; manageOpen.value = true } },
@@ -74,32 +90,35 @@ function packMenu(pack: Pack) {
       disabled: action.phase.value !== 'idle',
       onSelect: () => { deleting.value = pack }
     }
-  ]
+  ].map(item => ({ ...item, disabled: !!workspaceError.value || item.disabled, onSelect: () => { if (!action.blockIfWorkspaceUnavailable()) void item.onSelect() } }))
 }
 </script>
 <template>
   <section>
     <div class="view-heading">
-      <p>Reusable selections. One canonical source per Skill.</p>
-      <UButton icon="i-lucide-plus" label="Create pack" :disabled="!!error" @click="create" />
+      <p>Your named collections of Skills. Install or publish them as one.</p>
+      <WorkspaceActionTooltip :blocked="!!workspaceError" write v-slot="{ busy: operationBusy }"><UButton icon="i-lucide-plus" label="Create pack" :disabled="operationBusy || !!workspaceError" @click="create" /></WorkspaceActionTooltip>
     </div>
     <div class="sb-toolbar mb-5" role="search" aria-label="Search packs">
       <UInput v-model="query" type="search" icon="i-lucide-search" aria-label="Search packs" placeholder="Search packs…" class="flex-1" />
       <UButton icon="i-lucide-refresh-cw" color="neutral" variant="ghost" aria-label="Refresh packs" :loading="pending" @click="refresh()" />
     </div>
-    <UAlert v-if="error || detailError" color="error" variant="subtle" title="Unable to load packs" :description="error?.message || detailError" />
+    <WorkspaceLoadError v-if="registryError || error" :cause="registryError || error" title="Workspace data for Packs is unavailable" :pending="registryPending || pending" @retry="retryWorkspace" />
+    <UAlert v-if="detailError" color="error" variant="subtle" title="Unable to open Pack" :description="detailError" />
     <LoadingSkeleton v-if="loading" label="Loading packs" shape="table" :rows="4" :columns="3" />
     <ul v-else class="pack-list">
       <li v-for="pack in visible" :key="pack.name">
         <UIcon name="i-lucide-layers" class="size-5 text-muted shrink-0" />
-        <button class="pack-open" @click="edit(pack.name)">
+        <button class="pack-open" :disabled="!!workspaceError" :title="workspaceError ? 'Repair the workspace first' : undefined" @click="edit(pack.name)">
           <strong>{{ pack.name }}</strong>
           <span>{{ pack.description || 'No description' }}</span>
         </button>
-        <UBadge color="neutral">{{ pack.members.length }} {{ pack.members.length === 1 ? 'skill' : 'skills' }}</UBadge>
-        <UDropdownMenu :items="packMenu(pack)">
-          <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" :aria-label="`Actions for ${pack.name}`" />
-        </UDropdownMenu>
+        <UBadge color="neutral">{{ pack.members.length }} {{ pack.members.length === 1 ? 'Skill' : 'Skills' }}</UBadge>
+        <WorkspaceActionTooltip :blocked="!!workspaceError" row write v-slot="{ busy: operationBusy }">
+          <UDropdownMenu :items="packMenu(pack)" :disabled="operationBusy || !!workspaceError">
+            <UButton icon="i-lucide-ellipsis" color="neutral" variant="ghost" :disabled="operationBusy || !!workspaceError" :aria-label="`Actions for ${pack.name}`" @click="action.blockIfWorkspaceUnavailable()" />
+          </UDropdownMenu>
+        </WorkspaceActionTooltip>
       </li>
     </ul>
     <div v-if="!loading && !error && !visible.length" class="empty">
@@ -113,13 +132,13 @@ function packMenu(pack: Pack) {
       :dismissible="action.phase.value !== 'executing' && !reviewBusy"
       :close="action.phase.value === 'executing' || reviewBusy ? { disabled: true } : true"
       :ui="{ content: 'sm:max-w-4xl' }"
-      description="Choose Skills from your canonical collection. Membership does not change installations."
+      :description="action.phase.value === 'idle' ? 'Choose Skills from your collection. Pack membership does not change installations.' : undefined"
     >
       <template #body>
         <ActionPlanDialog v-if="action.phase.value !== 'idle'" :action="action" :embedded="true" @busy="reviewBusy = $event" @back="showEditor = true" />
         <div v-show="action.phase.value === 'idle'">
         <LoadingSkeleton v-if="registryPending" label="Loading available Skills" shape="table" :rows="5" :columns="3" />
-        <UAlert v-else-if="registryError" color="error" title="Skill inventory unavailable" :description="registryError.message" />
+        <WorkspaceLoadError v-else-if="workspaceError" :cause="workspaceError" title="Workspace data for Packs is unavailable" @retry="retryWorkspace" />
         <template v-else-if="registry">
           <PackEditor
             :key="editorKey"
@@ -138,10 +157,10 @@ function packMenu(pack: Pack) {
     </UModal>
     <UModal :open="!!deleting" :title="`Delete Pack &quot;${deleting?.name || ''}&quot;?`" description="Only the Pack is deleted. Its Skills and their installations stay untouched." @update:open="value => { if (!value) deleting = null }">
       <template #body><p>{{ deleting?.members.length }} Skills belong to this Pack.</p><p>Only the Pack is deleted. Its Skills and their installations stay untouched.</p></template>
-      <template #footer><UButton color="neutral" variant="outline" label="Cancel" @click="deleting = null" /><UButton color="error" label="Confirm deletion" @click="reviewDeletion" /></template>
+      <template #footer><UButton color="neutral" variant="outline" label="Cancel" @click="deleting = null" /><WorkspaceActionTooltip write v-slot="{ busy: operationBusy }"><UButton :disabled="operationBusy" color="error" label="Confirm deletion" @click="reviewDeletion" /></WorkspaceActionTooltip></template>
     </UModal>
-    <UModal :open="!!sharing" title="Share as repository" :dismissible="!sharingBusy" :close="sharingBusy ? { disabled: true } : true" description="Export a Pack for your team." @update:open="value => { if (!value) sharing = null }"><template #body><ManageAgentsDialog v-if="sharing && sharingManage" v-model:open="sharingManage" :names="sharing.members" :pack="sharing.name" :embedded="true" @busy="sharingBusy = $event" /><PackNextSteps v-else-if="sharing" :name="sharing.name" :members="sharing.members" @install="sharingManage = true" /></template></UModal>
-    <ManageAgentsDialog v-if="managedPack" v-model:open="manageOpen" :names="managedPack.members" :pack="managedPack.name" />
+    <UModal :open="!!sharing" :title="sharingManage ? 'Manage in agents' : 'Share as repository'" :dismissible="!sharingBusy" :close="sharingBusy ? { disabled: true } : true" :description="sharingManage ? undefined : 'Publish a Pack as its own GitHub repository for your team.'" @update:open="value => { if (!value) sharing = null }"><template #body><ManageAgentsDialog v-if="sharing && sharingManage" :key="sharing.name" v-model:open="sharingManage" :names="sharing.members" :pack="sharing.name" :embedded="true" @busy="sharingBusy = $event" /><PackNextSteps v-else-if="sharing" :name="sharing.name" :members="sharing.members" :published="sharing.published" @install="sharingManage = true" @export="repo => share({ kind: 'packExport', name: sharing!.name, repo })" @publish="(repo, visibility) => share({ kind: 'packPublish', name: sharing!.name, repo, visibility })" /></template></UModal>
+    <ManageAgentsDialog v-if="managedPack" :key="managedPack.name" v-model:open="manageOpen" :names="managedPack.members" :pack="managedPack.name" />
     <ActionPlanDialog v-if="!showEditor" :action="action" />
   </section>
 </template>

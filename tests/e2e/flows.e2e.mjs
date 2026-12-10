@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {spawnSync} from 'node:child_process';
 import {afterEach,expect,it} from 'vitest';
-import {isolatedCli,writeSkill} from '../fixtures/isolated-cli.mjs';
+import {cli,isolatedCli,writeSkill} from '../fixtures/isolated-cli.mjs';
 
 const fixtures=[];
 afterEach(()=>{for(const fixture of fixtures.splice(0))fixture.cleanup();});
@@ -12,11 +13,35 @@ const tool=(f,name,args={})=>{
   return JSON.parse(reply.result.content[0].text);
 };
 
+it('keeps piped reads short and the saved audit complete',()=>{
+  const f=fixture();
+  for(let i=0;i<22;i++)writeSkill(path.join(f.home,'.agents','skills',`native-skill-${i}`),`native-skill-${i}`);
+  const text=spawnSync(process.execPath,[cli,'adopt','--json'],{cwd:f.base,env:f.env,encoding:'utf8'});
+  expect(text.status,text.stderr).toBe(0);
+  expect(text.stdout.trim().split('\n')).toHaveLength(1);
+  const list=JSON.parse(text.stdout);
+  expect(list.data.candidates).toHaveLength(20);
+  expect(list.data.omitted).toEqual({candidates:2});
+  expect(f.run(['adopt','--verbose']).data.candidates).toHaveLength(22);
+  const search=f.run(['search','native-skill']);
+  expect(search.data.installed_ungoverned).toHaveLength(20);
+  expect(search.data.omitted).toEqual({installed_ungoverned:2});
+  expect(f.run(['search','native-skill','--all']).data.installed_ungoverned).toHaveLength(22);
+  const {data}=f.run(['harness','audit']);
+  const projection=JSON.parse(fs.readFileSync(path.join(f.root,'registry/harness-audit.json'),'utf8'));
+  expect(data.skills).toHaveLength(20);
+  expect(data.omitted).toEqual({skills:3});
+  expect(projection.generated).toBe(data.generated);
+  expect(projection.skills).toHaveLength(23);
+  expect(f.run(['doctor']).data.checks.every(check=>['warn','fail'].includes(check.status))).toBe(true);
+  expect(f.run(['doctor','--verbose']).data.checks.some(check=>check.status==='pass')).toBe(true);
+});
+
 it('MCP follow-up: fresh reads, pending request, owner rejection and status without side effects',()=>{
   const f=fixture(),report=path.join(f.root,'registry/install-status.json');
   expect(fs.existsSync(report)).toBe(false);
   expect(tool(f,'skill_detail',{name:'pitbox'})).toMatchObject({name:'pitbox',source:'live',stale:false});
-  const queued=tool(f,'sync_request',{skill:'pitbox',targets:['claude-code'],reason:'Review fixture'});
+  const queued=tool(f,'lifecycle_request',{action:'sync',skill:'pitbox',targets:['claude-code'],reason:'Review fixture'});
   expect(tool(f,'request_status',{id:queued.request_id})).toMatchObject({status:'pending',skill:'pitbox',action:'sync'});
   f.apply(['requests','deny',queued.request_id,'--reason','Not needed']);
   expect(tool(f,'request_status',{id:queued.request_id})).toMatchObject({status:'denied',reason:'Not needed',next_step:'Denied: Not needed. Do not retry without a new reason.'});
@@ -26,7 +51,7 @@ it('MCP follow-up: fresh reads, pending request, owner rejection and status with
 
 it.each([undefined,'Owner decision'])('MCP denial keeps request and owner reasons separate: %s',reason=>{
   const f=fixture();
-  const queued=tool(f,'sync_request',{skill:'pitbox',targets:['claude-code'],reason:'Agent request'});
+  const queued=tool(f,'lifecycle_request',{action:'sync',skill:'pitbox',targets:['claude-code'],reason:'Agent request'});
   f.apply(['requests','deny',queued.request_id,...(reason?['--reason',reason]:[])]);
   expect(tool(f,'request_status',{id:queued.request_id})).toMatchObject({
     status:'denied',reason:reason||'',request_reason:'Agent request',
@@ -41,7 +66,7 @@ it('F1: init, audit, adopt all and activate; installed originals stay unchanged'
   f.apply(['init',f.root,'--adopt','none']);
   expect(f.run(['harness','audit']).ok).toBe(true);
   f.apply(['adopt','--all']);
-  expect(f.run(['status']).data.skills.find(skill=>skill.name==='foreign-tool').lifecycle).toBe('in-progress');
+  expect(f.run(['status']).data.skills.find(skill=>skill.name==='foreign-tool').lifecycle).toBe('inbox');
   f.apply(['activate','foreign-tool']);
   expect(f.run(['status']).data.skills.find(skill=>skill.name==='foreign-tool').lifecycle).toBe('active');
   expect(fs.readFileSync(path.join(source,'SKILL.md'),'utf8')).toBe(original);
@@ -69,7 +94,7 @@ it('F6: audit, inspect differences and keep the reviewed workspace version',()=>
   expect(fs.readFileSync(installed,'utf8')).toBe(original);
 });
 
-it('F7: MCP proposal, CLI diff and scan, reviewed approval applies staged files',()=>{
+it('F7: MCP proposal, CLI diff and scan, reviewed approval applies uploaded files',()=>{
   const f=fixture();
   const proposed='---\nname: proposed-tool\ndescription: Offline proposal.\n---\n# Proposed tool\nSafe instructions.\n';
   const request=tool(f,'propose_skill',{name:'proposed-tool',description:'Offline proposal.',agent:'fixture-agent',reason:'Offline acceptance test',files:[{path:'SKILL.md',content:proposed},{path:'docs/nested/readme.md',content:'Nested proposal.'}]});
@@ -80,7 +105,7 @@ it('F7: MCP proposal, CLI diff and scan, reviewed approval applies staged files'
   const preview=f.run(['requests','approve',id]);
   expect(preview.plan.some(entry=>entry.scan?.summary.high===0)).toBe(true);
   f.apply(['requests','approve',id]);
-  expect(f.run(['status']).data.skills.find(skill=>skill.name==='proposed-tool').lifecycle).toBe('in-progress');
+  expect(f.run(['status']).data.skills.find(skill=>skill.name==='proposed-tool').lifecycle).toBe('inbox');
   expect(JSON.stringify(f.run(['skill-file','proposed-tool','--file','SKILL.md']))).toContain('Safe instructions.');
   expect(f.run(['scan','proposed-tool']).ok).toBe(true);
   expect(JSON.stringify(f.run(['skill-file','proposed-tool','--file','docs/nested/readme.md']))).toContain('Nested proposal.');
@@ -88,7 +113,9 @@ it('F7: MCP proposal, CLI diff and scan, reviewed approval applies staged files'
 
 it('Docs staging flow: import, validate, activate, sync and inspect a local source',()=>{
   const f=fixture(),source=path.join(f.base,'source');writeSkill(source,'example-tool');
-  f.apply(['ingest-from',source,'--rename','example-tool']);
+  f.apply(['ingest-from',source,'--rename','example-tool','--category','meta']);
+  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject({lifecycle:'inbox'});
+  expect(fs.readFileSync(path.join(f.root,'skills/inbox/meta/example-tool/skill.yaml'),'utf8')).toMatch(/^lifecycle: inbox$/m);
   expect(f.run(['validate']).ok).toBe(true);
   f.apply(['activate','example-tool']);
   f.apply(['sync','example-tool','--target','claude-code']);
@@ -96,4 +123,27 @@ it('Docs staging flow: import, validate, activate, sync and inspect a local sour
   expect(f.run(['harness','audit']).ok).toBe(true);
   f.run(['registry','report']);
   expect(tool(f,'registry_status').skills.some(skill=>skill.name==='example-tool')).toBe(true);
+  const waiting=path.join(f.base,'waiting');writeSkill(waiting,'waiting-tool');
+  f.apply(['ingest-from',waiting,'--category','meta']);
+  const inbox = () => tool(f,'registry_status').skills.filter(skill=>skill.lifecycle==='inbox'&&skill.path?.split('/').length===4&&skill.path.startsWith('skills/inbox/')).length;
+  const before = inbox();
+  expect(before).toBe(1);
+  f.apply(['deactivate','example-tool','--require-plan']);
+  const off = {name:'example-tool', lifecycle:'active', enabled:false};
+  fs.writeFileSync(path.join(f.root,'registry/operations.jsonl'),'');
+  expect(inbox()).toBe(before);
+  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject(off);
+  expect(f.run(['status']).data.skills).toContainEqual(expect.objectContaining(off));
+  const human = spawnSync(process.execPath,[cli,'status'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:15000});
+  expect(human.status,human.stderr).toBe(0);
+  expect(human.stdout).toMatch(/^example-tool +\S+ +Off\r?$/m);
+  const audit = f.run(['harness','audit','--skill','example-tool']).data.skills[0];
+  expect(audit.registry).toMatchObject({lifecycle:'active',enabled:false});
+  expect(audit.targets['claude-code'].state).toBe('not_installed');
+  expect(fs.existsSync(path.join(f.root,'skills/active/meta/example-tool/SKILL.md'))).toBe(true);
+  expect(tool(f,'registry_status',{name:'example-tool'}).skills).toMatchObject([expect.objectContaining({name:'example-tool',installed_in:[]})]);
+  f.apply(['activate','example-tool']);
+  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject({...off,enabled:true,installed_in:[]});
+  f.apply(['sync','example-tool','--target','claude-code']);
+  expect(tool(f,'skill_detail',{name:'example-tool'}).installed_in).toContain('claude-code');
 });

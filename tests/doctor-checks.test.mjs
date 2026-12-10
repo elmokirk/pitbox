@@ -41,7 +41,7 @@ net.Socket.prototype.connect=()=>{throw new Error('network forbidden in doctor t
         expect(body.data.installer_pin.hint).toContain('pitbox doctor --check-updates');
         expect(body.warnings.map(warning=>warning.type)).not.toContain('registry-unreachable');
       }
-      const text=spawnSync(process.execPath,[cli,'doctor',...(check?['--check-updates']:[])],{encoding:'utf8',env,timeout:30000});
+      const text=spawnSync(process.execPath,[cli,'doctor','--verbose',...(check?['--check-updates']:[])],{encoding:'utf8',env,timeout:30000});
       expect(text.stdout.includes('Run pitbox doctor --check-updates')).toBe(!check);
       expect(text.stdout.split('\n').find(line=>line==='TIP: '+body.data.installer_pin.hint)).toBe('TIP: '+body.data.installer_pin.hint);
       expect(typeof body.data.tools.git).toBe('boolean');
@@ -55,7 +55,7 @@ net.Socket.prototype.connect=()=>{throw new Error('network forbidden in doctor t
      const probe=path.join(workspace,'offline.mjs');
      fs.writeFileSync(probe,`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';cp.spawnSync=()=>({status:0,stdout:'',stderr:''});syncBuiltinESMExports();`);
      const env={...process.env,PITBOX_ROOT:path.join(workspace,'missing'),NODE_OPTIONS:`--import=${pathToFileURL(probe).href}`};
-     const text=spawnSync(process.execPath,[cli,'doctor'],{encoding:'utf8',env});
+     const text=spawnSync(process.execPath,[cli,'doctor','--verbose'],{encoding:'utf8',env});
      expect(text.status).toBe(1);
      expect(text.stdout).toMatch(/PASS node[\s\S]*npx[\s\S]*git[\s\S]*PITBOX_ROOT=/);
      const body=JSON.parse(spawnSync(process.execPath,[cli,'doctor','--json'],{encoding:'utf8',env}).stdout);
@@ -69,7 +69,7 @@ it('reports each environment fact once and collapses agents you have not install
   try{
     const env={...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,
       CLAUDE_CONFIG_DIR:path.join(workspace,'.claude'),XDG_CONFIG_HOME:path.join(workspace,'.config')};
-    const text=spawnSync(process.execPath,[cli,'doctor'],{encoding:'utf8',env});
+    const text=spawnSync(process.execPath,[cli,'doctor','--verbose'],{encoding:'utf8',env});
     const lines=text.stdout.split('\n');
     // Node, git and the installer were previously printed twice, once per output block.
     for(const fact of [/^(PASS|FAIL) node /,/^(PASS|WARN) git($| not found)/,/^(PASS|WARN) npx /])
@@ -80,7 +80,7 @@ it('reports each environment fact once and collapses agents you have not install
     expect(collapsed[0]).toContain('Pi');
     expect(text.stdout).not.toContain('\u001b');
     // The JSON envelope keeps one entry per check.
-    const body=JSON.parse(spawnSync(process.execPath,[cli,'doctor','--json'],{encoding:'utf8',env}).stdout);
+    const body=JSON.parse(spawnSync(process.execPath,[cli,'doctor','--verbose','--json'],{encoding:'utf8',env}).stdout);
     expect(body.data.checks.filter(check=>check.id==='node')).toHaveLength(1);
     expect(body.data.checks.filter(check=>check.message.endsWith('not installed; skipped')).length).toBeGreaterThan(1);
   }finally{fs.rmSync(workspace,{recursive:true,force:true});}

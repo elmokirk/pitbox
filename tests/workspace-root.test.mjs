@@ -40,6 +40,20 @@ describe('workspace root resolution',()=>{
     expect(JSON.parse(run(workspace,['status','--json'],env).stdout).data.skills).toHaveLength(2);
     expect(JSON.parse(run(cwd,['status','--json'],{...env,PITBOX_ROOT:workspace}).stdout).data.skills).toHaveLength(2);
   });
+  it('init on an existing workspace makes it the default for any folder; a stale pointer is ignored',()=>{
+    const home=emptyDir(),cwd=emptyDir(),config=emptyDir();
+    const env={HOME:home,USERPROFILE:home,PITBOX_CONFIG_DIR:config};
+    const workspace=createWorkspaceFixture();temps.push(workspace);
+    fs.writeFileSync(path.join(workspace,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
+    expect(run(cwd,['status','--json'],env).status).toBe(1);
+    const init=JSON.parse(run(cwd,['init',workspace,'--json'],env).stdout);
+    expect(init.data).toMatchObject({already_workspace:true,default_workspace:path.resolve(workspace)});
+    expect(JSON.parse(run(cwd,['status','--json'],env).stdout).data.skills).toHaveLength(2);
+    // An explicit PITBOX_ROOT never falls back to the pointer.
+    expect(run(cwd,['status','--json'],{...env,PITBOX_ROOT:emptyDir()}).status).toBe(1);
+    fs.writeFileSync(path.join(config,'workspace.json'),JSON.stringify({workspace:path.join(home,'gone')}));
+    expect(run(cwd,['status','--json'],env).status).toBe(1);
+  });
   it('refuses workspace commands outside a workspace and writes nothing',()=>{
     const dir=emptyDir();
     for(const args of [['status'],['sync-all','--yes'],['registry','build','--yes']]){
@@ -53,7 +67,7 @@ describe('workspace root resolution',()=>{
     const response=JSON.parse(json.stdout);
     expect(response.ok).toBe(false);
     expect(response.errors[0]).toMatchObject({code:'no-workspace'});
-    expect(response.errors[0].message).toContain('pitbox init');
+    expect(response.errors[0].hint).toContain('pitbox init');
     expect(fs.readdirSync(dir)).toEqual([]);
   },30000);
 
@@ -62,7 +76,7 @@ describe('workspace root resolution',()=>{
     try{
       const env={...f.env};delete env.PITBOX_ROOT;
       const invoke=args=>spawnSync(process.execPath,[cli,...args],{cwd:f.base,env,encoding:'utf8'});
-      const message='No Pitbox workspace found in this directory, its parents or ~/pitbox. Run '+String.fromCharCode(96)+'pitbox init [path]'+String.fromCharCode(96)+' to create one, or set PITBOX_ROOT to an existing workspace.';
+      const message='No Pitbox workspace found in this directory, its parents, the default workspace or ~/pitbox. Run '+String.fromCharCode(96)+'pitbox init [path]'+String.fromCharCode(96)+' to create one or to make an existing workspace the default.';
       const text=invoke(['doctor']);
       expect(text.status).toBe(1);
       expect(text.stdout.split('\n')).toContain('INFO '+message);
@@ -171,5 +185,9 @@ describe('workspace root resolution',()=>{
    }
    const reply=run(workspace,['status','--json'],{PITBOX_ROOT:invalid});
    expect(reply.status).toBe(1);
-   expect(JSON.parse(reply.stdout).errors[0].message).toBe(`PITBOX_ROOT=${invalid} is not a Pitbox workspace (run pitbox init ${invalid})`);
+   expect(JSON.parse(reply.stdout).errors[0]).toMatchObject({
+     code:'no-workspace',message:'PITBOX_ROOT does not point to a Pitbox workspace.',
+     hint:'Run pitbox init <workspace path> to make an existing workspace the default, or to create one.'
+   });
+   expect(reply.stdout).not.toContain(JSON.stringify(invalid).slice(1,-1));
  });

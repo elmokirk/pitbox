@@ -1,8 +1,7 @@
 <script setup lang="ts">
-function openImport() { return navigateTo('/skills/import') }
 import LoadingSkeleton from '../../components/LoadingSkeleton.vue'
-import { useFeedback } from '../../composables/useFeedback'
-const feedback = useFeedback()
+import WorkspaceLoadError from '../../components/actions/WorkspaceLoadError.vue'
+import WorkspaceActionTooltip from '../../components/actions/WorkspaceActionTooltip.vue'
 import DoctorHealth from '../../components/installations/DoctorHealth.vue'
 import type { DoctorResponse, AuditResponse } from '#shared/types/pitbox'
 import AuditMatrix from '../../components/installations/AuditMatrix.vue'
@@ -14,27 +13,33 @@ import { filterInstallations } from '../../utils/installationFilters'
 import { auditTargetIds, groupAuditSkill } from '../../utils/harnessStorage'
 import AuditStatus from '../../components/installations/AuditStatus.vue'
 import { useAuditObservation } from '../../composables/useAuditObservation'
+import { observeWorkspaceReads, useOperations } from '../../composables/useOperations'
 const auditRequest = useLazyFetch<AuditResponse>('/api/harness-audit', { key: 'harness-audit' })
 const { pending, error, refresh: refreshView } = auditRequest
 const { data: health, pending: healthPending, error: healthError, refresh: recheckHealth } = useLazyFetch<DoctorResponse>('/api/doctor', { key: 'doctor' })
 const refreshing = shallowRef(false)
-const refreshError = shallowRef('')
+const refreshError = shallowRef<unknown>(null)
 const { audit: data, auditState } = useAuditObservation(auditRequest, refreshing, refreshError)
+observeWorkspaceReads(() => auditRequest.data.value)
+const { current } = useOperations()
 const updated = shallowRef(false)
 async function refresh() {
   refreshing.value = true
-  refreshError.value = ''
+  refreshError.value = null
   updated.value = false
   try {
     await $fetch('/api/harness-audit', { query: { refresh: '1' } })
     await refreshView()
     if (error.value) throw error.value
-    if (data.value?.stale) throw new Error('Current installation verification is unavailable')
-    updated.value = true
+    if (data.value?.stale && !data.value.operation_running) throw new Error('Current installation verification is unavailable')
+    updated.value = !data.value?.operation_running
   } catch (cause) {
-    refreshError.value = feedback.failure('Refresh audit', cause)
+    refreshError.value = cause
   } finally { refreshing.value = false }
 }
+watch(current, (operation, previous) => {
+  if (!operation && previous && data.value?.operation_running && !refreshing.value) void refresh()
+})
 const mode = shallowRef('attention')
 const query = shallowRef(typeof useRoute().query.q === 'string' ? useRoute().query.q as string : '')
 const tool = ref('all')
@@ -58,7 +63,9 @@ const rows = computed(() => {
     return mode.value === 'all' || (mode.value === 'attention' ? state.rank > 1 && state.key !== 'foreign' : state.key === mode.value)
   })
 })
-const action = useActionPlan(async () => { await refresh(); await refreshNuxtData('registry') })
+const workspaceError = computed(() => refreshError.value || error.value)
+const action = useActionPlan(undefined, () => workspaceError.value)
+function openImport() { if (!action.blockIfWorkspaceUnavailable()) return navigateTo('/skills/import') }
 function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'all' }
 </script>
 
@@ -66,28 +73,29 @@ function clearFilters() { query.value = ''; mode.value = 'all'; tool.value = 'al
   <section class="audit">
     <div class="heading"><p>See where Skills are installed and what needs attention.</p><UTooltip :text="`Snapshot: ${data?.generated || 'loading'}`"><UButton icon="i-lucide-refresh-cw" color="neutral" variant="outline" label="Refresh audit" :disabled="pending" :loading="refreshing" @click="refresh()" /></UTooltip></div>
     <DoctorHealth :data="health" :installations="installationProblems" :pending="healthPending" :error="healthError" @recheck="recheckHealth()" />
-    <div v-if="auditState !== 'ready'" class="mb-3"><AuditStatus :state="auditState" :previous="!!data" /></div>
+    <AuditStatus :state="auditState" :previous="!!data" :has-targets="!!harnesses.length" />
     <LoadingSkeleton v-if="(pending || refreshing) && !data" label="Auditing installed Skills in all agent folders..." shape="table" :rows="8" :columns="7" />
-    <p v-if="refreshError" role="alert">{{ refreshError }}</p>
     <UBadge v-if="updated && auditState === 'ready'" color="success" variant="subtle" role="status" class="mb-4">Updated just now</UBadge>
-    <p v-if="error" role="alert">Audit unavailable: {{ error.message }}. Refresh after checking the CLI.</p>
-    <div v-if="data" id="installation-findings" :aria-busy="pending || refreshing" :class="{ 'opacity-50': pending || refreshing }">
+    <WorkspaceLoadError v-if="refreshError || error" :cause="refreshError || error" title="Installation audit unavailable" :pending="refreshing" @retry="refresh" />
+    <div v-if="data && harnesses.length" id="installation-findings" :aria-busy="pending || refreshing" :class="{ 'opacity-50': pending || refreshing }">
       <div class="sb-toolbar mb-4" role="search" aria-label="Find and filter installations">
         <UInput v-model="query" type="search" icon="i-lucide-search" aria-label="Find installed skill" placeholder="Find a Skill..." class="installation-search w-full sm:flex-1" />
-        <AgentTargetSelect v-model="tool" :items="[{ label: 'All tools', value: 'all' }, ...options]" aria-label="Tool to inspect" />
+        <AgentTargetSelect v-model="tool" :items="[{ label: 'All agents', value: 'all' }, ...options]" aria-label="Agent to inspect" />
         <USelect v-model="mode" :items="filterOptions" aria-label="Filter findings">
           <template #item-label="{ item }"><UBadge :color="item.color" variant="subtle">{{ item.label }} ({{ item.count }})</UBadge></template>
           <template #default><UBadge :color="selectedStatus?.color || 'neutral'" variant="subtle">{{ selectedStatus?.label }}</UBadge></template>
         </USelect>
         <UButton v-if="foreignStatus?.count" color="info" variant="soft" size="sm" :aria-pressed="mode === 'foreign'" :label="`Not in workspace (${foreignStatus!.count})`" @click="mode = 'foreign'" />
-        <UTooltip v-if="mode === 'foreign' && rows.length" text="List filters do not carry over. The page starts with nothing selected."><UButton color="primary" label="Bring installed Skills…" :disabled="auditState !== 'ready' || pending || refreshing" @click="openImport()" /></UTooltip>
+        <WorkspaceActionTooltip v-if="mode === 'foreign' && rows.length" :blocked="!!workspaceError" write v-slot="{ busy: operationBusy }">
+          <UTooltip :disabled="operationBusy || !!workspaceError" text="List filters do not carry over. The page starts with nothing selected."><UButton color="primary" label="Bring installed Skills…" :disabled="operationBusy || !!workspaceError || auditState !== 'ready' || pending || refreshing" @click="openImport()" /></UTooltip>
+        </WorkspaceActionTooltip>
         <span class="sb-count">{{ rows.length }} {{ rows.length === 1 ? 'result' : 'results' }}</span>
       </div>
-      <AuditMatrix v-if="rows.length" :rows="rows" :groups="data.storage_groups" :harnesses="visibleTargets" />
+      <AuditMatrix v-if="rows.length" :rows="rows" :groups="data.storage_groups" :harnesses="visibleTargets" :workspace-blocked="!!workspaceError" @blocked="action.blockIfWorkspaceUnavailable" />
       <div v-if="!rows.length" class="empty">
         <template v-if="auditState !== 'ready'"><p>Installation results are not current verification. Refresh to check again.</p></template>
         <template v-else-if="!data.skills.some(skill => skill.targets ? Object.values(skill.targets).some(target => !['missing', 'linked'].includes(target.kind)) : skill.present?.length)">
-          <p>Nothing is installed in your tools yet. Open Skills and choose "Manage in agents" in the row menu to review your first installation.</p>
+          <p>Nothing is installed in your agents yet. Open Skills and choose "Manage in agents" in the row menu to review your first installation.</p>
           <UButton to="/" label="Open Skills to install" variant="link" />
         </template>
         <template v-else><p>No findings match. Clear your search or choose All states to see installed Skills.</p><UButton label="Clear filters" variant="link" @click="clearFilters" /></template>

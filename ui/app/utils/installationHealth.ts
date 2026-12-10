@@ -1,5 +1,4 @@
 import type { AuditSkill } from '#shared/types/pitbox'
-// One presentation map for badges, logos, filters and the guide.
 export const INSTALLATION_STATES = {
   linked: { key: 'linked', label: 'Same folder as General agents', color: 'neutral', icon: 'i-lucide-link', aria: 'Shares another installation folder; no separate copy', shape: 'outline', rank: 0 },
   in_sync: { key: 'in_sync', label: 'In sync', color: 'success', icon: 'i-lucide-circle-check', aria: 'Installed copy matches the workspace', shape: 'filled', rank: 1 },
@@ -57,13 +56,11 @@ export function statusOptions(rows: AuditSkill[], query: string, targets: string
   return Object.values(INSTALLATION_STATES).filter(state => state.key !== 'linked').map(state => ({ ...state, value: state.key, count: matching.filter(row => worstState(row, targets).key === state.key).length }))
 }
 
-/** Count affected Skills once, independent of the current search and filter. */
 export function installationProblemSummary(rows: AuditSkill[], targets: string[]) {
   const states = rows.map(row => worstState(row, targets).key)
   return [
     ['invalid', states.filter(state => state === 'invalid').length],
     ['broken', states.filter(state => state === 'broken').length],
-    // One aggregate over three states; 'differ' alone read like the single `differs` state.
     ['with changed copies', states.filter(state => ['older_copy', 'differs', 'changed'].includes(state)).length],
     ['missing', states.filter(state => state === 'missing').length]
   ].filter(([, count]) => count).map(([label, count]) => `${count} ${label}`).join(', ')

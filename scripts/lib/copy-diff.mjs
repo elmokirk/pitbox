@@ -1,5 +1,3 @@
-// Copy comparison for drift review: unified hunks and per-file status between two Skill copies.
-// Read-only: bounded trees, text reads and unified hunks; serialized comparison stays below 512 KiB.
 import fs from 'node:fs';
 import path from 'node:path';
 import {TextDecoder} from 'node:util';
@@ -29,7 +27,6 @@ function splitLines(text){
   return lines;
 }
 
-// Longest-common-subsequence ops over two line arrays; runs of equal lines collapse to '=' ops.
 function lcsOps(a,b){
   const start=0,midA=a,midB=b,ops=[];
   const n=midA.length,m=midB.length,width=m+1;
@@ -47,7 +44,6 @@ function lcsOps(a,b){
   return ops;
 }
 
-// Unified hunks from LCS ops: @@ headers, 3 context lines, merged gaps.
 export function unifiedHunks(oldText,newText,{maxLines=DIFF_MAX_HUNK_LINES}={}){
   const a=splitLines(oldText),b=splitLines(newText),ops=lcsOps(a,b);
   let oldPos=0,newPos=0;
@@ -85,7 +81,6 @@ export function assertUnlinkedPath(target){
   }
 }
 
-// One side of a comparison: a directory tree, or in-memory proposal entries.
 export function directorySide(dir){
   assertUnlinkedPath(dir);
   const files=new Map();
@@ -133,7 +128,6 @@ function sameBytes(a,b){
 // Reuse the canonical bounded CRLF hash for files too large for a text preview.
 const normalizedFileHash=entry=>hashTree(path.dirname(entry.abs),{content:lfContent,include:(_,file)=>file===entry.abs,skip:entry=>entry.isDirectory()});
 
-// Compare two sides; a is the workspace copy, b the other copy. Both sides are read-only.
 export function compareSides(a,b,{outputLimit=DIFF_OUTPUT_LIMIT,maxHunkLines=DIFF_MAX_HUNK_LINES,summaryOnly=false}={}){
   const names=[...new Set([...a.files.keys(),...b.files.keys()])].sort();
   const files=[];

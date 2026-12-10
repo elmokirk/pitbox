@@ -1,6 +1,8 @@
-import { computed, ref, onMounted, onUnmounted, watch, nextTick } from "vue";
+import { computed, ref, onMounted, onUnmounted, watch, nextTick, type Ref } from "vue";
+import type { AdoptionCatalog } from '#shared/types/adoption';
 import { useActionPlan } from "../composables/useActionPlan";
 import { useAdoptionSelection } from "../composables/useAdoptionSelection";
+import { useOperations } from './useOperations'
 import { adoptionRows } from "../utils/adoptionResults";
 import {
   importStatus,
@@ -9,12 +11,13 @@ import {
   reviewStatus,
 } from "../utils/importReview";
 import { loadHighMemory, saveHighMemory } from '../utils/importHighMemory';
-export function useImportPage() {
+
+export function useImportPage(lastComplete?: Ref<AdoptionCatalog | null>) {
   const action = useActionPlan(async () => {
       await $fetch('/api/registry', { query: { refresh: '1' } })
       await refreshNuxtData(['registry', 'harness-audit'])
-    }),
-    selection = useAdoptionSelection(action);
+    }, (): unknown => selection.error.value),
+    selection = useAdoptionSelection(action, lastComplete);
   const stepHeading = ref<HTMLElement | null>(null)
   async function focusPrimary() { await nextTick(); document.querySelector<HTMLElement>('[data-import-primary]')?.focus() }
   async function undoNewest() { selection.undoNewest(); await focusPrimary() }
@@ -30,6 +33,42 @@ export function useImportPage() {
   const busy = computed(() =>
     ["executing", "previewing"].includes(action.phase.value),
   );
+  const { current: activeOperation } = useOperations()
+  const started = ref(0)
+  const cancelling = ref(false)
+  const cancellationRequested = ref(false)
+  const cancellationError = ref('')
+  const executing = computed(() => action.phase.value === 'executing')
+  const operation = computed(() => {
+    const active = activeOperation.value
+    return executing.value && active?.kind === 'adopt --all' && active.source === 'ui'
+      && active.total === selection.selected.value.length && Date.parse(active.started_at || '') >= started.value ? active : null
+  })
+  const progress = computed(() => {
+    const current = operation.value
+    if (!current) return `Preparing to add ${selection.selected.value.length} Skills to Inbox`
+    const eta = current.eta_seconds
+    const remaining = eta ? eta >= 60 ? `about ${Math.ceil(eta / 60)} min left` : `about ${eta} s left` : ''
+    return `Adding ${current.processed ?? current.done} of ${current.total} to Inbox${remaining ? ` · ${remaining}` : ''}`
+  })
+  watch(executing, running => {
+    started.value = running ? Date.now() : 0
+    cancellationRequested.value = false
+    cancellationError.value = ''
+  }, { flush: 'sync' })
+  async function cancelImport() {
+    const current = operation.value
+    if (!current || cancelling.value || cancellationRequested.value) return
+    cancelling.value = true
+    cancellationError.value = ''
+    try {
+      await $fetch('/api/operations/cancel', { method: 'POST', body: { id: current.id } })
+      if (executing.value) cancellationRequested.value = true
+    } catch {
+      if (executing.value) cancellationError.value = 'Pitbox could not request cancellation. Try again if the import is still running.'
+    } finally { cancelling.value = false }
+  }
+  const catalogLocked = computed(() => busy.value || selection.loading.value || !!selection.error.value);
   const highMemory = ref<
     Record<string, ReturnType<typeof adoptionRows>[number]>
   >(loadHighMemory());
@@ -59,18 +98,19 @@ export function useImportPage() {
       highNames.value.includes(unit.name),
     );
   }
-  async function leaveHigh() {
-    for (const row of highRows.value) selection.select(row.name, false);
-    await selection.review();
-    await focusPrimary();
+  async function reviewSelection() {
+    if (!selection.canReview.value) return
+    await action.preview({ kind: 'adoptSelected', sourceIds: [...selection.sourceIds.value], acceptFindings: true })
   }
-  async function viewSkills() {
-    await refreshNuxtData(["registry", "harness-audit"]);
-    await navigateTo("/");
+  async function exclude(names: string[]) {
+    for (const name of names) selection.select(name, false)
+    if (selection.canReview.value) await reviewSelection()
+    else step.value = 1
+    await focusPrimary()
   }
   async function importMore() {
-    await selection.load();
     step.value = 1;
+    await selection.load();
   }
   const units = computed(() => selection.catalog.value?.units || []);
   const canSelectReady = computed(() => selection.canSelectConflictFree.value && selection.bulkAvailable.value.some(name => !highNames.value.includes(name)))
@@ -92,7 +132,7 @@ export function useImportPage() {
       agents: [...new Set(unit.sources.flatMap((source) => source.harnesses))],
       checked: selection.selected.value.includes(unit.name),
       disabled:
-        busy.value ||
+        catalogLocked.value ||
         ["Blocked", "Already in workspace"].includes(importStatus(unit)),
       status: rowStatus(unit),
       reason: remembered(unit)?.reason || importDifference(unit),
@@ -191,10 +231,11 @@ export function useImportPage() {
     newestConfirm.value = false;
   }
   async function confirmStep() {
+    if (action.blockIfWorkspaceUnavailable()) return
     if (selection.canReview.value) {
       step.value = 3;
       top.value = 0;
-      await selection.review();
+      await reviewSelection();
     }
   }
   function move(event: KeyboardEvent, index: number) {
@@ -215,6 +256,7 @@ export function useImportPage() {
   }
 
   return {
+    operation, progress, cancelling, cancellationRequested, cancellationError, cancelImport, executing,
     stepHeading, focusPrimary, undoNewest,
     canSelectReady,
     comparisonDiff,
@@ -224,6 +266,7 @@ export function useImportPage() {
     step,
     newestConfirm,
     busy,
+    catalogLocked,
     highMemory,
     highNames,
     highRows,
@@ -239,8 +282,7 @@ export function useImportPage() {
     remembered,
     selectReady,
     rowStatus,
-    leaveHigh,
-    viewSkills,
+    exclude,
     importMore,
     resolve,
     pickNewest,

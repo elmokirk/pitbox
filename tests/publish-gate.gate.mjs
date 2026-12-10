@@ -4,7 +4,7 @@ import {afterAll,describe,it,expect} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {get as httpGet} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -130,6 +130,10 @@ describe('publish gate',()=>{
       expect(staticResponse.headers.get('referrer-policy')).toBe('no-referrer');
       const registry=await(await fetch(new URL('api/registry',url))).json();
       expect(registry.skills.map(skill=>skill.name)).toEqual(expect.arrayContaining(['pitbox','gate-fixture']));
+      const health=await(await fetch(new URL('api/doctor',url))).json();
+      expect(health.checks).toContainEqual(expect.objectContaining({id:'mcp',status:'pass'}));
+      const audit=await(await fetch(new URL('api/harness-audit',url))).json();
+      expect(audit.skills.map(skill=>skill.name)).toContain('gate-fixture');
       for(const site of ['cross-site','same-site'])expect((await fetch(new URL('api/registry',url),{headers:{'Sec-Fetch-Site':site}})).status).toBe(403);
       // Node's fetch replaces Host; use raw HTTP to exercise the actual rebinding guard.
       const foreignHost=await new Promise((resolve,reject)=>{
@@ -149,4 +153,11 @@ describe('publish gate',()=>{
     expect(listing(pkg)).toEqual(pkgBefore);
     expect(integrity()).toBe(tarball.integrity);
   },600000);
+  it('recovers the tracked update after the built UI server stops',()=>{
+    expect(fs.existsSync(path.join(repo,'ui/.output/server/index.mjs')),'The recovery gate requires the built UI').toBe(true);
+    const result=spawnSync(process.execPath,['node_modules/vitest/vitest.mjs','run','--config','vitest.repro.config.mjs','tests/operations.test.mjs','-t','#6'],{
+      cwd:repo,timeout:240000,encoding:'utf8',windowsHide:true
+    });
+    expect(result.status,result.error?.message||result.stdout+result.stderr).toBe(0);
+  },250000);
 });

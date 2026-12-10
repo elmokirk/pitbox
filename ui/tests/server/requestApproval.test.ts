@@ -73,7 +73,7 @@ it.each(['activate', 'sync', 'unsync', 'deactivate'])('approves %s then returns 
   const id = 'req-' + action
   const targets = ['pi', 'claude-code']
   await writeFile(path.join(root, 'registry/_requests/' + id + '.json'), JSON.stringify({ id, kind: 'lifecycle_request', action, skill: 'demo', targets, status: 'pending', requested_by: 'test-agent', requested_at: new Date().toISOString() }))
-  const before = await readFile(path.join(root, 'skills/in-progress/misc/demo/skill.yaml'), 'utf8')
+  const before = await readFile(path.join(root, 'skills/inbox/misc/demo/skill.yaml'), 'utf8')
   const intent = { kind: 'requestDecision', id, decision: 'approve' }
   const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as any
   vi.stubGlobal('readBody', async () => ({ intent }))
@@ -85,7 +85,7 @@ it.each(['activate', 'sync', 'unsync', 'deactivate'])('approves %s then returns 
   const expected = action === 'activate' ? { kind: 'activate', name: 'demo' } : action === 'deactivate' ? { kind: 'deactivate', names: ['demo'] } : { kind: action === 'sync' ? 'manageInstall' : 'manageRemove', names: ['demo'], targets }
   expect(result.data.follow_up.intent).toEqual(expected)
   expect((await api.actionArgs(result.data.follow_up.intent)).intent).toEqual(expected)
-  expect(await readFile(path.join(root, 'skills/in-progress/misc/demo/skill.yaml'), 'utf8')).toBe(before)
+  expect(await readFile(path.join(root, 'skills/inbox/misc/demo/skill.yaml'), 'utf8')).toBe(before)
 })
 
 it('re-fetches approved lifecycle requests from disk after a page reload', async () => {

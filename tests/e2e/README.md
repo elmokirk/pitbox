@@ -11,6 +11,11 @@ chosen divergent copy plus a second unit, strict selected preview/apply, stale
 replay refusal, preserved source hashes and final registry validation. Run only
 this small journey with `npm run test:e2e -- tests/e2e/adopt-selection.e2e.mjs`.
 
+`55-16-bring-installed.e2e.mjs` uses the 300-Skill fresh agent home to
+review a High finding, confirm the batch and verify the operation, per-Skill
+outcomes and unchanged installed bytes. The browser journey is
+`ui/tests/ux/journeys/55-16.spec.mjs`.
+
 `plugins.e2e.mjs` checks Pi/OpenCode reminder hooks and tools against fake hosts,
 real CLI search and MCP-equivalent cached details, the portable Codex bootstrap
 over an EOF-terminated stdio session, OpenCode native installation previews and
@@ -48,7 +53,7 @@ are checked; UI rendering, shapes and dark warning contrast have client tests.
 ## Release matrix and documentation (P7)
 
 `harness-matrix.e2e.mjs` installs, refreshes after a workspace edit, verifies the
-backup and removes a Skill through reviewed CLI plans for all six physical
+backup and removes a Skill through reviewed CLI plans for all five physical
 targets. Unsync leaves an active declared target `missing`; a separate reviewed
 Turn off verifies `not_installed`. Each target duration is printed and appended
 to the stress JSONL log. Use `npm run test:e2e -- --disableConsoleIntercept`
@@ -69,3 +74,7 @@ installing the result. No UI process is needed. Existing state and history E2E
 files cover the remaining classification and actor cases.
 
 P12b: `text-previews.e2e.mjs` runs the F1/F3/F6/F7 text previews and applies each displayed Next command, including replacement backups and request decisions. It needs no JSON flag or server.
+
+54-02: Build with `npm run build --prefix ui`, then run `npm run test:ux --prefix ui`. The 54-02 browser cases delay real installation and Pack responses on first entry and Refresh, check for one loading view, then verify the complete inventory and dismiss the refresh result. The fixture shuts down its local server after each case.
+
+`55-14-agent-in-the-loop.e2e.mjs` checks the library-link preview offline and offers an opt-in real-agent run. See [Run the agent end-to-end check](../../docs/site/how-to/run-agent-e2e.md).

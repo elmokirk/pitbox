@@ -35,7 +35,7 @@ describe('skill facets', () => {
     expect(isLibraryRoot(rows[3]!)).toBe(false)
     expect(groupAndPage(rows.slice(0, 4), 1).groups.map(group => [group.name, names(group.skills)])).toEqual([
       ['Library', ['library-root', 'member-a', 'member-b']],
-      ['Standalone skills', ['standalone']]
+      ['No Bundle', ['standalone']]
     ])
   })
 
@@ -43,7 +43,7 @@ describe('skill facets', () => {
     const filtered = filterSkills(rows, null, { ...emptyFacets(), areas: ['design'] })
     expect(groupAndPage(filtered, 2, 2)).toEqual({
       total: 3,
-      groups: [{ name: 'Standalone skills', skills: [rows[4]] }]
+      groups: [{ name: 'No Bundle', skills: [rows[4]] }]
     })
     expect(groupAndPage(filtered, 3, 2)).toEqual({ total: 3, groups: [] })
   })

@@ -38,11 +38,23 @@ import {cliScanDisplay} from './scan-report.mjs';
  * @property {SuggestionItem[]} suggestions
  * @property {*} data Command-specific payload
  *
- * @typedef {{write:(chunk:string)=>unknown}} EmitterStream
+ * @typedef {{write:(chunk:string)=>unknown,isTTY?:boolean}} EmitterStream
  */
 
 const SCHEMA_VERSION = 1;
+let cliOutput = value=>value;
+let cliRender = (_value,display)=>({value:display()});
+let cliReceipt = ()=>undefined;
 
+export function configureCliOutput(format,render,receipt){
+  cliOutput=format;
+  if(render)cliRender=render;
+  if(receipt)cliReceipt=receipt;
+}
+
+export function recordCliResult(value){
+  return cliReceipt(value,()=>cliOutput(value));
+}
 /**
  * @param {Object} [fields]
  * @param {string} fields.command
@@ -103,8 +115,9 @@ export function envelope({
  * @param {Object} [opts]
  * @param {EmitterStream} [opts.stream=process.stdout]
  */
-export function emit(env, { stream = process.stdout } = {}) {
-  const json = JSON.stringify(cliScanDisplay(env), null, 2);
+export function emit(env, { stream = process.stdout, stored = false } = {}) {
+  const {value,compact}=stored?{value:cliOutput(env),compact:true}:cliRender(env,()=>cliOutput(cliScanDisplay(env)),recordCliResult(env));
+  const json = JSON.stringify(value, null, !compact&&stream.isTTY ? 2 : 0);
   if (stream === process.stdout) {
     console.log(json);
   } else {

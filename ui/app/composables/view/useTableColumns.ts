@@ -1,8 +1,8 @@
-import { parseStoredColumns, TABLE_COLUMNS, type TableColumn } from '../../utils/skillTableColumns'
+import { parseStoredColumns, REVIEW_TABLE_COLUMNS, TABLE_COLUMNS, type TableColumn } from '../../utils/skillTableColumns'
 
-/** Shared column selection for the skill tables and their single Columns menu. */
-export function useTableColumns() {
-  const columns = useState<TableColumn[]>('skill-table-columns', () => parseStoredColumns(null))
+/** One column layout for the Skills list and a separate one for the Inbox review. */
+export function useTableColumns(review = false) {
+  const columns = useState<TableColumn[]>(review ? 'review-table-columns' : 'skill-table-columns', () => parseStoredColumns(null, review ? REVIEW_TABLE_COLUMNS : undefined))
 
   function setColumn(column: TableColumn, on: boolean) {
     if (column === 'name') return

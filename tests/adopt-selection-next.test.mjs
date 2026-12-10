@@ -15,7 +15,7 @@ it('keeps exactly the reviewed source IDs in the copyable text Next command',()=
     expect(next).toMatch(new RegExp(`^Next: pitbox adopt --all --sources ${ids} --strict --yes --expect [a-f0-9]{64}$`));
     const receipt=f.run(next.slice('Next: pitbox '.length).split(' '));
     expect(receipt.data).toMatchObject({selected:2,adopted:2,deferred:1});
-    expect(fs.existsSync(`${f.root}/skills/in-progress/knowledge/left-out`)).toBe(false);
+    expect(fs.existsSync(`${f.root}/skills/inbox/knowledge/left-out`)).toBe(false);
   }finally{f.cleanup();}
 },30000);
 

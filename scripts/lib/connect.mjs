@@ -103,7 +103,7 @@ function claudePlan(root,{cwd,env}){
       const workspace=text.match(/^\s*PITBOX_ROOT=(.*)$/m)?.[1]?.trim();
       already=/^User config \(available in all (?:your )?projects\)$/.test(field('Scope')||'')&&field('Type')==='stdio'&&field('Command')==='node'&&field('Args')===scriptPath()&&workspace===path.resolve(root);
       if(!already)conflict='Claude Code already has a different pitbox entry; review it with claude mcp get pitbox before connecting.';
-    }else if(result.status!==1||(!/No MCP server found/i.test(result.stdout+result.stderr)&&(result.stdout+result.stderr).trim())){
+    }else if(result.status!==1||(!/No MCP server (?:found|named)/i.test(result.stdout+result.stderr)&&(result.stdout+result.stderr).trim())){
       throw new Error('Cannot inspect the existing Claude MCP entry; run claude mcp get pitbox and resolve the error first.');
     }
   }

@@ -1,30 +1,33 @@
-// pitbox requests list|show|approve|deny|dedupe: owner review of the MCP request queue.
 import {projectionPlan,refreshProjections} from './registry.mjs';
 // Approving a proposal applies its files after the reviewed plan; other kinds record the decision and name the command.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {writeManifest,assertManifestCurrent} from '../lib/manifest.mjs';
+import {stampManifest,writeManifest,assertManifestCurrent} from '../lib/manifest.mjs';
 import {resolveActor} from '../lib/actor.mjs';
-import {root,fail,records,skill,planReference,checkPlanReference,actionLock,opsAppend,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {installSourceInput,sourceIdFor} from '../lib/source-id.mjs';
+import {spawnSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
+import {emitFailure,root,fail,nowIso,records,skill,planReference,checkPlanReference,actionLock,opsAppend,previewOrConfirm,report} from '../lib/cli/core.mjs';
 import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
 import {parseRequest,triagePlan,applyDecision,sortForTriage,staleness,requestCompleted} from '../lib/requests.mjs';
-import {CATEGORIES,sha256,bundleHash,validateWorkspace,writeYaml,syncMirrors,recordForDir} from '../lib/workspace.mjs';
-import {inspectSkill,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
+import {CATEGORIES,sha256,validateWorkspace,writeYaml,syncMirrors,recordForDir} from '../lib/workspace.mjs';
+import {exactScanHash,findingsApprovals,inspectSkill,withScanFingerprint,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
 import {validateProposal} from '../lib/proposal-paths.mjs';
 import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
 import {assertUnlinkedPath,compareSides,directorySide,inMemorySide} from '../lib/copy-diff.mjs';
 import {materialSourceDiffFromMaps} from '../lib/source-diff.mjs';
 import {loadRecord} from './sync.mjs';
-import {copyTree,manifestTemplate,normalizedCandidate,candidateUnit,stageUnits} from './ingest.mjs';
+import {copyTree,manifestTemplate,normalizedCandidate,candidateUnit,inspectUnit,stageUnits,withSafeOrigin} from './ingest.mjs';
 import {sanitizeFolder} from '../lib/naming.mjs';
 import {walkFiles} from '../lib/hashing.mjs';
+import {replaceDirectoryFromCopy} from '../lib/directory-swap.mjs';
+import {batchError} from '../lib/batch-receipt.mjs';
 import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
 
 export const isProposal=request=>request.kind==='propose_skill'||request.action==='propose';
 
-// Validate and bound the proposal files once; every consumer uses these entries.
 function proposalEntries(request){
   if(!Array.isArray(request.files)||request.files.length>30||request.files.some(file=>typeof file?.path!=='string'||typeof file.content!=='string'||file.content.length>256*1024))fail('Invalid proposal files; expected at most 30 bounded path/content entries.');
   if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(request.skill)||request.skill.length>128)fail('Invalid proposal Skill name');
@@ -66,22 +69,24 @@ export function proposalScanGuard(unit,opts){
   if(opts.allowFindings!==undefined&&(!String(opts.allowFindings).trim()||String(opts.allowFindings).length>1000))fail('--allow-findings requires a review reason (1 to 1000 characters)');
   if(!high)return {errors,warnings};
   if(opts.allowFindings===undefined){
-    errors.push({code:'scan-high',message:`${unit.name}: ${high} high scan finding(s); review or supply --allow-findings <reason>`});
+    errors.push(batchError('scan-high','This proposal has High findings.',
+      'Review the findings and supply --allow-findings <reason> to approve these bytes.',{skill:unit.name}));
     return {errors,warnings};
   }
   const reason=String(opts.allowFindings);
   if(!reason.trim()||reason.length>1000)fail('--allow-findings requires a review reason (1 to 1000 characters)');
-  warnings.push({type:'scan-override',message:`High scan findings explicitly allowed: ${reason}`});
+  warnings.push({type:'scan-override',message:'The supplied reason records explicit acceptance of the High findings.'});
   return {errors,warnings};
 }
 
-// The exact command the owner runs next after approving a record-only request kind.
 export function nextCommandFor(request){
   const targets=(request.targets||[]).filter(Boolean);
   switch(request.action){
     case 'activate':return `pitbox activate ${request.skill}`;
     case 'deactivate':return `pitbox deactivate ${request.skill}`;
+    case 'remove':return `pitbox remove ${request.skill}`;
     case 'sync':return targets.length?`pitbox sync ${request.skill} --target ${targets.join(',')}`:`pitbox sync ${request.skill}`;
+    case 'install-source':return `pitbox add ${installSourceInput(request.source)} --install ${targets.join(',')}`;
     case 'unsync':return targets.length?targets.map(target=>`pitbox deactivate ${request.skill} --harness ${target}`).join('\n'):'Ask the agent to re-request with targets; reject this request.';
     default:return `run the approved ${request.action} action yourself`;
   }
@@ -94,7 +99,7 @@ function nextPatch(version){
 
 const proposalCategory=request=>CATEGORIES.includes(request.category)?request.category:'misc';
 const proposalActor=request=>request.actor?.startsWith('mcp:')?resolveActor({client:request.actor.slice(4)}):resolveActor({client:''});
-const proposalProvenance=request=>({layer:'external',origin:'agent-proposal',origin_url:null,origin_ref:'',updated_by:proposalActor(request),origin_note:`applied from approved request ${request.id}; source path withheld`});
+const proposalProvenance=request=>({layer:'external',origin:'agent-proposal',origin_url:null,origin_ref:'',source_id:sourceIdFor({kind:'agent',label:proposalActor(request).slice(4)}),updated_by:proposalActor(request),origin_note:`applied from approved request ${request.id}; source path withheld`});
 const proposalScanOptions=opts=>({...opts,strict:false,noStrict:true});
 
 // Build the exact normalized candidate before any workspace mutation. The scan includes
@@ -104,50 +109,54 @@ function prepareProposal(request){
   const rec=rs.find(record=>record.manifest?.name===request.skill);
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-proposal-'));
   try{
-    let dir=temp,version=null;
+    const sourceDir=rec?temp:path.join(temp,'source');
+    const originalHash=rec?exactScanHash(rec.dir):null;
+    let dir=sourceDir,version=null;
+    const ingestedAt=nowIso();
     if(rec){
       assertUnlinkedPath(rec.dir);
       for(const [rel] of entries)assertUnlinkedPath(path.join(rec.dir,...rel.split('/')));
       copyTree(rec.dir,temp,{rejectSymlinks:true});
+      if(exactScanHash(rec.dir)!==originalHash){
+        const error=batchError('plan-stale','The Skill changed during proposal review.','Preview the proposal again.',{skill:request.skill});
+        throw Object.assign(new Error(error.message),error);
+      }
     }
     const oldMap=new Map();
     for(const [rel,bytes] of entries){
-      const dest=path.join(temp,...rel.split('/'));
+      const dest=path.join(sourceDir,...rel.split('/'));
       if(fs.existsSync(dest))oldMap.set(rel,fs.readFileSync(dest));
       fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes);
     }
     if(rec){
       version=materialSourceDiffFromMaps(oldMap,new Map(entries)).changed?nextPatch(rec.manifest.version):String(rec.manifest.version);
-      writeYaml(path.join(temp,'skill.yaml'),{...rec.manifest,version});
-      syncMirrors(loadRecord(temp));
+      writeYaml(path.join(temp,'skill.yaml'),withSafeOrigin({...rec.manifest,version}));
+      const candidate=loadRecord(temp);
+      syncMirrors({...candidate,manifest:stampManifest(candidate.manifest,proposalActor(request),ingestedAt)});
       const validation=validateWorkspace(root,rs.map(record=>record.dir===rec.dir?{...recordForDir(root,temp),relDir:rec.relDir}:record));
       if(validation.errors.length)fail(`Invalid proposal: ${validation.errors.join('; ')}`);
     }else{
-      const normalized=normalizedCandidate({dir:temp,name:request.skill},{category:proposalCategory(request),prov:proposalProvenance(request),tpl:manifestTemplate()});
-      try{dir=candidateUnit({dir:temp,name:request.skill},normalized).dir;fs.cpSync(dir,path.join(temp,'normalized'),{recursive:true});}
+      const normalized=normalizedCandidate({dir:sourceDir,name:request.skill},{category:proposalCategory(request),prov:proposalProvenance(request),tpl:manifestTemplate(),ingestedAt});
+      try{dir=candidateUnit({dir:sourceDir,name:request.skill},normalized).dir;fs.cpSync(dir,path.join(temp,'normalized'),{recursive:true});}
       finally{fs.rmSync(normalized,{recursive:true,force:true});}
       dir=path.join(temp,'normalized');
     }
-    return {temp,dir,rec,entries,version,unit:inspectSkill(dir,request.skill)};
+    return {temp,dir,sourceDir,rec,entries,version,ingestedAt,originalHash,unit:inspectUnit({dir,name:request.skill})};
   }catch(error){fs.rmSync(temp,{recursive:true,force:true});throw error;}
 }
 
 // Only called with the candidate prepared under writeRequestDecision's still-held writer lock.
-function applyProposal(request,opts,prepared){
-  const {dir,rec,entries,version,unit}=prepared;
+function applyProposal(request,opts,prepared,acceptance){
+  const {dir,sourceDir,rec,entries,version,ingestedAt,originalHash,unit}=prepared;
   const guard=proposalScanGuard(unit,opts);if(guard.errors.length)fail(guard.errors[0].message);
   const installed=scanHarnessInstallations().has(request.skill);
   if(!rec){
-    const [staged]=stageUnits([{dir,name:request.skill}],{
+    const [staged]=stageUnits([{dir:sourceDir,reviewDir:dir,name:request.skill}],{
       category:proposalCategory(request),tpl:manifestTemplate(),rs:records(),provenance:proposalProvenance(request),
-      ledgerOrigin:'agent-proposal',idPrefix:'request',idSource:request.id,scanOptions:proposalScanOptions(opts)
+      ledgerOrigin:'agent-proposal',idPrefix:'request',idSource:request.id,ingestedAt,scanOptions:proposalScanOptions(opts),
+      acceptance:acceptance?{...acceptance,hashes:new Map([[unit.name,exactScanHash(dir)]])}:null
     });
-    return {target:staged.targetRel,files:entries.map(([rel])=>rel),new_skill:true,lifecycle:'in-progress',installed_copies_older:installed};
-  }
-  const files=[...new Set([...entries.map(([rel])=>rel),'SKILL.md','skill.yaml'])],backups=new Map();
-  for(const rel of files){
-    const dest=path.join(rec.dir,...rel.split('/'));assertUnlinkedPath(dest);
-    backups.set(rel,fs.existsSync(dest)?fs.readFileSync(dest):null);
+    return {target:staged.targetRel,files:entries.map(([rel])=>rel),new_skill:true,lifecycle:'inbox',installed_copies_older:installed};
   }
   assertManifestCurrent(rec);
   // External editors do not take our lock. Retained paths must still be safe,
@@ -156,25 +165,39 @@ function applyProposal(request,opts,prepared){
     if(entry.isSymbolicLink())fail('Links and junctions are blocked');
     assertUnlinkedPath(file);
   },{maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH,skip:entry=>['node_modules','.git','__pycache__'].includes(entry.name)||entry.name.endsWith('.pyc')});
-  if(bundleHash(rec.dir)!==rec.contentSha256)fail('Proposal source changed meanwhile; preview again');
-  let manifestApplied=false;
-  try{
-    for(const rel of files){
-      const dest=path.join(rec.dir,...rel.split('/'));fs.mkdirSync(path.dirname(dest),{recursive:true});
-      if(rel==='skill.yaml'){writeManifest(rec,loadRecord(dir).manifest,proposalActor(request));manifestApplied=true;}
-      else atomicWriteFile(dest,fs.readFileSync(path.join(dir,...rel.split('/'))));
-    }
-    recordScans([inspectSkill(rec.dir,request.skill)]);
-  }catch(error){
-    for(const [rel,bytes] of backups){
-      if(rel==='skill.yaml'&&!manifestApplied)continue;
-      const dest=path.join(rec.dir,...rel.split('/'));
-      if(bytes===null)fs.rmSync(dest,{force:true});
-      else if(rel==='skill.yaml')writeManifest(recordForDir(root,rec.dir),bytes.toString('utf8'),undefined,{stamp:false});
-      else atomicWriteFile(dest,bytes);
-    }
-    throw error;
+  const manifest=loadRecord(dir).manifest;
+  manifest.provenance_meta=withScanFingerprint(manifest.provenance_meta,unit);
+  delete manifest.provenance_meta.reviewed.approved_at;
+  if(acceptance)manifest.provenance_meta.reviewed.approved_at=acceptance.approved_at;
+  const nextManifest=stampManifest(manifest,proposalActor(request),ingestedAt);
+  writeManifest(loadRecord(dir),nextManifest,undefined,{stamp:false});
+  const approvals=acceptance?findingsApprovals(unit,acceptance):[];
+  if(exactScanHash(rec.dir)!==originalHash){
+    const error=batchError('plan-stale','Proposal source changed meanwhile; preview again.','Preview the proposal again.',{skill:request.skill});
+    throw Object.assign(new Error(error.message),error);
   }
+  const stagingRoot=path.join(root,'private','local','swaps');
+  assertUnlinkedPath(stagingRoot);
+  const files=new Set([...entries.map(([relative])=>relative),'SKILL.md','skill.yaml']);
+  replaceDirectoryFromCopy({
+    source:dir,destination:rec.dir,stagingRoot,readRoot:root,
+    copy(source,destination){
+      fs.cpSync(rec.dir,destination,{recursive:true,verbatimSymlinks:true});
+      for(const relative of files){
+        const target=path.join(destination,...relative.split('/'));
+        assertUnlinkedPath(target);
+        fs.mkdirSync(path.dirname(target),{recursive:true});
+        fs.copyFileSync(path.join(source,...relative.split('/')),target);
+      }
+    },
+    beforeSwap(){
+      if(exactScanHash(rec.dir)!==originalHash)throw Object.assign(new Error('Proposal source changed meanwhile; preview again.'),{code:'plan-stale'});
+    },
+    afterSwap(){
+      recordScans([inspectSkill(rec.dir,request.skill)]);
+      for(const approval of approvals)opsAppend(approval);
+    }
+  });
   return {target:rec.relDir,files:entries.map(([rel])=>rel),new_skill:false,lifecycle:rec.manifest.lifecycle,version_from:String(rec.manifest.version),version_to:version,installed_copies_older:installed};
 }
 
@@ -194,10 +217,10 @@ function readApprovalScan(request,opts){
   finally{fs.rmSync(prepared.temp,{recursive:true,force:true});}
 }
 
-function preparedApprovalScan({rec,unit},opts){
+function preparedApprovalScan({rec,unit,originalHash},opts){
   // Bind the source read during preparation, not a later external edit.
   // An absent marker makes a concurrently created Skill invalidate the preview.
-  const units=[{...unit,hash:rec?planReference('proposal-workspace',{bundle:rec.contentSha256,manifest:rec.manifestSha256||sha256(rec.manifestText)}):'absent'}];
+  const units=[{...unit,hash:rec?planReference('proposal-workspace',{exact:originalHash}):'absent'}];
   return {units,review:scanReview(units,proposalScanOptions(opts))};
 }
 
@@ -244,12 +267,15 @@ export function writeRequestDecision(id,decision,answers=[],reason='',opts={}){
     if(decision==='approved'&&isProposal(request))prepared=prepareProposal(request);
     const {units,review}=prepared?preparedApprovalScan(prepared,opts):decision==='approved'?approvalScan(request,opts):{units:[],review:scanReview([],opts)};
     const guard=decision==='approved'&&isProposal(request)?proposalScanGuard(units[0],opts):{errors:[],warnings:[]};
-    checkPlanReference(opts,requestDecisionRef(id,decision,text,answers,reason,units[0]?.hash,opts.allowFindings));
+    const planRef=requestDecisionRef(id,decision,text,answers,reason,units[0]?.hash,opts.allowFindings);
+    checkPlanReference(opts,planRef);
     if(review.errors.length)throw Object.assign(new Error(review.errors.map(error=>error.message).join('; ')),{code:review.errors[0].code});
     if(guard.errors.length)throw Object.assign(new Error(guard.errors[0].message),{code:guard.errors[0].code,hint:'review or supply --allow-findings <reason>'});
     // Files first, decision second: a failed apply leaves the request pending and retryable.
-    const applied=decision==='approved'&&isProposal(request)?applyProposal(request,opts,prepared):null;
-    const d=applyDecision(request,decision,{answers,decided_by:'workspace-owner',reason});
+    const acceptance=prepared?.unit.scan.summary.high&&opts.allowFindings!==undefined?
+      {command:'requests approve',plan_ref:planRef,approved_at:nowIso()}:null;
+    const applied=prepared?applyProposal(request,opts,prepared,acceptance):null;
+    const d={...applyDecision(request,decision,{answers,decided_by:'workspace-owner',reason}),...opts.decisionFields};
     if(applied&&opts.allowFindings!==undefined)d.findings_override=String(opts.allowFindings).trim();
     atomicWriteFile(path.join(REQUESTS_DIR(),id+'.json'),JSON.stringify(d,null,2));
     // Resolved requests free pending slots; their filenames retain the daily quota.
@@ -262,6 +288,59 @@ export function writeRequestDecision(id,decision,answers=[],reason='',opts={}){
     try{if(prepared)fs.rmSync(prepared.temp,{recursive:true,force:true});}
     finally{try{workspaceLock?.release();}finally{lock.release();}}
   }
+}
+
+const CLI=fileURLToPath(new URL('../skillctl.mjs',import.meta.url));
+function addInstall(args){
+  const run=spawnSync(process.execPath,[CLI,...args,'--json'],{cwd:root,env:{...process.env,PITBOX_ROOT:root,PITBOX_OUTPUT:'normal'},encoding:'utf8',timeout:15*60*1000,maxBuffer:64*1024*1024,shell:false});
+  try{return {status:run.status,result:JSON.parse(run.stdout)};}
+  catch{fail('The reviewed installation did not return a result. Preview the approval again.');}
+}
+// The owner's approval runs the reviewed add --install plan; High findings need --accept-findings here, never in the request (S8).
+async function approveInstallSource(pending,text,answers,opts){
+  const source=installSourceInput(pending.source),targets=pending.targets||[];
+  if(!source||!targets.length)fail('This install-source request has no valid GitHub source or targets; deny it.');
+  const args=['add',source,'--install',targets.join(','),...(opts.acceptFindings?['--accept-findings']:[])];
+  const {result:preview}=addInstall(args);
+  if(!preview.ok){
+    emitFailure('requests approve',preview.errors,{plan:preview.plan,warnings:preview.warnings});
+    if(!opts.json)for(const error of preview.errors)console.error(`${error.code}: ${error.message}${error.hint?'\nTIP: '+error.hint:''}`);
+    return;
+  }
+  const planRef=requestDecisionRef(pending.id,'approved',text,answers,opts.reason||'',preview.data.plan_ref,opts.acceptFindings?'accept-findings':null);
+  const request={id:pending.id,skill:pending.skill,action:pending.action,source,targets,reason:pending.reason};
+  const risky=preview.plan.filter(step=>step.will_skip==='scan-high').map(step=>step.target);
+  const findings=preview.warnings.filter(warning=>warning.type==='scan-finding'&&warning.severity==='high').map(({skill,rule,file,line})=>`  ${skill}: ${rule} ${file}:${line}`);
+  if(risky.length){
+    const error=batchError('scan-high',`${risky.length} Skill${risky.length===1?' has':'s have'} High findings: ${risky.join(', ')}.`,
+      'Review the findings. To install them, approve again with --accept-findings; otherwise deny the request.');
+    if(opts.json)return emitFailure('requests approve',[error],{plan:preview.plan,warnings:preview.warnings,data:{request}});
+    console.error([...findings,`BLOCK ${error.message}`,`TIP: ${error.hint}`].join('\n'));
+    process.exitCode=1;
+    return;
+  }
+  if(opts.yes&&opts.expect!==planRef)throw Object.assign(new Error('The approval plan changed.'),{code:'plan-stale',hint:'Preview the approval again and review the current plan.'});
+  const result={command:'requests approve',plan:preview.plan,warnings:preview.warnings,data:{plan_ref:planRef,request}};
+  const accept=opts.acceptFindings?' --accept-findings':'';
+  if(!opts.yes){
+    report(opts,result,[`Approve ${pending.id}: install ${source} in ${targets.join(', ')}.`,
+      ...preview.plan.filter(step=>['stage','install'].includes(step.type)).map(step=>`PLAN ${step.type}: ${step.target}`),
+      ...(opts.acceptFindings&&findings.length?['ACCEPT High findings for these bytes:',...findings]:[]),
+      `Next: pitbox requests approve ${pending.id}${accept} --yes --expect ${planRef}`]);
+    return;
+  }
+  const {status,result:applied}=addInstall([...args,'--yes','--expect',preview.data.plan_ref]);
+  const items=applied.data?.items||[];
+  if(status!==0||!applied.ok){
+    report(opts,{command:'requests approve',actions:applied.actions,errors:applied.errors.length?applied.errors:[batchError('failed','The installation did not finish.','Review the result and preview the approval again.')],warnings:applied.warnings,data:{request,items}},
+      applied.errors.map(error=>`${error.code}${error.skill?' '+error.skill:''}: ${error.message}`));
+    process.exitCode=1;
+    return;
+  }
+  const installed=items.filter(item=>item.status==='succeeded').map(item=>item.skill);
+  const {decision:d}=writeRequestDecision(pending.id,'approved',answers,opts.reason||'',{decisionFields:{installed}});
+  report(opts,{command:'requests approve',actions:[{type:'decision',target:pending.id,result:d.status},...applied.actions],warnings:applied.warnings,data:{request:d,items}},
+    [`PASS ${pending.id} -> approved`,`PASS installed ${installed.length} Skill${installed.length===1?'':'s'} from ${source} in ${targets.join(', ')}.`]);
 }
 
 export async function requestsCommand(sub,rest,opts){
@@ -325,11 +404,18 @@ export async function requestsCommand(sub,rest,opts){
     if(pending.status!=='pending')fail(`request ${id} is already ${pending.status}`);
     if(sub==='approve'&&pending.action==='unsync'&&!pending.targets?.length)fail('Ask the agent to re-request with targets; reject this request.');
     const answers=String(opts.answers||'').split(',').map(x=>x.trim()).filter(Boolean);
+    if(sub==='approve'&&pending.action==='install-source')return approveInstallSource(pending,text,answers,opts);
+    if(opts.acceptFindings)fail('--accept-findings applies only to install-source requests.');
     const decision=sub==='approve'?'approved':'denied';
     const proposal=sub==='approve'&&isProposal(pending);
     const {units,review}=sub==='approve'?approvalScan(pending,opts):{units:[],review:scanReview([],opts)};
     const guard=proposal?proposalScanGuard(units[0],opts):{errors:[],warnings:[]};
     const mergedReview={...review,errors:[...review.errors,...guard.errors],warnings:[...review.warnings,...guard.warnings]};
+    if(proposal&&opts.allowFindings!==undefined&&opts.yes&&!opts.expect){
+      const error=batchError('plan-stale','Findings acceptance requires a reviewed proposal.',
+        'Preview the proposal with --allow-findings and apply with --yes --expect <plan_ref>.',{skill:pending.skill});
+      throw Object.assign(new Error(error.message),error);
+    }
     const planRef=requestDecisionRef(id,decision,text,answers,opts.reason||'',units[0]?.hash,opts.allowFindings);
     checkPlanReference(opts,planRef);
     const targets=pending.targets||[];
@@ -338,10 +424,10 @@ export async function requestsCommand(sub,rest,opts){
     let plan;
     if(proposal){
       const {rec,diff}=proposalDiff(pending);
-      const destination=rec?rec.relDir:`skills/in-progress/${proposalCategory(pending)}/${sanitizeFolder(pending.skill)}`;
+      const destination=rec?rec.relDir:`skills/inbox/${proposalCategory(pending)}/${sanitizeFolder(pending.skill)}`;
       plan=[{type:'apply',target:pending.skill,detail:rec
         ?`write ${diff.files.length} file(s) into ${rec.relDir} in place (lifecycle ${rec.manifest.lifecycle} unchanged)`
-        :`write ${diff.files.length} file(s) into ${destination} (new Skill, lifecycle in-progress)`,
+        :`write ${diff.files.length} file(s) into ${destination} (new Skill, lifecycle inbox)`,
         files:diff.files.map(file=>({path:file.path,status:file.status})),
         ...(units.length?scanFields(units[0]):{})},...projectionPlan];
     }else{
@@ -350,14 +436,14 @@ export async function requestsCommand(sub,rest,opts){
     const preview={command:'requests '+sub,plan,warnings:mergedReview.warnings,data:{plan_ref:planRef,request}};
     if(scanBlocked('requests '+sub,opts,mergedReview,plan,preview.data))return;
     if(await previewOrConfirm(opts,preview,`${sub} ${pending.action} ${pending.skill} (${id})?${review.question}`,review.lines)!=='apply')return;
-    const {decision:d,applied,warnings}=writeRequestDecision(id,decision,answers,opts.reason||'',opts);
+    const {decision:d,applied,warnings}=writeRequestDecision(id,decision,answers,opts.reason||'',{...opts,yes:true,expect:planRef});
     const lines=[`PASS ${id} -> ${d.status}${answers.length?` (answers: ${answers.join(' | ')})`:''}`];
     const actions=[{type:'decision',target:id,result:d.status}];
     let data={request:d};
     if(applied){
       actions.push({type:'apply',target:pending.skill,result:`${applied.files.length} file(s) written into ${applied.target}`});
       data={request:d,applied:{...applied}};
-      lines.push(`PASS ${pending.skill}: ${applied.files.length} file(s) written into ${applied.target}${applied.new_skill?' (new Skill, lifecycle in-progress)':` (in place, lifecycle ${applied.lifecycle} unchanged)`}`);
+      lines.push(`PASS ${pending.skill}: ${applied.files.length} file(s) written into ${applied.target}${applied.new_skill?' (new Skill, lifecycle inbox)':` (in place, lifecycle ${applied.lifecycle} unchanged)`}`);
       if(applied.version_to&&applied.version_to!==applied.version_from)lines.push(`PASS ${pending.skill}: version ${applied.version_from} -> ${applied.version_to}`);
       if(applied.installed_copies_older){data.notice='Installed copies are now older than the workspace; review them under Installations.';lines.push(data.notice);}
     }else if(sub==='approve'){

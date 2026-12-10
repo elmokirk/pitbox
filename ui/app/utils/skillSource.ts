@@ -1,5 +1,14 @@
 import type { RegistrySkill } from '#shared/types/pitbox'
 
+export function sourceLayerLabel(layer: unknown): string {
+  switch (layer) {
+    case 'internal': return 'Internal'
+    case 'official': return 'Official'
+    case 'external': return 'External'
+    default: return 'Unclassified source'
+  }
+}
+
 /** Only recorded HTTP origin URLs become links. Local paths and URL secrets stay hidden. */
 export function skillSource(skill: Pick<RegistrySkill, 'name' | 'origin' | 'origin_url'>): { label: string; repository?: string; href?: string } {
   let url: URL | undefined
@@ -22,7 +31,7 @@ export function skillSource(skill: Pick<RegistrySkill, 'name' | 'origin' | 'orig
   if (skill.origin === 'zip') return { label: 'ZIP archive' }
   if (skill.origin === 'harness-adoption' || skill.origin === 'directory') return { label: `${kind} · repository unknown` }
   if (skill.origin === 'github') return { label: 'Repository · URL not recorded' }
-  return { label: 'Origin not recorded' }
+  return { label: 'Source not recorded' }
 }
 
 export function filterBySource<T extends RegistrySkill>(rows: T[], query: string): T[] {

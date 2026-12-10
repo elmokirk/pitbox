@@ -1,10 +1,13 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
 import {atomicWriteFile,acquireLock} from './concurrency.mjs';
 import {sha256 as hash} from './hashing.mjs';
 
-const NAME=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+const NAME=/^[a-z0-9]+(?:-[a-z0-9]+)*$/,ID=/^pack_[a-f0-9]{16}$/;
+// Stable Pack identity: generated once on the first write that lacks it, kept across updates.
+const newId=()=>'pack_'+crypto.randomBytes(8).toString('hex');
 export function packName(value){if(!NAME.test(String(value||'')))throw new Error('Pack and member names must be kebab-case');return value;}
 function storePath(root){return path.join(root,'registry','packs.yaml');}
 export function readPacks(root){
@@ -14,7 +17,7 @@ export function readPacks(root){
   if(!stat.isFile()||stat.isSymbolicLink())throw new Error('Pack store must be a regular file');
   const text=fs.readFileSync(file,'utf8');
   const doc=YAML.parse(text);
-  if(doc?.schema_version!==1||!Array.isArray(doc.packs)||doc.packs.some(p=>!p||!NAME.test(p.name)||!Array.isArray(p.members)||p.members.some(m=>!NAME.test(m)))||new Set(doc.packs.map(p=>p.name)).size!==doc.packs.length)throw new Error('Invalid Pack store');
+  if(doc?.schema_version!==1||!Array.isArray(doc.packs)||doc.packs.some(p=>!p||!NAME.test(p.name)||p.id!==undefined&&!ID.test(p.id)||p.published!==undefined&&(typeof p.published!=='object'||p.published===null)||!Array.isArray(p.members)||p.members.some(m=>!NAME.test(m)))||new Set(doc.packs.map(p=>p.name)).size!==doc.packs.length)throw new Error('Invalid Pack store');
   return {packs:doc.packs,revision:hash(text)};
 }
 export function packPlan(root,action,name,{members,description}={},records=[]){
@@ -45,11 +48,27 @@ export function applyPack(root,action,name,input,records,expected){
     const plan=packPlan(root,action,name,input,records);
     if(!expected||expected!==plan.plan_ref)throw new Error('Pack plan changed; preview again');
     if(!plan.changed)return {pack:plan.pack,revision:plan.revision,changed:false};
-    const store=readPacks(root);
+    const store=readPacks(root),existing=store.packs.find(p=>p.name===name);
     const packs=store.packs.filter(p=>p.name!==name);
-    if(action!=='delete')packs.push(plan.pack);
-    packs.sort((a,b)=>a.name.localeCompare(b.name));
-    atomicWriteFile(storePath(root),YAML.stringify({schema_version:1,packs},{lineWidth:0}));
-    return {pack:plan.pack,revision:readPacks(root).revision};
+    if(action!=='delete')packs.push({name,id:existing?.id,...plan.pack,...(existing?.published?{published:existing.published}:{})});
+    writeStore(root,packs);
+    return {pack:readPacks(root).packs.find(p=>p.name===name)??plan.pack,revision:readPacks(root).revision};
+  }finally{lock.release();}
+}
+function writeStore(root,packs){
+  for(const pack of packs)pack.id??=newId();
+  packs.sort((a,b)=>a.name.localeCompare(b.name));
+  atomicWriteFile(storePath(root),YAML.stringify({schema_version:1,packs},{lineWidth:0}));
+}
+// Records a successful publication; the Pack keeps its id and members.
+export function recordPublished(root,name,published){
+  const lock=acquireLock(path.join(root,'registry','.packs.lock'));
+  if(lock.locked)throw new Error(`Pack store busy: ${lock.reason}`);
+  try{
+    const packs=readPacks(root).packs,pack=packs.find(p=>p.name===name);
+    if(!pack)throw new Error('Unknown Pack');
+    pack.published=published;
+    writeStore(root,packs);
+    return pack;
   }finally{lock.release();}
 }

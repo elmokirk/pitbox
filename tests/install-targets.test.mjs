@@ -1,5 +1,5 @@
 // per-harness install targets (claude-code, agents, pi, opencode,
-// cursor, github-copilot), availability by config folder, target-scoped removal,
+// cursor), availability by config folder, target-scoped removal,
 // double-visibility warnings and --replace-divergent with a bounded backup.
 import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import fs from 'node:fs';
@@ -15,7 +15,7 @@ const workspaces=[];
 beforeEach(()=>{vi.stubEnv('CLAUDE_CONFIG_DIR','');vi.stubEnv('XDG_CONFIG_HOME','');});
 afterEach(()=>{vi.unstubAllEnvs();for(const dir of workspaces.splice(0))fs.rmSync(dir,{recursive:true,force:true});});
 
-// Scratch home with the six harness folders empty; own config folders are
+// Scratch home with the five harness folders empty; own config folders are
 // created on demand so availability tests control them precisely.
 function home(){
   const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-targets-home-'));
@@ -25,10 +25,10 @@ function home(){
 function workspace(){
   const dir=createWorkspaceFixture();
   workspaces.push(dir);
-  fs.writeFileSync(path.join(dir,'registry','harnesses.yaml'),'harnesses:\n  codex: {enabled: true}\n  opencode: {enabled: true}\n  pi: {enabled: true}\n  cursor: {enabled: true}\n  github-copilot: {enabled: true}\n  claude-code: {enabled: true}\n');
+  fs.writeFileSync(path.join(dir,'registry','harnesses.yaml'),'harnesses:\n  codex: {enabled: true}\n  opencode: {enabled: true}\n  pi: {enabled: true}\n  cursor: {enabled: true}\n  claude-code: {enabled: true}\n');
   for(const name of ['sample-skill','sample-helper']){
     const file=path.join(dir,'skills','active','meta',name,'skill.yaml');
-    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]','targets: [codex, claude-code, opencode, pi, github-copilot, cursor]'));
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]','targets: [codex, claude-code, opencode, pi, cursor]'));
   }
   return dir;
 }
@@ -56,13 +56,12 @@ describe('install target resolution and availability',()=>{
     vi.stubEnv('CLAUDE_CONFIG_DIR','  custom-claude  ');
     vi.stubEnv('XDG_CONFIG_HOME','custom-xdg');
     const targets=Object.fromEntries(installTargets(base).map(target=>[target.id,target]));
-    expect(Object.keys(targets)).toEqual(['claude-code','agents','pi','opencode','cursor','github-copilot']);
+    expect(Object.keys(targets)).toEqual(['claude-code','agents','pi','opencode','cursor']);
     expect(targets['claude-code'].destination).toBe(path.resolve('custom-claude','skills'));
     expect(targets.agents.destination).toBe(path.join(base,'.agents','skills'));
     expect(targets.pi.destination).toBe(path.join(base,'.pi','agent','skills'));
     expect(targets.opencode.destination).toBe(path.resolve('custom-xdg','opencode','skills'));
     expect(targets.cursor.destination).toBe(path.join(base,'.cursor','skills'));
-    expect(targets['github-copilot'].destination).toBe(path.join(base,'.copilot','skills'));
     expect(ownTargetConfigDir('opencode',base)).toBe(path.resolve('custom-xdg','opencode'));
     vi.stubEnv('XDG_CONFIG_HOME','');
     expect(ownTargetDir('opencode',base)).toBe(path.join(base,'.config','opencode','skills'));
@@ -74,7 +73,7 @@ describe('install target resolution and availability',()=>{
     let targets=Object.fromEntries(installTargets(base).map(target=>[target.id,target]));
     expect(targets['claude-code'].available).toBe(true);
     expect(targets.agents.available).toBe(true);
-    for(const id of ['pi','opencode','cursor','github-copilot'])expect(targets[id].available,{id}).toBe(false);
+    for(const id of ['pi','opencode','cursor'])expect(targets[id].available,{id}).toBe(false);
     fs.mkdirSync(ownTargetConfigDir('pi',base),{recursive:true});
     fs.mkdirSync(ownTargetConfigDir('opencode',base),{recursive:true});
     targets=Object.fromEntries(installTargets(base).map(target=>[target.id,target]));
@@ -82,14 +81,14 @@ describe('install target resolution and availability',()=>{
     expect(targets.opencode.available).toBe(true);
     expect(targets.cursor.available).toBe(false);
     expect(targets.pi.visible_to).toEqual(['pi']);
-    expect(targets.agents.visible_to).toEqual(['codex','cursor','github-copilot','opencode','pi']);
+    expect(targets.agents.visible_to).toEqual(['codex','cursor','opencode','pi']);
     expect(targets.agents.label).toBe(`~/.agents/skills (General agents)`);
   });
   it('refuses an own target whose config folder is missing',()=>{
     const root=workspace(),homeDir=home(),run=cli2run(root,homeDir,runner(root));
     const result=run(['sync','sample-skill','--target','pi']);
     expect(result.status).not.toBe(0);
-    expect(result.body.errors[0].message).toContain('pi is not available');
+    expect(result.body.errors[0].message).toContain("Pi's own folder ~/.pi was not found");
     expect(fs.existsSync(ownTargetDir('pi',homeDir))).toBe(false);
   });
 });
@@ -112,7 +111,7 @@ describe('sync and deactivate on every target',()=>{
     const row=audit.skills.find(s=>s.name==='sample-skill');
     expect(row.targets.pi).toMatchObject({kind:'copy',visible_to:['pi'],drift:null});
     expect(row.targets.agents.kind).toBe('missing');
-    expect(audit.install_targets.map(t=>t.id)).toEqual(['claude-code','agents','pi','opencode','cursor','github-copilot']);
+    expect(audit.install_targets.map(t=>t.id)).toEqual(['claude-code','agents','pi','opencode','cursor']);
   });
   it('maps --target codex to the shared agents folder with a one-line note',()=>{
     const root=workspace(),homeDir=home(),run=cli2run(root,homeDir,runner(root));
@@ -298,9 +297,9 @@ describe('target safety and reviewed state',()=>{
 
 
 describe('all folder targets',()=>{
-  it.each(['claude-code','agents','pi','opencode','cursor','github-copilot'])('installs and removes only %s with plan approval',target=>{
+  it.each(['claude-code','agents','pi','opencode','cursor'])('installs and removes only %s with plan approval',target=>{
     const root=workspace(),homeDir=home(),run=cli2run(root,homeDir,runner(root));
-    if(['pi','opencode','cursor','github-copilot'].includes(target))fs.mkdirSync(ownTargetConfigDir(target,homeDir),{recursive:true});
+    if(['pi','opencode','cursor'].includes(target))fs.mkdirSync(ownTargetConfigDir(target,homeDir),{recursive:true});
     const preview=run(['sync','sample-skill','--target',target]);
     expect(preview.status,preview.stdout).toBe(0);
     expect(run(['sync','sample-skill','--target',target,'--yes','--expect',preview.body.data.plan_ref]).status).toBe(0);

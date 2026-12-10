@@ -1,13 +1,26 @@
 import { localOnly, WORKSPACE, PACKAGE_ROOT } from '../../utils/pitbox'
-import { probeAgentServer } from '../../utils/agentConnection'
+import { blockedProbe, probeAgentServer } from '../../utils/agentConnection'
 
-// Share concurrent checks; never spawn one process per parallel browser request.
 let pending: ReturnType<typeof probeAgentServer> | undefined
 export default defineEventHandler(async event => {
   localOnly(event, true)
-  const body = await readBody(event)
-  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) throw createError({ statusCode: 400, statusMessage: 'Probe accepts an empty JSON object only' })
-  if (!WORKSPACE) throw createError({ statusCode: 503, statusMessage: 'Start with pitbox ui from your workspace' })
-  if (!pending) pending = probeAgentServer(WORKSPACE, PACKAGE_ROOT).finally(() => { pending = undefined })
+  if (!/^application\/json(?:;|$)/i.test(getRequestHeader(event, 'content-type') ?? '')) {
+    setResponseStatus(event, 415)
+    return blockedProbe('agent-probe-content-type', 'The probe requires JSON.', 'Run Check local server from Connect agents.')
+  }
+  const body = await readBody(event).catch(() => null)
+  if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length) {
+    setResponseStatus(event, 400)
+    return blockedProbe('agent-probe-invalid-body', 'The probe accepts an empty JSON object only.', 'Run Check local server from Connect agents.')
+  }
+  if (!WORKSPACE) {
+    setResponseStatus(event, 503)
+    return blockedProbe('agent-probe-no-workspace', 'The local app has no workspace.', 'Start pitbox ui from your workspace and check again.')
+  }
+  if (!pending) {
+    pending = probeAgentServer(WORKSPACE, PACKAGE_ROOT)
+      .catch(() => blockedProbe('agent-probe-start', 'The local Pitbox server could not start.'))
+      .finally(() => { pending = undefined })
+  }
   return await pending
 })

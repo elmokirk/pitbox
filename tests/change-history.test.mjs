@@ -36,7 +36,7 @@ it('mirrors the recorded date without changing history on a metadata sync',()=>{
   writeManifest(record,{...record.manifest,provenance_meta:{ingested_at:'2025-01-02T12:00:00Z'}},'cli',{stamp:false});
   syncMirrors(recordForDir(root,dir));
   const before=fs.readFileSync(record.skillPath,'utf8');
-  expect(before).toContain('updated_at: 2025-01-02');
+  expect(before).toContain('pitbox_updated_at: "2025-01-02"');
   expect(before).not.toContain('updated_by');
   syncMirrors(recordForDir(root,dir));
   expect(fs.readFileSync(record.skillPath,'utf8')).toBe(before);
@@ -46,7 +46,7 @@ it('routes existing manifest mutations through the single writer; direct writes 
   const allowed=new Set([
     "scripts/commands/edit.mjs:fs.writeFileSync(path.join(candidate,'skill.yaml'),manifestDoc.toString());",
     "scripts/commands/ingest.mjs:atomicWriteFile(path.join(skillDir,'skill.yaml'),YAML.stringify(manifest,{lineWidth:0}));",
-    "scripts/commands/requests.mjs:writeYaml(path.join(temp,'skill.yaml'),{...rec.manifest,version});"
+    "scripts/commands/requests.mjs:writeYaml(path.join(temp,'skill.yaml'),withSafeOrigin({...rec.manifest,version}));"
   ]);
   const scan=directory=>fs.readdirSync(directory,{withFileTypes:true}).flatMap(entry=>entry.isDirectory()?scan(path.join(directory,entry.name)):[path.join(directory,entry.name)]);
   for(const file of scan(fileURLToPath(new URL('../scripts/',import.meta.url)))){

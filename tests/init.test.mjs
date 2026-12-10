@@ -58,7 +58,10 @@ describe('pitbox init',()=>{
     const sync=run(target,['sync','pitbox','--target','claude-code','--json'],home);
     expect(sync.status,sync.stdout).toBe(0);
     expect(json(sync).plan.length).toBeGreaterThan(0);
-    expect(fs.readdirSync(home)).toEqual([]);
+    // The only home write is the default-workspace pointer; no agent folder is touched.
+    expect(fs.readdirSync(home)).toEqual(['.config']);
+    expect(fs.readdirSync(path.join(home,'.config'))).toEqual(['pitbox']);
+    expect(JSON.parse(fs.readFileSync(path.join(home,'.config','pitbox','workspace.json'),'utf8'))).toEqual({workspace:target});
   },120000);
 
   it('defaults to ~/pitbox under --json and without a terminal, preserving preview-first writes',()=>{
@@ -70,7 +73,7 @@ describe('pitbox init',()=>{
     const noTty=run(base,['init','--yes'],home);
     expect(noTty.status,noTty.stdout+noTty.stderr).toBe(0);
     expect(fs.existsSync(path.join(home,'pitbox','registry','skills.yaml'))).toBe(true);
-    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.1.4'});
+    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.1.19'});
     expect(fs.readdirSync(base)).toEqual([]);
   },60000);
 

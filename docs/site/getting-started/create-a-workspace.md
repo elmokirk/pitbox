@@ -10,9 +10,9 @@ navigation:
 
 Install the CLI first using [Installation](installation.md). Creating an empty workspace does not install Skills in agents or fetch the sync installer.
 
-> `pitbox init [path]` turns an empty or new folder into a working Pitbox workspace in one step. It never writes into a harness.
+> `pitbox init [path]` turns an empty or new folder into a working Pitbox workspace in one step. It never writes into an agent.
 
-A workspace is the folder that holds your Skills, the registry and your settings. Every other command finds it from `PITBOX_ROOT` (must be a marked workspace), or by searching upward from the current directory for the `product: pitbox` marker, or from a marked `~/pitbox`, so you create it once and then work inside it.
+A workspace is the folder that holds your Skills, the registry and your settings. Every other command finds it from `PITBOX_ROOT` (must be a marked workspace), or by searching upward from the current directory for the `product: pitbox` marker, or from [the default workspace](../guide/workspaces.md#how-pitbox-finds-a-workspace) that `init` records, or from a marked `~/pitbox`. You create it once, and the CLI and your agents find it from any folder.
 
 ## Create it
 
@@ -34,11 +34,11 @@ pitbox init ./my-skills --yes --json
 Adopted Skills have no known upstream source, so **Check for updates** / `pitbox update --all` skips them until you [record a verified source URL and commit](../reference/adoption-selection.md#record-a-verified-upstream-source).
 
 In the local app, open **Skills → Inventory actions → Bring installed Skills**
-to select whole units before staging. Choose a source for divergent copies, compare
+to select whole units before importing. Choose a source for divergent copies, compare
 files, then review the strict scan and confirm the selected batch. See
 [Select installed sources](../reference/adoption-selection.md#select-sources-in-the-app).
 
-At the end of interactive init, Pitbox asks: `Found N Skills installed in your agents. Bring them into Pitbox as staged Skills now? [y/N]`. No is the default. Yes opens the `adopt --all` preview with scan findings and asks for confirmation again. Installed files stay untouched.
+At the end of interactive init, Pitbox asks: `Found N Skills installed in your agents. Bring them into Inbox now? [y/N]`. No is the default. Yes opens the `adopt --all` preview with scan findings and asks for confirmation again. Installed files stay untouched.
 
 Scripts choose `--adopt all|none` (default `none`). `--json` never prompts:
 
@@ -49,20 +49,20 @@ pitbox init ./another-workspace --adopt all --yes --json
 
 With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, `--adopt all --json` previews creation and adoption without writing. Review that preview and pass its `data.plan_ref` as `--expect PLAN_REF` on confirmation.
 
-You can stage installed Skills later in one reviewed batch:
+You can import installed Skills later in one reviewed batch:
 
 ```bash
 pitbox adopt --all --require-plan --json
 pitbox adopt --all --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
 ```
 
-Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch stages at most 500 Skills and reports `remaining`. Run it again for the next batch. Newly staged Skills have lifecycle `in-progress`; review before activation and installation.
+Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch imports at most 500 Skills and reports `remaining`. Run it again for the next batch. Review newly imported Skills in Inbox before activation and installation.
 
-Start with one to three Skills using `pitbox adopt` to list candidates and `pitbox adopt your-skill --require-plan --json` to preview one. Then use the batch for the rest. Adoption leaves every installed copy intact. Activation and sync are separate steps: choose only the install folders you intend to manage, rather than syncing the whole collection into every agent. General agents is shared by five supported harnesses; see [install targets](../how-to/install-targets.md).
+Start with one to three Skills using `pitbox adopt` to list your installed Skills and `pitbox adopt your-skill --require-plan --json` to preview one. Then use the batch for the rest. Adoption leaves every installed copy intact. Activation and sync are separate steps: choose only the install folders you intend to manage, rather than syncing the whole collection into every agent. General agents is shared by Codex, Grok Build, OpenCode and Pi; see [install targets](../how-to/install-targets.md).
 
 To leave problematic units out and choose reviewed divergent copies, first run
 `pitbox adopt --all --catalog --json`. Its early catalog includes nested member
-conflicts and per-source errors without normalizing every candidate. Then use
+conflicts and per-source errors without normalizing every installed copy. Then use
 [`--sources` for an explicit selected batch](../reference/adoption-selection.md).
 The selection preview runs the content scan; the catalog alone does not.
 
@@ -82,7 +82,7 @@ my-skills/
     `-- meta/pitbox/                # example: the pitbox operator Skill
 ```
 
-`registry/skills.yaml` and `REPO_MAP.md` come from the same generator as `pitbox registry build`, so `pitbox registry check` passes right away. Harness and library definitions come from the package defaults; copy one into `registry/` only when you want to change it.
+`registry/skills.yaml` and `REPO_MAP.md` come from the same generator as `pitbox registry build`, so `pitbox registry check` passes right away. Agent target and library definitions come from the package defaults; copy one into `registry/` only when you want to change it.
 
 The example Skill teaches an agent the current Pitbox commands, with a preview before every change. It is a normal governed Skill: edit it, deactivate it or delete it.
 
@@ -99,7 +99,7 @@ git add -A
 git commit -m "Initial Pitbox workspace"
 ```
 
-Then bring in more Skills with `pitbox ingest-from <source>` ([Quickstart](./quickstart.md)) and install them as shown in [Sync Skills](../how-to/sync-skills.md).
+Then bring in more Skills with `pitbox add <owner>/<repo>` or `pitbox ingest-from <source>` ([Quickstart](./quickstart.md); a whole repository is one Source) and install them as shown in [Sync Skills](../how-to/sync-skills.md).
 
 ## Existing folders
 
@@ -109,7 +109,7 @@ Then bring in more Skills with `pitbox ingest-from <source>` ([Quickstart](./qui
 ## Related pages
 
 - [Installation](./installation.md) for getting the `pitbox` command.
-- [Quickstart](./quickstart.md) for staging and syncing a real Skill.
+- [Quickstart](./quickstart.md) for importing and syncing a real Skill.
 - [Commands](../reference/commands.md) for every command and its flags.
-- [Core concepts](../guide/core-concepts.md) for registry versus harness.
+- [Core concepts](../guide/core-concepts.md) for workspace registry and agent folders.
 - [Troubleshooting](../how-to/troubleshoot.md) for `init` errors.

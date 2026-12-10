@@ -1,7 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {TextDecoder} from 'node:util';
+import YAML from 'yaml';
 import {loadWorkspace} from './workspace.mjs';
+import {isSkillName} from './skill-name.mjs';
 
 const MAX_FILES=512,MAX_DEPTH=8,TEXT_LIMIT=256*1024,IMAGE_LIMIT=1024*1024;
 const failure=message=>{throw new Error(message);};
@@ -37,12 +39,32 @@ function checked(context,target){
   return fs.lstatSync(real);
 }
 
+// The registry names each Skill's folder; a live manifest check confirms it before use.
+// This avoids a full workspace walk per file read (about a second with 500+ Skills).
+let registryCache=null;
+function registeredDir(workspace,name){
+  try{
+    const file=path.join(workspace,'registry','skills.yaml'),stat=fs.statSync(file);
+    const key=`${file}:${stat.mtimeMs}:${stat.size}`;
+    if(registryCache?.key!==key){
+      const paths=new Map();
+      for(const skill of YAML.parse(fs.readFileSync(file,'utf8'))?.skills??[])if(typeof skill?.name==='string'&&typeof skill.path==='string')paths.set(skill.name,paths.has(skill.name)?null:skill.path);
+      registryCache={key,paths};
+    }
+    const relative=registryCache.paths.get(name);
+    if(!relative)return null;
+    const dir=path.resolve(workspace,relative);
+    return YAML.parse(fs.readFileSync(path.join(dir,'skill.yaml'),'utf8'))?.name===name?dir:null;
+  }catch{return null;}
+}
+
 function canonical(root,name,{records}={}){
-  if(typeof name!=='string'||name.length>128||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name))failure('Invalid skill name');
+  if(!isSkillName(name))failure('Invalid skill name');
   try{
     if(fs.lstatSync(root).isSymbolicLink())failure('Linked workspace is blocked');
     const workspace=fs.realpathSync(root);
-    const matches=(records??loadWorkspace(workspace,{withBundleHashes:false})).filter(record=>record.manifest?.name===name);
+    const registered=records?null:registeredDir(workspace,name);
+    const matches=registered?[{dir:registered}]:(records??loadWorkspace(workspace,{withBundleHashes:false})).filter(record=>record.manifest?.name===name);
     if(matches.length!==1)failure(matches.length?'Skill name is ambiguous':'Skill not found');
     const bundle=path.resolve(matches[0].dir);
     if(!inside(path.join(workspace,'skills'),bundle)||same(path.join(workspace,'skills'),bundle))failure('Skill bundle unavailable');

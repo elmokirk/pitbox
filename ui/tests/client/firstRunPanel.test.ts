@@ -23,7 +23,7 @@ async function render(dismissed: boolean) {
 
 it('offers staged adoption and focuses Later by default', async () => {
   const { html, bringIn, onAdopt } = await render(false)
-  expect(html).toContain('Bring installed Skills into your workspace.')
+  expect(html).toContain('Bring 1 installed Skill into your workspace.')
   expect(html).toContain('Installed files stay untouched')
   expect(html).toContain('Later')
   expect(focus).toHaveBeenCalled()

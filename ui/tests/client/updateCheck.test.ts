@@ -23,7 +23,7 @@ afterEach(() => vi.unstubAllGlobals())
 async function render(component = UpdateCheckDialog, entries = skills) {
   const buttons: Record<string, () => unknown> = {}
   const app = createSSRApp(component as any, { skills: entries, open: true })
-  app.component('UModal', { setup: (_: unknown, { slots }: any) => () => h('div', [slots.body?.(), slots.footer?.()]) })
+  app.component('UModal', { setup: (_: unknown, { attrs, slots }: any) => () => h('div', attrs, [slots.body?.(), slots.footer?.()]) })
   app.component('UButton', { props: ['label'], setup: (p: any, { attrs, slots }: any) => { buttons[p.label] = attrs.onClick; return () => h('button', attrs, [p.label, slots.default?.()]) } })
   app.component('UBadge', { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
   app.component('UIcon', { render: () => h('i') })
@@ -38,7 +38,7 @@ it('explains no origins and never checks automatically', async () => {
 it('requires a deliberate check and explains network and progress', async () => {
   const fetch = vi.fn(() => new Promise(() => {})); vi.stubGlobal('$fetch', fetch)
   const { html, buttons } = await render()
-  expect(html).toContain('Checks the source repositories of 1 Skills with an upstream origin. Needs network; nothing is written.')
+  expect(html).toContain('Checks the source repositories of 1 Skills with a recorded Source. Needs network; nothing is written.')
   buttons['Check sources']!()
   expect(fetch).toHaveBeenCalledWith('/api/actions/preview', { method: 'POST', body: { intent: { kind: 'updateAll' } } })
   expect((await render()).html).toContain('Checking 1 sources...')
@@ -50,21 +50,27 @@ it('shows all current only when every source was checked', async () => {
   expect((await render()).html).not.toContain('All 1 Skills match')
 })
 it('shows changed files, versions, scans and copies backed up and re-synced', async () => {
-  mock.action.plan.value = plan([{ target: 'demo', changed: true, from_version: '1.0.0', added_files: 2, changed_files: 3, removed_files: 1, scan: clean, resync_backups: [{ target: 'pi', backup_dir: 'registry/_backups/demo/pi-placeholder' }] }]); mock.action.phase.value = 'ready'
+  mock.action.plan.value = plan([{ target: 'demo', changed: true, from_version: '1.0.0', added_files: 2, changed_files: 3, removed_files: 1, scan: clean, resync_backups: [{ target: 'pi', backup_dir: 'registry/_backups/demo/pi-placeholder' }] }, { type: 'projection', target: 'REPO_MAP.md' }]); mock.action.phase.value = 'ready'
   const { html } = await render()
-  for (const text of ['demo', '1.0.0', '+2', '~3', '-1', 'No findings', 'Pi', 'Back up and re-sync', 'Update 1 Skills']) expect(html).toContain(text)
+  for (const text of ['demo', '1.0.0', '+2', '~3', '-1', 'No findings', 'Pi', 'Back up and reinstall', '1 updates ready', '0 unchanged', '0 Inbox Skills not included', '1 installed copies to refresh', 'Update &amp; install Active']) expect(html).toContain(text)
 })
-it('keeps successful rows visible beside per-source clone errors and blocks apply', async () => {
-  mock.action.plan.value = plan([{ target: 'demo', changed: true }], { blocked: true, update: { total: 2, checked: 1, repos: [], errors: [{ code: 'clone-failed', message: 'git clone failed for https://github.com/example/unavailable' }] } }); mock.action.phase.value = 'ready'
-  const { html } = await render()
-  expect(html).toContain('demo'); expect(html).toContain('example/unavailable'); expect(html).toContain('Batch blocked')
-  expect(html).toMatch(/disabled[^>]*>Update 1 Skills/)
+it('keeps the healthy update actionable and shows the failed Skill and recovery', async () => {
+  const error = { code: 'clone-failed', skill: 'unavailable-skill', message: 'The source is unavailable.', hint: 'Check repository access and retry.' }
+  mock.action.plan.value = plan([{ target: 'demo', changed: true }], { items: [{ skill: error.skill, status: 'failed', error }], update: { total: 2, checked: 1, repos: [], errors: [error] } })
+  mock.action.phase.value = 'ready'
+  const { html, buttons } = await render()
+  for (const text of ['demo', error.skill, error.message, error.hint, error.code]) expect(html).toContain(text)
+  expect(html).not.toContain('Batch blocked')
+  expect(html).not.toMatch(/disabled[^>]*>Update &amp; install Active/)
+  const execute = vi.spyOn(mock.action, 'execute').mockResolvedValue(undefined)
+  buttons['Update & install Active']!()
+  expect(execute).toHaveBeenCalledOnce()
 })
 it('blocks high findings, shows the finding and CLI review commands without an override', async () => {
   mock.action.plan.value = plan([{ target: 'demo', changed: true, scan: { summary: { high: 1, medium: 0, low: 0 }, findings: [{ severity: 'high', rule: 'shell-pipe', file: 'setup.sh', line: 1, message: 'Unreviewed remote script' }] } }]); mock.action.phase.value = 'ready'
   const { html } = await render()
   for (const text of ['Batch blocked', 'Unreviewed remote script', 'pitbox update --all --check --json', '--allow-findings']) expect(html).toContain(text)
-  expect(html).toMatch(/disabled[^>]*>Update 1 Skills/)
+  expect(html).toMatch(/disabled[^>]*>Update &amp; install Active/)
 })
 it('retains session results, replaces them on a new check and shows the toolbar badge', async () => {
   const state = useUpdateCheck()
@@ -120,11 +126,11 @@ it('labels scan-high errors as security blocks and offers a copied per-Skill com
   expect(html).toContain('preview only')
   expect(html).not.toContain('pitbox update demo --allow-findings')
   expect(html).toContain('Resolve the security scan findings before updating this batch.')
-  expect(html).toMatch(/disabled[^>]*>Update 1 Skills/)
+  expect(html).toMatch(/disabled[^>]*>Update &amp; install Active/)
   await buttons['Copy update command for demo']!()
   expect(writeText).toHaveBeenCalledWith('pitbox update demo')
   const execute = vi.spyOn(mock.action, 'execute')
-  buttons['Update 1 Skills']!()
+  buttons['Update & install Active']!()
   expect(execute).not.toHaveBeenCalled()
 })
 
@@ -139,7 +145,7 @@ it('renders medium findings per Skill with severity badges and keeps a medium-on
   expect(html).toContain('1 medium hidden')
   expect(html).not.toContain('Review external endpoint')
   expect(html).not.toContain('Batch blocked')
-  expect(html).not.toMatch(/disabled[^>]*>Update 1 Skills/)
+  expect(html).not.toMatch(/disabled[^>]*>Update &amp; install Active/)
 })
 
 it('labels clone failures as source errors and enables a clean changed plan', async () => {
@@ -151,5 +157,25 @@ it('labels clone failures as source errors and enables a clean changed plan', as
   mock.action.plan.value = plan([{ target: 'demo', changed: true, scan: clean }])
   const { html } = await render()
   expect(html).toContain('No findings')
-  expect(html).not.toMatch(/disabled[^>]*>Update 1 Skills/)
+  expect(html).not.toMatch(/disabled[^>]*>Update &amp; install Active/)
+})
+
+it('summarizes the mixed update receipt after applying the reviewed changes', async () => {
+  const diagnostic = { skill: 'unavailable-skill', code: 'clone-failed', message: 'The source is unavailable.', hint: 'Check repository access and retry.' }
+  const applied = {
+    actions: [{ target: 'demo', result: 'updated' }], warnings: [], errors: [diagnostic],
+    data: { items: [{ skill: 'demo', status: 'succeeded' }, { skill: diagnostic.skill, status: 'failed', error: diagnostic }] }
+  }
+  vi.stubGlobal('$fetch', vi.fn().mockResolvedValueOnce(plan([{ target: 'demo', changed: true }])).mockResolvedValueOnce(applied))
+  await mock.action.preview({ kind: 'updateAll' })
+  await mock.action.execute()
+  const { html } = await render()
+  expect(html).toContain('Some Skills were updated')
+  expect(html).toContain('1 needs attention')
+  expect(html).not.toContain('Action failed')
+  expect(html).not.toContain('Check sources, review changes')
+  expect(html).not.toMatch(/>[^<]*(?:receipt|inventory|observed state)[^<]*</i)
+  expect(html).not.toContain('Refreshing your Skills list')
+  mock.action.progress.value = 'verifying'
+  expect((await render()).html).toContain('Refreshing your Skills list')
 })

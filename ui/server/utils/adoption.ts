@@ -113,7 +113,7 @@ export async function adoptionCompare(query: Record<string, unknown>, signal?: A
 
 }
 
-export function adoptionPreview(result: CliEnvelope) {
+export function adoptionPreview(result: CliEnvelope, acceptFindings = false) {
   const planRef = result.data?.plan_ref
   if (typeof planRef !== 'string' || !PLAN_REF_RE.test(planRef)) throw failure(502, 'CLI returned no verifiable adoption plan')
   const plan = result.plan.map(entry => {
@@ -121,8 +121,13 @@ export function adoptionPreview(result: CliEnvelope) {
     // Exact source locations belong to the catalog tooltips and protected comparison.
     const visible = { ...row }
     delete visible.source_path
-    return { ...visible, scan: scanForView(row.scan) }
+    const findingsOnly = (node: Record<string, any>): Record<string, any> => {
+      const scan = scanForView(node.scan, Infinity)
+      return { ...node, scan: scan && 'findings' in scan ? { ...scan, findings: scan.findings.map(finding => ({ ...finding, message: finding.message.replace(/[\p{Cc}]/gu, ' ') })) } : scan,
+        ...(Array.isArray(node.members) ? { members: node.members.map(findingsOnly) } : {}) }
+    }
+    return findingsOnly(visible)
   })
   const skipped = (result.data?.skipped || []).map((item: any) => ({ name: item.name, reason: item.reason }))
-  return { plan, warnings: result.warnings.filter((warning: any) => warning.type !== 'scan-finding'), plan_ref: planRef, blocked: !result.ok || result.errors.length > 0 || plan.some(row => row.scan && 'summary' in row.scan && row.scan.summary.high > 0), adoption: { adoptable: result.data?.selected || 0, skipped, remaining: result.data?.remaining || 0 } }
+  return { plan, warnings: result.warnings.filter((warning: any) => warning.type !== 'scan-finding'), plan_ref: planRef, blocked: !result.ok || result.errors.length > 0 || (!acceptFindings && plan.some(row => row.scan && 'summary' in row.scan && row.scan.summary.high > 0)), adoption: { adoptable: result.data?.selected || 0, skipped, remaining: result.data?.remaining || 0 } }
 }

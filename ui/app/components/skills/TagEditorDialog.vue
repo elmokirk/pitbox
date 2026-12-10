@@ -1,10 +1,10 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import type { RegistryResponse } from '#shared/types/pitbox'
 import ActionPlanDialog from '../actions/ActionPlanDialog.vue'
 import { useActionPlan } from '../../composables/useActionPlan'
 import { changedLabels, validateLabels, tagVocabulary, sessionTagVocabulary } from '../../utils/skillTags'
 import TagInput from './TagInput.vue'
-// Edit tags for one or many Skills: one row per Skill, plus "add to all"; one reviewed plan for every change.
 const props = defineProps<{ names: string[] }>()
 const open = defineModel<boolean>('open', { required: true })
 const emit = defineEmits<{ saved: [] }>()
@@ -58,7 +58,7 @@ watch(action.phase, (phase, previous) => { if (previous === 'finished' && phase 
     </template>
     <template #footer>
       <UButton label="Cancel" color="neutral" variant="outline" @click="open = false" />
-      <UButton :label="changes ? `Review changes (${Object.keys(changes).length})` : 'No changes yet'" :disabled="!changes" @click="changes && action.preview({ kind: 'editLabels', labels: changes })" />
+      <WorkspaceActionTooltip write v-slot="{ busy: operationBusy }"><UButton :label="changes ? `Review changes (${Object.keys(changes).length})` : 'No changes yet'" :disabled="operationBusy || !changes" @click="changes && action.preview({ kind: 'editLabels', labels: changes })" /></WorkspaceActionTooltip>
     </template>
   </UModal>
   <ActionPlanDialog :action="action" @back="action.cancel()" />

@@ -1,106 +1,178 @@
 #!/usr/bin/env node
+import {operationBusy,operationSummary,readOperations,readOperationState} from './lib/operations.mjs';
 import module from 'node:module';
 if(!process.env.NODE_DISABLE_COMPILE_CACHE)module.enableCompileCache?.();
 import {assertExternalWorkspace} from './lib/workspace-boundary.mjs';
-// pitbox CLI entry: argument parsing, command routing and the JSON failure envelope. Commands live in scripts/commands/.
 import path from 'node:path';
 import fs from 'node:fs';
 import os from 'node:os';
-import {NO_WORKSPACE_MESSAGE,PACKAGE_DIR,actionLock,emitFailure,fail,installerOverrideWarning,opsAppend,previewOrConfirm,printV,records,report,requireValidWorkspace,root,skill,yes} from './lib/cli/core.mjs';
-import {libraryMembers,loadWorkspace,parseSkill,publishAudit,syncMirrors,validateWorkspace} from './lib/workspace.mjs';
+import {redact} from './lib/redact.mjs';
+import {batchError,batchItem} from './lib/batch-receipt.mjs';
+import {NO_WORKSPACE_MESSAGE,PACKAGE_DIR,actionLock,emitFailure,fail,installerOverrideWarning,opsAppend,previewOrConfirm,printV,readPreview,records,report,requireValidWorkspace,root,skill,yes} from './lib/cli/core.mjs';
+import {legacyMetadataKeys,libraryMembers,loadWorkspace,parseSkill,publishAudit,syncMirrors,validateWorkspace} from './lib/workspace.mjs';
 import {CONNECT_CLIENTS,applyConnect,buildConnectPlan} from './lib/connect.mjs';
-import {emit,envelope} from './lib/json-envelope.mjs';
+import {configureCliOutput,emit,envelope} from './lib/json-envelope.mjs';
+import {briefEnvelope} from './lib/cli/brief.mjs';
+import {recordOperationDetail} from './lib/cli/operation-detail.mjs';
 import {HIDDEN_COMMANDS,printHelp,printVersion} from './lib/cli/help.mjs';
-import {installationScopes,syncVisibility,visibilityLine} from './lib/harness-paths.mjs';
-import {directoryIdentity,harnessAuditDirs,scanHarnessInstallations} from './lib/harness-paths.mjs';
+import {installationScopes,RETIRED_TARGET_ID,retiredTargetNotice,syncVisibility,withoutRetiredWarning,unknownInstallTargetIds,unsupportedTarget,canonicalTargetId,visibilityLine} from './lib/harness-paths.mjs';
+import {directoryIdentity,harnessAuditDirs,scanHarnessInstallations,zoneFolderOf} from './lib/harness-paths.mjs';
+import {withWorkspaceRead} from './lib/concurrency.mjs';
 import {skillFile,skillFiles} from './lib/skill-files.mjs';
+import {sourceOf} from './lib/source-id.mjs';
 import {inspectSkill,preserveScanReceipts,scanBlocked,scanFields,scanReview} from './lib/scan-state.mjs';
 
-import {configureScanDisplay,resetScanDisplay} from './lib/scan-report.mjs';
+import {configureScanDisplay,resetScanDisplay,withoutExcerpts} from './lib/scan-report.mjs';
 
 const raw=process.argv.slice(2);
+const acceptingFindings=raw.includes('--accept-findings');
+const redactAcceptedOutput=value=>redact(value,{hideUrls:true,untrusted:[process.env.PITBOX_ACTOR]});
 const args=raw.filter(x=>x!=='--yes');
-// main() reports failures as a JSON envelope on stdout when --json is active.
+const privateValueOptions=new Set(['--from','--url','--reason','--description','--answers','--custom','--allow-findings','--labels-map-file']);
+const untrustedInputs=[
+  process.env.PITBOX_ACTOR,
+  ...args.flatMap((arg,index)=>{
+    const [flag]=arg.split('=',1);
+    if(!privateValueOptions.has(flag))return [];
+    const input=arg===flag?args[index+1]:arg.slice(flag.length+1);
+    return input&&!input.startsWith('--')?[input]:[];
+  })
+];
+const redactCli=(value,{hideUrls=true}={})=>redact(value,{keepLocalPaths:true,hideUrls,untrusted:untrustedInputs});
+const sourceText=/(?:^|\.)(?:excerpt|skill_md_diff)(?:\[\])?$/;
+const diagnosticText=/(?:^|\.)(?:errors\[\]|error)(?:\.|$)/;
+const redactEnvelope=value=>redact(value,{
+  untrusted:untrustedInputs,
+  keepLocator:field=>!sourceText.test(field),
+  hideUntrusted:field=>sourceText.test(field)||diagnosticText.test(field)
+});
+const publicIntakeCommand=/^(?:add|ingest-from) https:\/\/github\.com\/[a-z\d-]+\/[a-z\d_.-]+$/i;
+const redactCliCommand=value=>redactCli(value,{hideUrls:!publicIntakeCommand.test(value)});
 let JSON_MODE=false;
-const booleanOptions=new Set(['json','yes','help','all','catalog','check','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin']);
-const valueOptions=new Set(['severity','sort','install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt']);
+const outputOptions=['json','brief','verbose'];
+const globalOptions=[...outputOptions,'yes','help'];
+const booleanOptions=new Set([...globalOptions,'all','catalog','activate','clean-inbox','check','public','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','selection-stdin','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin','effective','accept-findings']);
+const valueOptions=new Set(['progress','severity','sort','install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','labels-map-file','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt','project-dir','scope','source']);
 const restrictedOptions={
   update:new Set(['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings']),
   sync:new Set(['replace-divergent','target','no-interactive','expect','require-plan','strict','no-strict']),
-  'sync-all':new Set(['target','status','resume','max-batches','skills','expect','strict','no-strict']),
+  'sync-all':new Set(['target','status','resume','max-batches','skills','source','expect','strict','no-strict']),
   'deactivate-selected':new Set(['harness','skills','status','resume','expect','max-batches']),
   search:new Set(['all','library','layer','k']),
-  adopt:new Set(['all','catalog','sources','path','category','expect','require-plan','strict','no-strict']),
-  'ingest-from':new Set(['category','rename','strict','no-strict','expect','require-plan','skill'])
+  adopt:new Set(['all','verbose','catalog','sources','path','category','activate','expect','require-plan','strict','no-strict','accept-findings']),
+  'ingest-from':new Set(['category','rename','strict','no-strict','expect','require-plan','skill','accept-findings'])
 };
 const routeOptions={
   edit:['file','content-file','description','require-plan','expect','allow-findings'],
   ui:['port','host','no-open'],
-  version:[],init:['adopt','expect'],validate:[],status:[],doctor:['check-updates'],search:['all','library','layer','k'],
+  version:[],init:['adopt','expect'],validate:[],status:['all'],doctor:['check-updates','verbose'],search:['all','library','layer','k'],
   'metadata-sync':['all'],'registry build':['with-libraries','expect'],'registry check':[],'registry report':['all'],
-  sync:['replace-divergent','target','no-interactive','expect','require-plan','strict','no-strict'],'sync-all':['target','status','resume','max-batches','skills','expect','strict','no-strict'],
+  sync:['replace-divergent','target','no-interactive','expect','require-plan','strict','no-strict'],'sync-all':['target','status','resume','max-batches','skills','source','expect','strict','no-strict'],
   scan:['all','strict','no-strict'],
   diff:['target','path'],
   'deactivate-selected':['harness','skills','status','resume','expect','max-batches'],
   'library list':[],'library install':['strict','no-strict'],
-  'ops log':[],'ops clear':[],'publish-audit':[],
+  'ops log':[],'ops show':[],'ops clear':[],'publish-audit':[],
   'lab status':[],'lab setup':['force'],'lab doctor':[],
-  'ingest-from':['category','rename','strict','no-strict','expect','require-plan','skill'],update:['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings'],
-  add:['install','category','rename','strict','no-strict','expect','require-plan','skill'],
-  adopt:['all','catalog','sources','path','category','expect','require-plan','strict','no-strict'],'provenance list':['untagged','layer','origin','handle'],
-  'provenance set':['all','library','group','layer','origin','tool','handle','labels','labels-map','url','ref','custom','publication','expect'],
-  'settings show':[],'settings set':[],
-  'harness audit':['skill'],'harness sync':['align','target','skill','library','strict','no-strict'],deactivate:['harness','expect','require-plan'],activate:['expect'],
+  'ingest-from':['category','rename','strict','no-strict','expect','require-plan','skill','accept-findings'],update:['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings'],
+  add:['install','category','rename','strict','no-strict','expect','require-plan','skill','accept-findings'],
+  adopt:['all','verbose','catalog','sources','path','category','activate','expect','require-plan','strict','no-strict','accept-findings'],'provenance list':['untagged','layer','origin','handle'],
+  'provenance set':['all','library','group','layer','origin','tool','handle','labels','labels-map','labels-map-file','url','ref','custom','publication','expect'],
+  'settings show':['effective','project-dir'],'settings set':['scope','project-dir','expect'],
+  remove:['source','expect','require-plan'],
+  'harness audit':['skill','all'],'harness sync':['align','target','skill','library','strict','no-strict','expect'],deactivate:['harness','expect','require-plan'],activate:['expect','library','source','status','clean-inbox','selection-stdin','accept-findings'],
   'trigger-audit':['all','top','min-score','fail-on-conflicts','library','category'],'duplicate-audit':[],
   'audit report':['out'],'export product':['out','deny-terms'],
-  'requests list':['ttl'],'requests show':['diff'],'requests approve':['answers','reason','expect','require-plan','strict','no-strict','allow-findings'],'requests deny':['answers','reason','expect','require-plan'],'requests dedupe':[],
-  'pack list':[],'pack show':[],'pack create':['members','description','expect'],'pack update':['members','description','expect'],'pack delete':['expect'],
+  'requests list':['ttl'],'requests show':['diff'],'requests approve':['answers','reason','expect','require-plan','strict','no-strict','allow-findings','accept-findings'],'requests deny':['answers','reason','expect','require-plan'],'requests dedupe':[],
+  'pack list':[],'pack show':[],'pack create':['members','skills','description','expect'],'pack update':['members','skills','description','expect'],'pack delete':['expect'],
   'pack export':['out','owner','copy-external','allow-findings','check','expect','repo','license','deny-terms'],
+  'pack publish':['repo','host','public','copy-external','allow-findings','expect','license','deny-terms'],
   connect:['project','plugin'],
   'skill-files':[],'skill-file':['file']
 };
-const scanRoutes=['scan','adopt','ingest-from','add','update','sync','sync-all','harness sync','library install','pack export'];
+const scanRoutes=['scan','adopt','ingest-from','add','update','sync','sync-all','harness sync','library install','pack export','pack publish'];
 for(const route of scanRoutes){routeOptions[route].push('severity','sort');restrictedOptions[route]?.add('severity');restrictedOptions[route]?.add('sort');}
-const optionHelp=command=>HIDDEN_COMMANDS.has(command)?'pitbox help':`pitbox ${command} --help`;
+for(const route of ['update','adopt','activate','sync-all','deactivate-selected']){
+  routeOptions[route].push('progress');
+  restrictedOptions[route]?.add('progress');
+}
+const documentedRoutes=new Set(Object.keys(routeOptions).map(route=>route.split(' ',1)[0]));
+const optionHelp=command=>documentedRoutes.has(command)&&!HIDDEN_COMMANDS.has(command)?`pitbox ${command} --help`:'pitbox help';
+function argumentError(command,message,code='invalid-arguments'){
+  if(!documentedRoutes.has(command))globalThis.__jsonCommand='unknown';
+  throw Object.assign(new Error(message),{code,hint:'Run '+optionHelp(command)+' for supported options and usage.'});
+}
 function validateRouteOptions(command,sub,options,tokens){
   const candidate=`${command} ${sub||''}`.trim();
   const route=Object.hasOwn(routeOptions,candidate)?candidate:command;
   const allowed=routeOptions[route];
-  if(scanRoutes.includes(route))configureScanDisplay(options);
+  if(options.progress!==undefined&&options.progress!=='jsonl')argumentError(command,'Use --progress jsonl.');
+  if(scanRoutes.includes(route)){
+    configureScanDisplay({...options,severity:options.severity??(options.fullOutput?'low':undefined),
+      sort:options.json&&['adopt','add','ingest-from'].includes(route)?'severity':options.sort});
+  }
   if(allowed){
     for(const token of tokens){
       if(!token.startsWith('--'))continue;
       const name=token.slice(2).split('=',1)[0];
-      if(!allowed.includes(name)&&!['json','yes','help'].includes(name))fail(`--${name} is not supported by ${route}. Run ${optionHelp(command)}.`);
+      if(!allowed.includes(name)&&!globalOptions.includes(name))argumentError(command,`--${name} is not supported by ${route}. Run ${optionHelp(command)}.`);
     }
   }
-  if(command==='adopt'&&options.path&&sub)fail('Choose an installed name or --path, not both.');
-  if(command==='adopt'&&options.all&&(sub||options.path||options.category))fail('Choose --all, an installed name, or --path, not a combination.');
-  if(command==='adopt'&&(options.catalog||options.sources!==undefined)&&!options.all)fail('--catalog and --sources require adopt --all.');
-  if(command==='adopt'&&options.catalog&&(options.sources!==undefined||options.yes||options.expect||options.strict||options.noStrict||options.requirePlan))fail('--catalog is discovery only; request a separate --sources preview before applying.');
-  if(command==='update'&&options.all&&sub)fail('Choose an update name or --all, not both.');
-  if(command==='sync-all'&&options.status&&(options.target||options.resume||options.maxBatches||options.skills||options.expect))fail('--status cannot be combined with target, resume or batch-limit options.');
-  if(command==='update'&&options.all&&(options.from||options.bump||options.restoreSnapshot))fail('update --all does not support a per-skill source, bump, or snapshot restore.');
+  if(options.acceptFindings&&(options.catalog||options.yes&&!options.expect)){
+    throw Object.assign(new Error('Findings acceptance requires a reviewed preview.'),{
+      code:'invalid-arguments',hint:'Preview with --accept-findings and apply with --yes --expect <plan_ref>. Leave out --catalog.'
+    });
+  }
+  if(command==='adopt'&&options.path&&sub)argumentError(command,'Choose an installed name or --path, not both.');
+  if(command==='adopt'&&options.verbose&&(options.path||options.all||sub))argumentError(command,'Use adopt --verbose only to list installed Skills.');
+  if(command==='adopt'&&options.activate){
+    if(options.all||(!sub&&!options.path))argumentError(command,'--activate requires an installed name or --path.');
+    if(options.acceptFindings)argumentError(command,'Adopt to the Inbox first, then accept findings with pitbox activate <name> --accept-findings.');
+    if(options.yes&&!options.expect)argumentError(command,'Preview adoption with --activate first, then apply with --yes --expect <plan_ref>.');
+  }
+  if(command==='adopt'&&options.all&&(sub||options.path||options.category))argumentError(command,'Choose --all, an installed name, or --path, not a combination.');
+  if(command==='adopt'&&(options.catalog||options.sources!==undefined)&&!options.all)argumentError(command,'--catalog and --sources require adopt --all.');
+  if(command==='adopt'&&options.catalog&&(options.sources!==undefined||options.yes||options.expect||options.strict||options.noStrict||options.requirePlan))argumentError(command,'--catalog is discovery only; request a separate --sources preview before applying.');
+  if(command==='update'&&options.all&&sub)argumentError(command,'Choose an update name or --all, not both.');
+  if(command==='sync-all'&&options.source!==undefined&&(options.skills!==undefined||options.resume))argumentError(command,'Choose --source or --skills, and start a new plan instead of --resume.');
+  if(command==='sync-all'&&options.status&&(options.target||options.resume||options.maxBatches||options.skills||options.source||options.expect))argumentError(command,'--status cannot be combined with target, resume or batch-limit options.');
+  if(command==='update'&&options.all&&(options.from||options.bump||options.restoreSnapshot))argumentError(command,'update --all does not support a per-skill source, bump, or snapshot restore.');
 }
 function parseArgs(argv,command){
   const rest=[]; const opts={};
   for(let i=0;i<argv.length;i++){
     const token=argv[i]==='-s'&&['add','ingest-from'].includes(command)?'--skill':argv[i];
+    if(/^-[hH]=/.test(token))argumentError(command,'The help switch takes no value.');
     if(token==='-h'||token==='-H'){opts.help=true;continue;}
     if(!token.startsWith('--')){rest.push(token);continue;}
     const separator=token.indexOf('=');
     const key=separator===-1?token:token.slice(0,separator);
     const inline=separator===-1?undefined:token.slice(separator+1);
     const name=key.slice(2);
-    if(command==='adopt'&&['sources','catalog'].includes(name)&&Object.hasOwn(opts,name))fail(`Duplicate --${name} option; submit one explicit selection.`);
-    if(!booleanOptions.has(name)&&!valueOptions.has(name))fail(`Unknown option --${name}. Run ${optionHelp(command)} for supported options.`);
-    if(restrictedOptions[command]&&!restrictedOptions[command].has(name)&&!['json','yes','help'].includes(name))fail(`--${name} is not supported by ${command}. Run ${optionHelp(command)}.`);
-    if(booleanOptions.has(name)&&inline!==undefined)fail(`--${name} is a switch; omit the value.`);
+    if(['add','ingest-from'].includes(command)&&name==='skill'&&Object.hasOwn(opts,'skill'))throw Object.assign(new Error('add and ingest-from take one --skill per call.'),
+      {code:'invalid-arguments',hint:'Use one --skill per call; to bring a whole Source use --install, then turn off what you do not need.'});
+    if(command==='adopt'&&['sources','catalog'].includes(name)&&Object.hasOwn(opts,name))argumentError(command,`Duplicate --${name} option; submit one explicit selection.`);
+    if(command==='activate'&&(!['library','source','expect','status','clean-inbox','selection-stdin','progress','accept-findings',...globalOptions].includes(name)||['library','source','status','clean-inbox','selection-stdin'].includes(name)&&Object.hasOwn(opts,name))){
+      argumentError(command,'Activation received an unsupported or duplicate option.');
+    }
+    if(!booleanOptions.has(name)&&!valueOptions.has(name))argumentError(command,/^[a-z-]{1,32}$/.test(name)?`Unknown option --${name}.`:'Unknown option.','failed');
+    // Adopt has no install option. Give users migrating from a retired target
+    // the same diagnostic as add before rejecting the option.
+    if(command==='adopt'&&name==='install'){
+      const unknown=unknownInstallTargetIds(String(inline??argv[i+1]??'').split(',').map(id=>id.trim()));
+      if(unknown.includes(RETIRED_TARGET_ID))throw unsupportedTarget(unknown);
+    }
+    if(restrictedOptions[command]&&!restrictedOptions[command].has(name)&&!globalOptions.includes(name))argumentError(command,`--${name} is not supported by ${command}. Run ${optionHelp(command)}.`);
+    if(booleanOptions.has(name)&&inline!==undefined)argumentError(command,`--${name} is a switch; omit the value.`);
     const value=booleanOptions.has(name)?true:inline!==undefined?inline:argv[++i];
     const emptyDescription=command==='pack'&&name==='description'&&value==='';
-    if(value===''&&!emptyDescription||value===undefined||typeof value==='string'&&value.startsWith('--'))fail(`--${name} requires a value.`);
-    opts[name]=value;
-    opts[name.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]=value;
+    const missingValue=value===''&&!emptyDescription||value===undefined||typeof value==='string'&&value.startsWith('--');
+    if(command==='activate'&&missingValue)argumentError(command,'An activation option requires a value.');
+    if(missingValue)argumentError(command,`--${name} requires a value.`);
+    // Target lists accept agent-name aliases (grok-build) for their stable IDs.
+    const parsed=['target','install','harness'].includes(name)&&typeof value==='string'?value.split(',').map(id=>canonicalTargetId(id.trim())).join(','):value;
+    opts[name]=parsed;
+    opts[name.replace(/-([a-z])/g,(_,letter)=>letter.toUpperCase())]=parsed;
   }
   return {rest,opts};
 }
@@ -111,7 +183,8 @@ async function commandRouter(cmd,sub,argsRest,opts){
   if(cmd==='skill-files'||cmd==='skill-file'){
     globalThis.__jsonCommand=cmd;
     if(argsRest.length||opts.yes)fail(`Usage: pitbox ${cmd} <name>${cmd==='skill-file'?' --file <relative-path>':''} [--json]`);
-    const result=cmd==='skill-files'?skillFiles(root,sub):{data:skillFile(root,sub,opts.file),warnings:[]};
+    const result=withWorkspaceRead(root,()=>cmd==='skill-files'?skillFiles(root,sub):{data:skillFile(root,sub,opts.file),warnings:[]},sub);
+    Object.assign(result.data,readOperationState(root));
     report(opts,{command:cmd,...result},JSON.stringify(result,null,2));
     return;
   }
@@ -135,19 +208,46 @@ async function commandRouter(cmd,sub,argsRest,opts){
     return;
   }
   if(cmd==='status'){
+    const {warnings=[],...operations}=readOperations(root);
+    const current=operations.current_operation,last=operations.last_operation;
+    if(!opts.json){
+      if(current)console.log('Running: '+operationSummary(current));
+      else if(last&&['interrupted','partial','failed'].includes(last.status)){
+        const names=last.done_items.slice(0,5);
+        const more=last.done_items.length-names.length;
+        const done=names.length?' Done: '+names.join(', ')+(more?' +'+more+' more':'')+'.':'';
+        const next=last.recovery_command?' Next: '+last.recovery_command:' Next: preview your selection again.';
+        console.log('Last run '+last.status+': '+last.label+' stopped at '+last.done+'/'+last.total+'.'+done+next);
+      }
+      for(const warning of warnings)console.warn(warning.message);
+    }
     const rs=records();
     const v=validateWorkspace(root,rs);
-    const skills=rs.filter(r=>r.manifest?.name).map(r=>({name:r.manifest.name,version:String(r.manifest.version),lifecycle:r.manifest.lifecycle}));
+    const retirement=retiredTargetNotice(v);
+    const inventory=rs.filter(r=>r.manifest?.name).map(r=>({name:r.manifest.name,version:String(r.manifest.version),lifecycle:r.manifest.lifecycle,enabled:r.manifest.enabled!==false,source_id:sourceOf(r).source_id}));
+    const skills=readPreview(inventory,opts.all);
+    const remaining=inventory.length-skills.length;
+    const messages=readPreview(v.errors,opts.all);
+    const omittedErrors=v.errors.length-messages.length;
+    const omitted={...(remaining?{skills:remaining}:{}),...(omittedErrors?{errors:omittedErrors}:{})};
     if(v.errors.length)process.exitCode=1;
     if(opts.json){
-      const errors=v.errors.map(message=>({code:'validation-failed',message:String(message)}));
-      emit(envelope({command:'status',errors,data:{skills}}));
+      const errors=messages.map(message=>({code:'validation-failed',message:String(message)}));
+      emit(envelope({command:'status',errors,warnings:[...warnings,...(retirement?[retirement]:[])],data:{skills,...(Object.keys(omitted).length?{omitted}:{}),...operations,...(current?{operation_running:true}:{})}}));
       return;
     }
     console.log(`${'Skill'.padEnd(28)} ${'Version'.padEnd(10)} Lifecycle`);
-    for(const entry of skills)console.log(`${entry.name.padEnd(28)} ${entry.version.padEnd(10)} ${entry.lifecycle==='in-progress'?'staged':entry.lifecycle}`);
+    for(const entry of skills){
+      const state=entry.lifecycle==='active'&&!entry.enabled?'Off':entry.lifecycle;
+      console.log(`${entry.name.padEnd(28)} ${entry.version.padEnd(10)} ${state}`);
+    }
+    if(retirement)console.log(`WARN ${retirement.message}
+TIP: ${retirement.hint}`);
     if(v.errors.length){
-      printV(v);
+      if(opts.all)printV({...v,warnings:withoutRetiredWarning(v.warnings)});
+      else {
+        for(const message of messages)console.error('ERROR',message);
+      }
       const affected=rs.filter(record=>v.errors.some(error=>{
         const message=String(error),cyclePrefix='required dependency cycle: ';
         return message.startsWith(`${record.relDir}:`)||message.startsWith(`${record.relDir}/SKILL.md:`)||record.loadError?.message===error||
@@ -155,27 +255,33 @@ async function commandRouter(cmd,sub,argsRest,opts){
       })).length;
       console.log(`${affected} Skill${affected===1?' has':'s have'} errors; run pitbox validate`);
     }
+    if(omittedErrors)console.error(`Validation errors: Showing ${messages.length} of ${v.errors.length}. Use --all for every entry.`);
+    if(remaining)console.log(`Showing ${skills.length} of ${inventory.length}. Use --all for every entry.`);
     return;
   }
   if(['sync','sync-all','harness','library','pack'].includes(cmd)&&installerOverrideWarning)console.error(`WARN ${installerOverrideWarning}`);
   if(cmd==='doctor'){(await import('./commands/doctor.mjs')).doctorCommand(opts);return;}
   if(cmd==='metadata-sync'){
     const chosen=opts.all?records().filter(record=>record.manifest?.name):[skill(sub,records())];
-    const valid=[],errors=[],warnings=[];
+    const valid=[],plan=[],errors=[],warnings=[];
     for(const record of chosen){
       try{
         if(record.loadError)throw Object.assign(new Error(record.loadError.message),{code:record.loadError.code});
-        parseSkill(record.skillText,{file:`${record.relDir}/SKILL.md`});
+        const {frontmatter}=parseSkill(record.skillText,{file:`${record.relDir}/SKILL.md`});
+        const legacyKeys=legacyMetadataKeys(frontmatter.metadata,record.manifest);
+        plan.push({type:'mirror',target:record.manifest.name,...(legacyKeys.length?{
+          legacy_keys:legacyKeys,detail:`migrate ${legacyKeys.map(key=>`${key} → pitbox_${key}`).join(', ')}`
+        }:{})});
         valid.push(record);
       }catch(error){errors.push({code:error.code||'invalid-frontmatter',message:error.message});}
     }
     const {projectionPlan,refreshProjections}=await import('./commands/registry.mjs');
-    const preview={command:'metadata-sync',errors,plan:[...valid.map(record=>({type:'mirror',target:record.manifest.name})),...projectionPlan]};
+    const preview={command:'metadata-sync',errors,plan:[...plan,...projectionPlan]};
     if(errors.length)process.exitCode=1;
     if(await previewOrConfirm(opts,preview,`Mirror metadata for ${chosen.length} Skill(s)?`)!=='apply')return;
     const lock=actionLock();
     try{
-      preserveScanReceipts(valid,()=>{for(const record of valid)syncMirrors(record);});
+      preserveScanReceipts(valid,()=>{for(const record of valid)syncMirrors(record,{migrate:true});});
       if(!errors.length)refreshProjections(warnings);
     }finally{lock.release();}
     report(opts,
@@ -190,7 +296,6 @@ async function commandRouter(cmd,sub,argsRest,opts){
   if(cmd==='deactivate-selected'){await (await import('./commands/lifecycle.mjs')).deactivateSelectedCommand(opts);return;}
   if(cmd==='library'&&sub==='list'){
     const rs=records(),validation=validateWorkspace(root,rs);
-    // Declared libraries plus every library ID a Skill names (bundles such as your-library need no declaration).
     const ids=[...new Set([...Object.keys(validation.libraries),...rs.map(record=>record.manifest?.library).filter(Boolean)])].sort();
     const libraries=ids.map(id=>({id,active_members:libraryMembers(rs,id).length,description:validation.libraries[id]?.description||''}));
     const lines=libraries.map(library=>`${library.id.padEnd(16)} ${library.active_members} active  ${library.description}`);
@@ -198,7 +303,7 @@ async function commandRouter(cmd,sub,argsRest,opts){
     return;
   }
   if(cmd==='library'&&sub==='install'){
-    const {assertSyncEligible,resolveSyncTargets,syncSkillToHarnesses}=await import('./commands/sync.mjs');
+    const {assertSyncEligible,resolveSyncTargets,syncDestinationIdentities,syncSkillToHarnesses}=await import('./commands/sync.mjs');
     const {assessInstallTarget}=await import('./commands/harness.mjs');
     const id=argsRest[0],validation=validateWorkspace(root,records());
     requireValidWorkspace(validation,opts.json);
@@ -227,27 +332,47 @@ async function commandRouter(cmd,sub,argsRest,opts){
     const allWarnings=[...warnings,...membersReview.warnings];
     if(scanBlocked('library install',opts,{...membersReview,warnings:allWarnings},plan,{library:id,members:members.length,visibility:syncVisibility([...new Set(members.flatMap(member=>resolveSyncTargets(member,validation)))])}))return;
     const preview={command:'library install',plan,warnings:allWarnings,data:{library:id,members:members.length,visibility:syncVisibility([...new Set(members.flatMap(member=>resolveSyncTargets(member,validation)))])}};
+    const pending=members.flatMap(member=>{
+      const name=member.manifest.name;
+      const targets=plan.filter(entry=>['install','refresh'].includes(entry.type)&&entry.target.startsWith(`${name} -> `)).map(entry=>entry.harness);
+      return targets.map(target=>({member,target,expectedHash:scanned.find(unit=>unit.name===name).hash,
+        expectedDestinations:syncDestinationIdentities(name,[zoneFolderOf(target)])}));
+    });
     const lines=[visibilityLine(preview.data.visibility),...plan.map(entry=>`PLAN ${entry.type}: ${entry.target} (${entry.label})`),...warnings.map(warning=>`WARN ${warning.message}`),...membersReview.notableLines];
     if(await previewOrConfirm(opts,preview,`Install only the missing safe members of ${id}?${membersReview.question}`,lines)!=='apply')return;
     const actions=[],errors=[],appliedScanWarnings=[];
-    for(const member of members){
-      const targets=plan.filter(entry=>['install','refresh'].includes(entry.type)&&entry.target.startsWith(`${member.manifest.name} -> `)).map(entry=>entry.harness);
-      if(!targets.length)continue;
+    const items=plan.filter(entry=>entry.type.startsWith('skip')).map(entry=>{
+      const name=entry.target.split(' -> ')[0];
+      return batchItem({skill:name,target:entry.harness},'skipped',
+        batchError('library-conflicts','An existing copy needs review before installation.','Review the installed copy and preview Library installation again.',{skill:name}));
+    });
+    const completed=new Map();
+    for(const {member,target,expectedDestinations,expectedHash} of pending){
+      const skill=member.manifest.name;
       try{
-        const installed=await syncSkillToHarnesses(member,validation,targets,{command:'library install',exactTargets:true,jsonMode:!!opts.json,quietScan:true,scanOptions:opts});
-        if(installed){
-          actions.push({type:'install',target:member.manifest.name,result:'completed',observed:installed.observed});
-          appliedScanWarnings.push(...(installed.scanWarnings||[]));
-        }
-      }catch(error){errors.push({code:String(error.code||'').startsWith('scan-')?error.code:'library-install-failed',message:`${member.manifest.name}: ${error.message}`});if(!opts.json)console.error(`FAIL ${member.manifest.name}: ${error.message}`);}
+        const installed=await syncSkillToHarnesses(member,validation,[target],{command:'library install',exactTargets:true,jsonMode:!!opts.json,
+          confirmed:true,quietScan:true,scanOptions:opts,expectedDestinations,expectedHash});
+        completed.set(skill,[...(completed.get(skill)||[]),...installed.observed]);
+        appliedScanWarnings.push(...installed.scanWarnings);
+        items.push(batchItem({skill,target},'succeeded'));
+      }catch(error){
+        const code=error.code==='plan-stale'||String(error.code||'').startsWith('scan-')?error.code:'library-install-failed';
+        const diagnostic=batchError(code,error.hint?error.message:'Pitbox could not verify this installation.',
+          error.hint||'Check the affected copy and preview Library installation again.',{skill,source:target});
+        errors.push(diagnostic);
+        items.push(batchItem({skill,target},'failed',diagnostic));
+        if(!opts.json)console.error(`FAIL ${skill} -> ${target}: ${diagnostic.message}\nTIP: ${diagnostic.hint}`);
+      }
     }
+    for(const [target,observed] of completed)actions.push({type:'install',target,result:'completed',observed});
     const installFailures=errors.length;
-    if(warnings.length)errors.push({code:'library-conflicts',message:`${warnings.length} existing copies need review before installation`});
+    const verified=items.filter(item=>item.status==='succeeded').length;
+    if(warnings.length)errors.push(batchError('library-conflicts',`${warnings.length} existing copies need review before installation.`,'Review the affected copies and preview Library installation again.'));
     const seen=new Set();
     const envelopeWarnings=allWarnings.concat(appliedScanWarnings).filter(warning=>{const key=JSON.stringify(warning);if(seen.has(key))return false;seen.add(key);return true;});
     report(opts,
-      {command:'library install',actions,errors,warnings:envelopeWarnings,data:{library:id,members:members.length,visibility:syncVisibility([...new Set(members.flatMap(member=>resolveSyncTargets(member,validation)))])}},
-      `SUMMARY ${actions.length}/${members.length} member(s) installed, ${warnings.length} skipped for review, ${installFailures} install failure(s).`
+      {command:'library install',actions,errors,warnings:envelopeWarnings,data:{items,library:id,members:members.length,visibility:syncVisibility([...new Set(members.flatMap(member=>resolveSyncTargets(member,validation)))])}},
+      `SUMMARY ${verified}/${items.length} destinations installed, ${warnings.length} skipped for review, ${installFailures} install failure(s).`
     );
     if(errors.length)process.exitCode=1;
     return;
@@ -274,11 +399,37 @@ async function commandRouter(cmd,sub,argsRest,opts){
   if(cmd==='settings'&&sub==='set'){await (await import('./commands/settings.mjs')).settingsSet(argsRest[0],argsRest[1],opts);return;}
   if(cmd==='harness'&&sub==='audit'){(await import('./commands/harness.mjs')).harnessAuditCommand(opts);return;}
   if(cmd==='harness'&&sub==='sync'){await (await import('./commands/harness.mjs')).harnessSyncCommand(opts);return;}
+  if(cmd==='remove'){await (await import('./commands/remove.mjs')).removeCommand([sub,...argsRest].filter(arg=>arg!==undefined&&!String(arg).startsWith('--')),opts);return;}
   if(cmd==='deactivate'){await (await import('./commands/lifecycle.mjs')).deactivateCommand(sub,argsRest,opts);return;}
-  if(cmd==='activate'){await (await import('./commands/lifecycle.mjs')).activateCommand(sub,opts);return;}
+  if(cmd==='activate'){
+    const {activateBatchCommand,activationStatus}=await import('./commands/lifecycle.mjs');
+    if(opts.status!==undefined){
+      if(sub!==undefined||opts.library!==undefined||opts.source!==undefined||opts.cleanInbox||opts['selection-stdin']||opts.yes||opts.expect)argumentError(cmd,'Use --status with a receipt ID and no activation selection.');
+      activationStatus(opts);
+    }else{
+      let names=[sub,...argsRest].filter(name=>name!==undefined);
+      if(opts['selection-stdin']){
+        if(process.env.PITBOX_UI_BRIDGE!=='1')argumentError(cmd,'--selection-stdin is reserved for the UI bridge.');
+        if(names.length||opts.cleanInbox||opts.library!==undefined||opts.source!==undefined)argumentError(cmd,'Use one activation selection.');
+        const chunks=[];
+        let size=0;
+        for await(const chunk of process.stdin){
+          size+=chunk.length;
+          if(size>2*1024*1024)argumentError(cmd,'Activation selection exceeds the 2 MiB size limit.');
+          chunks.push(chunk);
+        }
+        try{names=JSON.parse(Buffer.concat(chunks).toString('utf8'));}
+        catch{argumentError(cmd,'Send a JSON array of Skill names.');}
+        if(!Array.isArray(names)||!names.length||!names.every(name=>typeof name==='string'))argumentError(cmd,'Send a nonempty JSON array of Skill names.');
+      }
+      await activateBatchCommand(names,opts);
+    }
+    return;
+  }
   if(cmd==='trigger-audit'){(await import('./commands/audits.mjs')).triggerAuditCommand(sub,opts);return;}
   if(cmd==='duplicate-audit'){(await import('./commands/audits.mjs')).duplicateAuditCommand(sub,argsRest,opts);return;}
   if(cmd==='requests'){await (await import('./commands/requests.mjs')).requestsCommand(sub,argsRest,opts);return;}
+  if(cmd==='pack'&&sub==='publish'){await (await import('./commands/pack-publish.mjs')).packPublishCommand(argsRest[0],argsRest.slice(1),opts);return;}
   if(cmd==='pack'&&sub==='export'){await (await import('./commands/pack-export.mjs')).packExportCommand(argsRest[0],argsRest.slice(1),opts);return;}
   if(cmd==='pack'){await (await import('./commands/sync.mjs')).packCommand(sub,argsRest,opts);return;}
   if(cmd==='audit'&&sub==='report'){(await import('./commands/audits.mjs')).auditReportCommand(opts);return;}
@@ -325,8 +476,31 @@ async function commandRouter(cmd,sub,argsRest,opts){
 }
 async function main(){
   resetScanDisplay();
-  const [cmd,...tokens]=args[0]==='--json'&&args.length===1?[undefined,'--json']:args;
-  if(raw.includes('--json')){JSON_MODE=true;globalThis.__jsonCommand=cmd==='lab'&&tokens[0]&&!tokens[0].startsWith('--')?'lab '+tokens[0]:cmd||'unknown';}
+  const [cmd,...tokens]=args.length&&args.every(token=>/^--(?:json|brief|verbose)(?:=|$)/.test(token))?[undefined,...args]:args;
+  const hasOutput=flag=>raw.some(token=>token===`--${flag}`||token.startsWith(`--${flag}=`));
+  const legacyVerbose=['doctor','adopt'].includes(cmd)&&hasOutput('verbose')&&process.env.PITBOX_OUTPUT===undefined;
+  const level=hasOutput('json')?'json':hasOutput('verbose')&&!legacyVerbose?'verbose':hasOutput('brief')?'brief':process.env.PITBOX_OUTPUT||'normal';
+  JSON_MODE=['json','brief','verbose'].includes(level);
+  globalThis.__jsonCommand=cmd==='lab'&&tokens[0]&&!tokens[0].startsWith('--')?'lab '+tokens[0]:cmd||'status';
+  const redactOutput=acceptingFindings?redactAcceptedOutput:redactEnvelope;
+  // The UI bridge renders excerpts for people; every other JSON reader gets locations only.
+  const format=process.env.PITBOX_UI_BRIDGE==='1'&&process.env.PITBOX_ACTOR==='pitbox-ui'?redactOutput:value=>redactOutput(withoutExcerpts(value));
+  let all=false;
+  configureCliOutput(format,(raw,display,{op,saved}={})=>{
+    if(level!=='brief')return {value:display()};
+    let full=format(raw);
+    if(!full.ok){
+      process.exitCode||=1;
+      if(!saved&&!full.errors[0]?.hint){
+        const [error={}]=full.errors;
+        full={...full,errors:[{...error,hint:'Check workspace access, then try again or repeat with --verbose.'}]};
+      }
+    }
+    return {value:briefEnvelope(full,{all,op}),compact:true};
+  },(raw,format)=>recordOperationDetail(raw,format,{logFailures:level==='brief'||level==='verbose'}));
+  const invalidGlobalSwitch=raw.find(token=>/^--(?:json|brief|verbose|yes|help)=/.test(token)||token===cmd&&/^(?:--version|-[hHv])=/.test(token));
+  if(invalidGlobalSwitch)argumentError(cmd,`${invalidGlobalSwitch.split('=',1)[0]} is a switch; omit the value.`);
+  if(!['json','brief','normal','verbose'].includes(level))argumentError(cmd,'PITBOX_OUTPUT must be brief, normal or verbose.');
   if(cmd==='lab'&&!tokens.includes('--help'))(await import('./commands/lab.mjs')).requireSkillLabEngine();
   if(cmd==='lab'&&(await import('./commands/lab.mjs')).SKILL_LAB_BRANCHES.has(tokens[0])&&!tokens.includes('--help')){
     // Forward the raw tokens: engine branches such as improve/reflect take their own --yes.
@@ -336,9 +510,23 @@ async function main(){
   }
   const {rest:positionals,opts}=parseArgs(tokens,cmd);
   const [sub,...commandArgs]=positionals;
+  all=Boolean(opts.all);
+  opts.json=JSON_MODE;
+  opts.fullOutput=level==='verbose'||level==='json'&&opts.verbose;
+  if(level==='verbose'&&(cmd==='doctor'||cmd==='adopt'&&!sub&&!opts.path&&!opts.all))opts.verbose=true;
   opts.yes=yes;
-  if(opts.json)globalThis.__jsonCommand=!cmd?'status':['skill-files','skill-file','search'].includes(cmd)?cmd:cmd+(sub?` ${sub}`:'');
+  if(opts.progress==='jsonl'){
+    // Reserve stderr for JSONL: machine mode keeps warnings as JSON lines, human mode moves them to stdout.
+    console.error=console.warn=opts.json?(...args)=>process.stderr.write(JSON.stringify({type:'warning',message:args.join(' ')})+'\n'):console.log.bind(console);
+  }
   validateRouteOptions(cmd,sub,opts,tokens);
+  if(opts.progress&&(
+    cmd==='activate'?(opts.status||(!opts.cleanInbox&&!opts['selection-stdin']&&opts.library===undefined&&opts.source===undefined&&positionals.length<2)):
+    cmd==='update'?(!opts.all||opts.check||!opts.yes):
+    cmd==='adopt'?(!opts.all||opts.catalog):
+    opts.status
+  ))argumentError(cmd,'Use --progress jsonl with a batch apply.');
+  if(opts.json)globalThis.__jsonCommand=!cmd?'status':opts.acceptFindings||['skill-files','skill-file','search','activate'].includes(cmd)?cmd:[cmd,['add','ingest-from'].includes(cmd)?(await import('./lib/input-normalizer.mjs')).intakeSourceForOutput(sub):sub].filter(Boolean).join(' ');
   const productExport=cmd==='export'&&sub==='product';
   const workspaceCandidate=root||process.env.PITBOX_ROOT||process.cwd();
   if(!productExport&&(!cmd||!['help','-h','-H','--help','--version','-v','version','init','doctor','lab'].includes(cmd))&&!opts.help&&fs.existsSync(workspaceCandidate))assertExternalWorkspace(workspaceCandidate,PACKAGE_DIR);
@@ -357,16 +545,26 @@ async function main(){
   // Everything except help and these commands needs a workspace; fail before any command can write.
   const noWorkspaceCommands=['version','init','doctor','lab status','lab doctor'];
   if(!root&&!noWorkspaceCommands.includes(cmd==='lab'?`lab ${sub}`:cmd)){
-    if(opts.json)return emitFailure(globalThis.__jsonCommand,[{code:'no-workspace',message:NO_WORKSPACE_MESSAGE}]);
-    fail(NO_WORKSPACE_MESSAGE);
+    const message=NO_WORKSPACE_MESSAGE.startsWith('PITBOX_ROOT=')
+      ?'PITBOX_ROOT does not point to a Pitbox workspace.':'No Pitbox workspace found.';
+    const hint='Run pitbox init <workspace path> to make an existing workspace the default, or to create one.';
+    if(opts.json)return emitFailure(redactCliCommand(globalThis.__jsonCommand),[redact({code:'no-workspace',message,hint})]);
+    fail(message+' '+hint);
   }
   if(cmd==='ui')return (await import('./commands/ui.mjs')).uiCommand(sub,commandArgs,opts);
   await commandRouter(cmd,sub,commandArgs,opts);
 }
 main().catch(error=>{
+  if(error.code==='workspace-busy'){
+    const {current_operation:current}=readOperations(root);
+    if(current)error=operationBusy(current);
+  }
   const message=String(error.message||error);
-  const readable=message.startsWith('registry busy:')?`${message}. Wait for the active writer to finish (stale lock timeout: 30 seconds), then retry.`:message;
-  if(JSON_MODE)emit(envelope({command:globalThis.__jsonCommand||'unknown',errors:[{code:error.code||'failed',message:readable}]}));
-  else console.error(readable);
+  const publicMessage=message.replace(/^(Unknown (?:skill|request):) \S+?(?=\.(?:\s|$)|$)/i,'$1 [input redacted]');
+  const redactError=acceptingFindings?redactAcceptedOutput:redactCli;
+  const readable=redactError(publicMessage.startsWith('registry busy:')?`${message}. Wait for the active writer to finish (stale lock timeout: 30 seconds), then retry.`:publicMessage);
+  if(JSON_MODE)emit(envelope({command:redactCliCommand(globalThis.__jsonCommand||'unknown'),errors:[{code:error.code||'failed',message:readable,...(error.skill?{skill:error.skill}:{}),...(error.source?{source:error.source}:{}),...(error.hint?{hint:redactError(error.hint)}:{}),...(error.code==='workspace-busy'?{current_operation:redactError(error.current_operation)}:{})}]}));
+  else if(error.code==='workspace-busy')console.error(readable+'\nTIP: '+redactError(error.hint));
+  else console.error(error.hint?error.code+': '+readable+'\nTIP: '+redactError(error.hint):readable);
   process.exitCode=error.exitCode||1;
 });

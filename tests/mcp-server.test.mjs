@@ -55,7 +55,7 @@ function result(reply){return JSON.parse(reply.result.content[0].text);}
 function strictSchema(schema){
   expect(schema).toBeTruthy();
   expect(['object','array','string','number','integer','boolean']).toContain(schema.type);
-  expect(Object.keys(schema).every(k=>['type','properties','required','items','description','default','enum','additionalProperties'].includes(k))).toBe(true);
+  expect(Object.keys(schema).every(k=>['type','properties','required','items','description','default','enum','additionalProperties','maxLength'].includes(k))).toBe(true);
   if(schema.type==='object'){
     expect(schema.properties).toBeTruthy();
     expect(Array.isArray(schema.required)).toBe(true);
@@ -78,12 +78,13 @@ describe('MCP stdio strict-client contract',()=>{
     try{
       const status=result(await s.call('tools/call',{name:'registry_status',arguments:{name:'sample-skill'}}));
       expect(status.skills.map(s=>s.name)).toEqual(['sample-skill']);
-      expect(status.load_failures).toEqual({total:1,items:[{name:'sample-helper',path:'skills/active/meta/sample-helper',code:'invalid-manifest',message:'Invalid YAML in skill.yaml.'}],truncated:false});
+      expect(status.load_failures).toEqual({total:1,items:[{name:'sample-helper',path:'skills/active/meta/sample-helper',code:'invalid-manifest',
+        message:expect.stringContaining('skills/active/meta/sample-helper/skill.yaml'),hint:expect.stringContaining('pitbox validate')}],truncated:false});
       expect(JSON.stringify(status.load_failures)).not.toContain('PRIVATE_BODY');
       expect(fs.existsSync(path.join(root,'registry/install-status.json'))).toBe(false);
     }finally{s.close();}
   });
-  it.each(['CLI','MCP'])('preserves retryable search errors under a held action lock through %s without mutations',async transport=>{
+  it.each(['CLI','MCP'])('serves search under a held action lock through %s without mutations',async transport=>{
     const root=fixture(),env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root};
     const lock=path.join(root,'private/local/ui-actions.lock');
     fs.mkdirSync(path.dirname(lock),{recursive:true});
@@ -96,7 +97,7 @@ describe('MCP stdio strict-client contract',()=>{
     let payload;
     if(transport==='CLI'){
       const reply=spawnSync(process.execPath,[cli,'search','public','note','--json'],{env,encoding:'utf8'});
-      expect(reply.status).toBe(1);
+      expect(reply.status).toBe(0);
       payload=JSON.parse(reply.stdout);
     }else{
       const s=session(root,env);
@@ -104,27 +105,24 @@ describe('MCP stdio strict-client contract',()=>{
       finally{s.close();}
     }
     expect(snapshot()).toEqual(before);
-    expect(payload.errors).toEqual([{code:'workspace-busy',message:expect.stringContaining('Wait for it to finish and retry.')}]);
-    expect(payload).toMatchObject({schema_version:1,command:'search',ok:false});
+    expect(payload.errors).toEqual([]);
+    expect(payload).toMatchObject({schema_version:1,command:'search',ok:true,data:expect.not.objectContaining({operation_running:true})});
   });
 
-  it.each([
-    ['wrong command',JSON.stringify({schema_version:1,command:'search public',errors:[{code:'workspace-busy'}]}),'unexpected-envelope'],
-    ['wrong schema',JSON.stringify({schema_version:2,command:'search'}),'unexpected-envelope'],
-    ['non-envelope','[]','unexpected-envelope'],
-    ['invalid JSON','{','search-json-parse-failed']
-  ])('refuses malformed search CLI output: %s',async(_name,stdout,code)=>{
-    const root=fixture(),probe=path.join(root,'search-probe.mjs');
-    fs.writeFileSync(probe,`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';cp.spawnSync=()=>(${JSON.stringify({status:1,stdout,stderr:''})});syncBuiltinESMExports();`);
-    const s=session(root,{NODE_OPTIONS:`--import=${pathToFileURL(probe).href}`});
-    try{expect(result(await s.call('tools/call',{name:'registry_search',arguments:{query:'public note'}})).errors).toEqual([{code,message:expect.any(String)}]);}
-    finally{s.close();}
+  it('returns a retry hint when search has no searchable terms',async()=>{
+    const root=fixture(),s=session(root);
+    try{
+      const payload=result(await s.call('tools/call',{name:'registry_search',arguments:{query:'--all ...'}}));
+      expect(payload).toMatchObject({schema_version:1,command:'search',ok:false,errors:[{
+        code:'invalid-arguments',message:expect.stringContaining('letter or number'),hint:expect.stringContaining('Skill name')
+      }]});
+    }finally{s.close();}
   });
 
   it('enforces global and pending request caps across agent labels and stdio sessions',async()=>{
     const root=fixture(),settings=path.join(root,'registry/pitbox.settings.json');
     fs.writeFileSync(settings,JSON.stringify({preferences:{requests:{rate_limit_global:1}}}));
-    const call=(s,agent)=>s.call('tools/call',{name:'sync_request',arguments:{skill:'public-note',targets:['pi'],agent}}).then(result);
+    const call=(s,agent)=>s.call('tools/call',{name:'lifecycle_request',arguments:{action:'sync',skill:'public-note',targets:['pi'],agent}}).then(result);
     let s=session(root,{HOME:root,USERPROFILE:root});
     try{
       expect((await call(s,'first-agent')).queued).toBe(true);
@@ -154,7 +152,7 @@ describe('MCP stdio strict-client contract',()=>{
       expect(JSON.parse(approved.stdout).data.next_command).toBe('pitbox deactivate public-note --harness pi\npitbox deactivate public-note --harness opencode');
       for(let i=0;i<4;i++)expect((await call({skill:'public-note',action:'activate'})).queued).toBe(true);
       expect(await call({skill:'public-note',action:'activate'})).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
-      expect(result(await s.call('tools/call',{name:'sync_request',arguments:{skill:'public-note',targets:['pi']}}))).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
+      expect(await call({skill:'public-note',action:'sync',targets:['pi']})).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
     }finally{s.close();}
   });
 
@@ -167,7 +165,8 @@ describe('MCP stdio strict-client contract',()=>{
     const before=snapshot(),s=session(root,{HOME:home,USERPROFILE:home});
     try{
       const status=result(await s.call('tools/call',{name:'registry_status'}));
-      expect(status).toMatchObject({source:'live',stale:false,hint:expect.stringContaining('pitbox registry report --json')});
+      expect(status).toMatchObject({source:'live',stale:false});
+      expect(status).not.toHaveProperty('hint');
       for(const [name,args] of [['skill_detail',{name:'public-note'}],['registry_search',{query:'note'}],['pack_list',{}],['drift_report',{}],['request_status',{id:'missing'}]]){
         const reply=await s.call('tools/call',{name,arguments:args});
         if(name==='drift_report')expect(result(reply)).toMatchObject({stale:true,hint:expect.stringContaining('pitbox harness audit --json')});
@@ -175,11 +174,32 @@ describe('MCP stdio strict-client contract',()=>{
       expect(snapshot()).toEqual(before);
       fs.rmSync(install);fs.rmSync(audit);const missing=snapshot();
       for(const name of ['registry_status','skill_detail','drift_report']){
-        const reply=result(await s.call('tools/call',{name,arguments:{name:'public-note'}}));
+        const reply=result(await s.call('tools/call',{name,arguments:name==='drift_report'?{}:{name:'public-note'}}));
         if(name==='drift_report'){expect(reply).toHaveProperty('error');expect(reply.stale).toBe(true);}
         else expect(reply).toMatchObject({source:'live',stale:false});
       }
       expect(snapshot()).toEqual(missing);
+    }finally{s.close();}
+  });
+  it('pages large status and drift results so agents stay under tool-output limits',async()=>{
+    const root=fixture(),home=path.join(root,'home');fs.mkdirSync(home);
+    const target=drift=>({'claude-code':{kind:'copy',state:drift?'differs':'current',drift:drift?{direction:'behind'}:null}});
+    fs.writeFileSync(path.join(root,'registry/harness-audit.json'),JSON.stringify({generated:'old',skills:[
+      {name:'public-note',targets:target(false)},{name:'private-note',targets:target(true)},{name:'public-private',targets:{'claude-code':{kind:'invalid',drift:null}}}]}));
+    const s=session(root,{HOME:home,USERPROFILE:home});
+    try{
+      const first=result(await s.call('tools/call',{name:'registry_status',arguments:{limit:3}}));
+      expect(first.skills).toHaveLength(3);
+      expect(first.paging).toEqual({total:4,offset:0,returned:3,next_offset:3});
+      const last=result(await s.call('tools/call',{name:'registry_status',arguments:{limit:3,offset:3}}));
+      expect(last.skills).toHaveLength(1);
+      expect(last.paging).not.toHaveProperty('next_offset');
+      const drifted=result(await s.call('tools/call',{name:'drift_report',arguments:{drifted_only:true}}));
+      expect(drifted.skills.map(skill=>skill.name).sort()).toEqual(['private-note','public-private']);
+      expect(drifted.paging).toMatchObject({total:2,returned:2});
+      const paged=result(await s.call('tools/call',{name:'drift_report',arguments:{limit:1}}));
+      expect(paged.skills).toHaveLength(1);
+      expect(paged.paging.next_offset).toBe(1);
     }finally{s.close();}
   });
   it('refuses SKILL.md over 1 MiB',async()=>{
@@ -213,15 +233,18 @@ describe('MCP stdio strict-client contract',()=>{
     try{
       expect((await s.call('initialize',{protocolVersion:'2024-11-05'})).result.protocolVersion).toBe('2024-11-05');
       const tools=(await s.call('tools/list')).result.tools;
-      expect(tools.map(t=>t.name)).toEqual(['registry_status','registry_search','skill_detail','lifecycle_request','propose_skill','drift_report','sync_request','pack_list','request_status']);
+      expect(tools.map(t=>t.name)).toEqual(['registry_status','registry_search','skill_detail','lifecycle_request','propose_skill','drift_report','pack_list','request_status']);
       for(const tool of tools)strictSchema(tool.inputSchema);
       expect(result(await s.call('tools/call',{name:'skill_detail',arguments:{name:'private-note'}})).name).toBe('private-note');
-      const requested=result(await s.call('tools/call',{name:'sync_request',arguments:{skill:'public-note',targets:['codex','opencode'],reason:'Needed for task'}}));
+      const requested=result(await s.call('tools/call',{name:'lifecycle_request',arguments:{action:'sync',skill:'public-note',targets:['codex','opencode'],reason:'Needed for task'}}));
       const saved=JSON.parse(fs.readFileSync(path.join(root,'registry','_requests',requested.request_id+'.json'),'utf8'));
       expect(saved.targets).toEqual(['codex','opencode']);
       expect(saved.reason).toBe('Needed for task');
-      expect((await s.call('tools/call',{name:'skill_detail',arguments:{}})).error.code).toBe(-32602);
-      expect((await s.call('tools/call',{name:'skill_detail',arguments:null})).error.code).toBe(-32602);
+      for(const args of [{},null]){
+        const invalid=await s.call('tools/call',{name:'skill_detail',arguments:args});
+        expect(invalid.result.isError).toBe(true);
+        expect(result(invalid).code).toBe('invalid-arguments');
+      }
       expect((await s.call('tools/call',{name:'not-a-tool'})).error.code).toBe(-32602);
     }finally{s.close();}
   });
@@ -246,7 +269,7 @@ describe('MCP stdio strict-client contract',()=>{
     try{
       const replies=await Promise.all(Array.from({length:20},async(_,index)=>{
         for(let attempt=0;attempt<30;attempt++){
-          const reply=await clients[index%2].call('tools/call',{name:'sync_request',arguments:{skill:'public-note',targets:['codex'],reason:`request ${index}`}});
+          const reply=await clients[index%2].call('tools/call',{name:'lifecycle_request',arguments:{action:'sync',skill:'public-note',targets:['codex'],reason:`request ${index}`}});
           if(result(reply).error!=='request queue busy')return reply;
           await new Promise(resolve=>setTimeout(resolve,5));
         }
@@ -274,7 +297,7 @@ describe('MCP stdio strict-client contract',()=>{
       expect(saved.status).toBe('approved');
       expect(saved.files).toEqual(submitted.files);
       expect(saved.questions).toEqual(submitted.questions);
-      expect(fs.existsSync(path.join(root,'skills','in-progress','meta','draft-one'))).toBe(false);
+      expect(fs.existsSync(path.join(root,'skills','inbox','meta','draft-one'))).toBe(false);
     }finally{s.close();}
   });
   it('shows scan findings for a real MCP proposal and blocks owner approval with the strict default',async()=>{
@@ -291,7 +314,7 @@ describe('MCP stdio strict-client contract',()=>{
       const blocked=spawnSync(process.execPath,[...args,'--yes'],{encoding:'utf8',env});
       expect(blocked.status).toBe(1);expect(JSON.parse(blocked.stdout).errors[0].code).toBe('scan-high');
       expect(JSON.parse(fs.readFileSync(path.join(root,'registry','_requests',proposal.request_id+'.json'),'utf8')).status).toBe('pending');
-      expect(fs.existsSync(path.join(root,'skills','in-progress'))).toBe(false);
+      expect(fs.existsSync(path.join(root,'skills','inbox'))).toBe(false);
     }finally{s.close();}
   });
   it('rejects malformed agent and request names before creating queue files',async()=>{
@@ -305,7 +328,7 @@ describe('MCP stdio strict-client contract',()=>{
       expect(badRequest.error).toContain('kebab-case');
       expect(badProposal.error).toContain('kebab-case');
       expect(badFile.error).toContain('invalid file path');
-      expect(badQuestions.error).toContain('questions[]');
+      expect(badQuestions).toMatchObject({code:'invalid-arguments',message:expect.stringContaining('arguments.questions[0] must be an object')});
       expect(fs.existsSync(path.join(root,'registry','_requests'))).toBe(false);
     }finally{s.close();}
   });
@@ -316,7 +339,7 @@ describe('MCP stdio strict-client contract',()=>{
       expect((await oversized).error.message).toBe('request too large');
       s.write('discard this tail\n');
       expect((await s.call('ping')).result).toEqual({});
-      expect((await s.call('tools/list')).result.tools).toHaveLength(9);
+      expect((await s.call('tools/list')).result.tools).toHaveLength(8);
       const first=s.sendRaw('x'.repeat(1024*1024+1)+'\n');
       expect((await first).error.message).toBe('request too large');
       expect((await s.call('ping')).result).toEqual({});
@@ -329,14 +352,14 @@ describe('MCP stdio strict-client contract',()=>{
     fs.writeFileSync(probe,`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';cp.spawnSync=()=>({status:1,stdout:'',stderr:'report failed'});syncBuiltinESMExports();`);
     const s=session(root,{NODE_OPTIONS:`--import=${pathToFileURL(probe).href}`});
     try{
-      expect(result(await s.call('tools/call',{name,arguments:{name:'public-note'}}))).toMatchObject({source:'live',stale:false,hint:expect.stringContaining('pitbox registry report --json')});
+      expect(result(await s.call('tools/call',{name,arguments:{name:'public-note'}}))).toMatchObject({source:'live',stale:false});
       expect(fs.existsSync(path.join(root,'registry/install-status.json'))).toBe(false);
     }finally{s.close();}
   });
   it('uses the OS hostname in request and operation metadata',async()=>{
     const root=fixture(),s=session(root,{COMPUTERNAME:'untrusted-env-label'});
     try{
-      const requested=result(await s.call('tools/call',{name:'sync_request',arguments:{skill:'public-note'}}));
+      const requested=result(await s.call('tools/call',{name:'lifecycle_request',arguments:{action:'sync',skill:'public-note'}}));
       const saved=JSON.parse(fs.readFileSync(path.join(root,'registry','_requests',requested.request_id+'.json'),'utf8'));
       expect(saved.machine).toBe(os.hostname());
       await s.call('tools/call',{name:'propose_skill',arguments:proposal()});
@@ -379,12 +402,12 @@ describe('proposal queue limits',()=>{
       expect((await propose(second,'other-agent')).queued).toBe(true);
     }finally{second.close();}
   });
-  it('counts pending proposal filenames and stat without parsing their payloads',async()=>{
+  it('counts legacy pending proposals against the cap across approval',async()=>{
     const root=fixture(),queue=path.join(root,'registry','_requests');fs.mkdirSync(queue);
     const yesterday=new Date(Date.now()-86400000);
     for(let i=0;i<50;i++){
       const file=path.join(queue,`prop-2020-01-01-old-agent-${i}.json`);
-      fs.writeFileSync(file,'not JSON');fs.utimesSync(file,yesterday,yesterday);
+      fs.writeFileSync(file,'{"status":"pending"}');fs.utimesSync(file,yesterday,yesterday);
     }
     const s=session(root);
     try{
@@ -414,8 +437,9 @@ describe('proposal queue limits',()=>{
    const root=fixture(),invalid=path.join(root,'missing');
    const s=session(root,{PITBOX_ROOT:invalid});
    try{
-     const reply=await s.call('tools/call',{name,arguments:name==='propose_skill'?proposal():{skill:'public-note',action:'sync'}});
-     expect(reply.error.message).toBe(`PITBOX_ROOT=${invalid} is not a Pitbox workspace (run pitbox init ${invalid})`);
+     const reply=await s.call('tools/call',{name,arguments:name==='propose_skill'?proposal():name==='lifecycle_request'?{skill:'public-note',action:'sync'}:{}});
+     expect(reply.error).toMatchObject({code:-32603,data:{code:'no-workspace'},message:expect.stringContaining('Run pitbox init')});
+     expect(JSON.stringify(reply)).not.toContain(JSON.stringify(invalid).slice(1,-1));
      expect(fs.existsSync(path.join(root,'registry','_requests'))).toBe(false);
      expect(fs.existsSync(invalid)).toBe(false);
    }finally{s.close();}

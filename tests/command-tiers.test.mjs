@@ -17,7 +17,7 @@ describe('command stability tiers',()=>{
   });
   it('keeps the stable set to the documented core flow and Skill Lab experimental',()=>{
     const stable=Object.keys(COMMAND_TIERS).filter(name=>COMMAND_TIERS[name]==='stable').sort();
-    expect(stable).toEqual(['add','doctor','ingest-from','init','status','sync','validate']);
+    expect(stable).toEqual(['add','doctor','ingest-from','init','remove','status','sync','validate']);
     expect(COMMAND_TIERS.lab).toBe('experimental');
   });
   it('shows the tier in --help text and --help --json',()=>{

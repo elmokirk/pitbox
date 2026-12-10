@@ -53,8 +53,8 @@ it('shows every activation row, disables ignored Skills and previews only checke
   Object.assign(SkillScanBlock, { render: clientComponent(SkillScanBlock, new URL('../../app/components/skills/SkillScanBlock.vue', import.meta.url)).render })
   const fetch = vi.fn(async (url: string, options?: any) => url === '/api/manage-state' ? {
     install_targets: [], skills: [
-      { name: 'one', registry: { lifecycle: 'in-progress' } },
-      { name: 'two', registry: { lifecycle: 'in-progress' } },
+      { name: 'one', registry: { lifecycle: 'inbox' } },
+      { name: 'two', registry: { lifecycle: 'inbox' } },
       { name: 'active', registry: { lifecycle: 'active' } },
       { name: 'retired', registry: { lifecycle: 'deprecated' } }
     ]
@@ -87,7 +87,7 @@ it('shows every activation row, disables ignored Skills and previews only checke
   } finally { app.unmount() }
 })
 
-it.each([false, true])('keeps Manage busy through verification and checks reactive refresh errors (failure=%s)', async failure => {
+it.each([[false, false], [true, false], [false, true]])('keeps Manage busy through verification (refresh failure=%s, mixed=%s)', async (failure, mixed) => {
   vi.stubGlobal('computed', computed)
   const auditError = ref<any>(null)
   vi.stubGlobal('useLazyFetch', (url: string) => ({ error: url === '/api/harness-audit' ? auditError : ref(null), data: ref({ stale: false }) }))
@@ -99,16 +99,33 @@ it.each([false, true])('keeps Manage busy through verification and checks reacti
   const add = vi.fn()
   vi.stubGlobal('useToast', () => ({ add }))
   const fetch = vi.fn(async (url: string, options?: any) => url === '/api/manage-state' ? {
-    install_targets: [], skills: [{ name: 'one', registry: { lifecycle: 'in-progress' } }]
-  } : url === '/api/actions/preview' ? { intent: options.body.intent, plan_ref: 'test', plan: [], warnings: [] } : { actions: [{}], errors: [], warnings: [] })
+    install_targets: [], skills: [{ name: 'one', registry: { lifecycle: 'inbox' } }]
+  } : url === '/api/actions/preview' ? { intent: options.body.intent, plan_ref: 'test', plan: [], warnings: [] } : {
+    actions: [{}], errors: [],
+    warnings: mixed ? ['one', 'other', 'one'].map(skill => ({ type: 'scan-missing', skill, message: `${skill}: never scanned, run pitbox scan ${skill} before sync.` })) : [],
+    data: { items: [
+      { skill: 'one', status: 'succeeded' },
+      ...(mixed ? [{ skill: 'other', status: 'failed' }, { skill: 'clean', status: 'succeeded' }] : [])
+    ] }
+  })
   vi.stubGlobal('$fetch', fetch)
   const buttons = new Map<string, any>()
+  let description: unknown
+  const badges = new Map<string, unknown>()
   const Dialog = clientComponent(ManageAgentsDialog, new URL('../../app/components/skills/ManageAgentsDialog.vue', import.meta.url))
   const app = renderer.createApp(Dialog, { open: true, activateOnly: true, names: ['one'] })
   app.provide(ssrContextKey, {})
-  app.component('UModal', { setup: (_: unknown, { slots }: any) => () => h('div', [slots.body?.(), slots.footer?.()]) })
+  app.component('UModal', { setup: (_: unknown, { attrs, slots }: any) => () => {
+    description = attrs.description
+    return h('div', [slots.body?.(), slots.footer?.()])
+  } })
+  app.component('UBadge', { setup: (_: unknown, { attrs, slots }: any) => () => {
+    const children = slots.default?.()
+    badges.set(children?.[0]?.children, attrs.color)
+    return h('span', children)
+  } })
   app.component('UButton', { setup: (_: unknown, { attrs }: any) => () => { buttons.set(attrs.label, attrs); return h('button') } })
-  for (const name of ['UCheckbox', 'UTooltip', 'UBadge', 'UAlert', 'NuxtLink']) app.component(name, { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
+  for (const name of ['UCheckbox', 'UTooltip', 'UAlert', 'NuxtLink']) app.component(name, { setup: (_: unknown, { slots }: any) => () => h('span', slots.default?.()) })
   app.mount({ children: [] })
   let confirmed: Promise<void> | undefined
   try {
@@ -119,10 +136,16 @@ it.each([false, true])('keeps Manage busy through verification and checks reacti
     await refreshing; await nextTick()
     expect(buttons.get('Close').disabled).toBe(true)
     expect(add.mock.calls.some(([toast]) => toast.title === 'Installations verified')).toBe(false)
+    badges.clear()
     release(); await confirmed; await nextTick()
     expect(buttons.get('Close').disabled).toBe(false)
     expect(fetch.mock.calls.filter(([url]) => url === '/api/actions/execute')).toHaveLength(1)
-    expect(add.mock.calls.some(([toast]) => toast.title === 'Installations verified')).toBe(!failure)
+    expect(add.mock.calls.some(([toast]) => toast.title === 'Installations verified')).toBe(!failure && !mixed)
+    expect(description || '').not.toMatch(/choose|confirm|path/i)
+    if (mixed) {
+      expect(badges.get('Some Skills were activated. 1 needs attention.')).toBe('warning')
+      expect(badges.has('Installations verified')).toBe(false)
+    }
     if (failure) {
       expect(add.mock.calls.some(([toast]) => toast.description.includes('Read failed'))).toBe(true)
       expect(buttons.get('Refresh installed copies').disabled).toBe(false)
@@ -169,6 +192,7 @@ it('shares unsaved tags between dialog rows and add-all, then discards them on C
 })
 
 it('keeps the small muted matrix info button outside the sorting button with its accessible tooltip', async () => {
+  vi.stubGlobal('useLazyFetch', () => ({ data: ref(null) }))
   vi.stubGlobal('computed', computed); vi.stubGlobal('ref', ref)
   const app = createSSRApp(AuditMatrix, { rows: [], harnesses: ['agents'], groups: [{ id: 'agents', destination: '/example/skills' }] })
   app.component('UButton', { props: ['icon', 'ui'], setup: (props: any, { attrs }: any) => () => h('button', attrs, h('span', { class: props.ui?.leadingIcon }, props.icon)) })

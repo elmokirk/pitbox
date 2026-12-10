@@ -5,8 +5,7 @@
     "ingest": {
       "prefix_with_library_name": true,
       "auto_bundle_root": true,
-      "internal_drop_folder": true,
-      "library_ask_on_rootless": true
+      "internal_drop_folder": true
     },
     "sync": {
       "default_scope": "user",

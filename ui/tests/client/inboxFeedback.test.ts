@@ -24,8 +24,9 @@ it('shows the requester and the next step for both recorded decisions', async ()
   expect(html).toContain('No action will run')
 })
 it('shows durable Imported links instead of another import button', async () => {
-  const html = await render(SourceIntake, { busy: false, candidates: [], raw: [{ name: 'demo.zip', size: 5, isDir: false, importedAs: ['demo'] }] })
-  expect(html).toContain('Imported. Already in your workspace as')
+  const html = await render(SourceIntake, { busy: false, raw: [{ name: 'demo.zip', size: 5, isDir: false, importedAs: ['demo'] }] })
+  expect(html).toMatch(/color="success"[^>]*>.*Imported/)
+  expect(html).toContain('In your workspace as')
   expect(html).toContain('/skills/demo')
   expect(html).not.toContain('not imported yet')
 })
@@ -33,13 +34,12 @@ it('shows durable Imported links instead of another import button', async () => 
 it('ends empty Inbox tabs with a useful next step', async () => {
   const requests = await render(RequestQueue, { pending: [], busy: false })
   expect(requests).toContain('Connect your agent')
-  const sources = await render(SourceIntake, { raw: [], candidates: [], busy: false })
+  const sources = await render(SourceIntake, { raw: [], busy: false })
   expect(sources).toContain('Open Add a source')
-  expect(sources).toContain('Clear your search or add a source')
 })
 
 it('keeps all source tab labels readable by wrapping the tab list', async () => {
-  const html = await render(SourceIntake, { raw: [], candidates: [], busy: false })
+  const html = await render(SourceIntake, { raw: [], busy: false })
   expect(html).toContain('flex-wrap h-auto')
   expect(html).toContain('whitespace-normal')
 })

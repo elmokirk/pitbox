@@ -1,4 +1,3 @@
-// CLI labels mirror the UI vocabulary; a parity test guards every state.
 export const INSTALL_STATE_LABELS={
   linked:'Same folder as General agents',
   in_sync:'In sync',

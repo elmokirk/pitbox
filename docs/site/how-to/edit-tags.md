@@ -18,7 +18,33 @@ not change installations. The Tags filter lists the workspace vocabulary with
 the number of Skills using each tag, including Skills outside the current page.
 Large vocabularies use a scrolling, virtualized suggestion menu.
 
-The CLI supports the same reviewed bulk change:
+For a reviewed bulk change in any shell, save the following JSON in a
+temporary file named `tag map.json` in the workspace folder's parent directory.
+Replace the example names with governed Skills. An empty list clears a Skill's
+tags.
+
+```json
+{"example-a":["Design","review"],"example-b":[]}
+```
+
+Run these commands from the workspace. Review every Skill and its final
+tags in the preview, then replace `PLAN_REF` with the returned value. Delete
+the temporary file after applying the plan.
+
+```text
+pitbox provenance set --labels-map-file "../tag map.json" --json
+pitbox provenance set --labels-map-file "../tag map.json" --yes --expect PLAN_REF --json
+```
+
+Use an absolute path or a path relative to the current directory. Pitbox accepts
+an unlinked regular file up to 1 MiB, encoded as UTF-8 (optional byte order mark)
+or UTF-16 LE/BE with a byte order mark. Each plan can cover up to 600 Skills.
+If a Skill appears more than once as a JSON key, its last entry wins. If the
+resulting plan changes before apply, preview it again.
+If the same command sets other provenance fields, review those fields in the
+preview too. The plan reference covers them along with the tags.
+
+On POSIX shells you can also pass the JSON inline:
 
 ```bash
 pitbox provenance set --labels-map '{"example-a":["Design","review"],"example-b":["design"]}' --json
@@ -43,6 +69,8 @@ MCP registry and detail reads use current workspace files and installed copies; 
 
 - **Invalid tag:** use at most 40 letters, digits, spaces, `_`, `.`, `/` or `-`,
   starting with a letter or digit. Commas are unsupported.
+- **`labels-map-encoding`:** save the JSON as UTF-8 and preview again. Windows
+  PowerShell 5.1 can write a supported file with `Set-Content -Encoding UTF8`.
 - **Too many tags:** each Skill allows at most 20 tags. Bulk Add to all validates
   every row before changing the draft; remove tags or reduce the addition.
 - **Missing suggestions or old counts:** refresh Skills, or regenerate the CLI

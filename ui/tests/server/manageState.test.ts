@@ -30,3 +30,23 @@ it('rejects an observation invalidated between loading and building the response
   api.auditSnapshotInvalidated.mockReturnValueOnce(true)
   await expect(handler()).rejects.toMatchObject({ statusCode: 503 })
 })
+
+it('excludes Off members and bundles blocked by them only when managing a Pack', async () => {
+  api.auditForManage.mockResolvedValue({
+    install_targets: [],
+    skills: [
+      { name: 'ready', registry: { lifecycle: 'active' } },
+      { name: 'turned-off', registry: { lifecycle: 'active', enabled: false } },
+      { name: 'bundle', registry: { lifecycle: 'active', blocked_by_off: 'turned-off' } },
+    ],
+  })
+  const names = 'ready,turned-off,bundle'
+  const pack = await handler({ names, pack: '1' })
+  expect(pack.skills.map(row => row.name)).toEqual(['ready'])
+  expect(pack.warnings).toEqual([
+    { code: 'off-skill', skill: 'turned-off', message: 'turned-off is excluded because it is Off.', hint: 'Open turned-off and choose Turn on, then review the Pack again.' },
+    { code: 'off-skill', skill: 'bundle', message: 'bundle is excluded because turned-off is Off.', hint: 'Open turned-off and choose Turn on, then review the Pack again.' },
+  ])
+  expect((await handler({ names })).skills.map(row => row.name)).toEqual(['ready', 'turned-off', 'bundle'])
+  expect(await handler({ names: 'turned-off', pack: '1' })).toMatchObject({ skills: [], warnings: [expect.objectContaining({ skill: 'turned-off' })] })
+})

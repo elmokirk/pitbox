@@ -20,7 +20,7 @@ The first command only previews. Review the unified diff, the security scan and 
 
 Each edit reuses one workspace inventory while preparing the change under the action lock, reducing repeated scans for large collections. Full workspace hashing is retained. Before saving, Pitbox freshly resolves the Skill's identity and rechecks the selected bundle's paths and bytes; changes made by an external writer during preparation still block the save. This inventory is not reused between commands, and registry refresh after saving is unchanged.
 
-Pitbox resolves the physical path of its own newly created temporary preparation directory before checking the candidate. This supports operating-system temporary-directory aliases, including macOS's `/var` alias. Links and hard links in proposals and Skill bundles remain blocked.
+Pitbox resolves the physical path of its own newly created temporary preparation directory before checking the proposed edit. This supports operating-system temporary-directory aliases, including macOS's `/var` alias. Links and hard links in proposals and Skill bundles remain blocked.
 
 To edit only the `description` frontmatter field (the trigger text):
 
@@ -44,6 +44,6 @@ The local UI uses the same command and stores temporary proposal bytes under `re
 - **Only bounded text files can be edited:** choose a regular UTF-8 file within 256 KiB. Executable/image formats and binary content are read-only.
 - **High findings:** review the findings before supplying an explicit override reason through the CLI. The UI shows the blocked scan and diff with confirmation disabled.
 - **Invalid bundle-relative file path:** use a path such as `references/guide.md`, without absolute paths, parent traversal or links.
-- **No rollout offered:** no supported installed target was detected. Activate staged Skills before installing them.
+- **No rollout offered:** no supported installed target was detected. Activate Skills in Inbox before installing them.
 
 Related: [Local UI](../how-to/use-the-local-ui.md), [JSON contract](json-contract.md), [Security scan](../guide/security-scan.md), [Sync Skills](../how-to/sync-skills.md).

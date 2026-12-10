@@ -25,6 +25,7 @@ function setup(data = catalog()) {
 }
 beforeEach(() => {
   for (const [key, value] of Object.entries({ computed, ref, shallowRef, watch })) vi.stubGlobal(key, value)
+  vi.stubGlobal('useState', (_key: string, init: () => unknown) => ref(init()))
 })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 import type { useImportPage } from "../../composables/useImportPage";
 import ImportStatusBadge from "./ImportStatusBadge.vue";
 import AgentTargetLabel from "../brand/AgentTargetLabel.vue";
@@ -6,7 +7,7 @@ const props = defineProps<{ state: ReturnType<typeof useImportPage> }>();
 const {
   canSelectReady,
   newestConfirm,
-  busy,
+  catalogLocked,
   rows,
   start,
   visible,
@@ -112,6 +113,7 @@ const {
                 label="Resolve"
                 variant="ghost"
                 size="xs"
+                :disabled="unit.disabled"
                 @click="resolve(unit.name)"
               />
             </td>
@@ -140,7 +142,7 @@ const {
           variant="outline"
           label="Select newest"
           :disabled="
-            busy || !newest.length || !selection.catalog.value?.complete
+            catalogLocked || !newest.length || !selection.catalog.value?.complete
           " /><template #content
           ><div class="p-4">
             <p>
@@ -178,15 +180,15 @@ const {
           ><UButton
             variant="outline"
             :label="`Resolve differences (${conflicts.length})`"
-            :disabled="!conflicts.length"
+            :disabled="catalogLocked || !conflicts.length"
             @click="resolve(conflicts[0]!.name)" /></span></UTooltip
-      ><UButton
+      ><WorkspaceActionTooltip write v-slot="{ busy }"><UButton
         variant="solid"
         data-import-primary
         label="Review selected Skills"
-        :disabled="!selection.canReview.value"
+        :disabled="busy || !selection.canReview.value"
         @click="confirmStep()"
-      />
+      /></WorkspaceActionTooltip>
     </div>
 </template>
 <style scoped>

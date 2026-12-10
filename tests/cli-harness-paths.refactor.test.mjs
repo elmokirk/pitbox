@@ -25,7 +25,7 @@ function skillDir(dir,name){
 
 describe('harness-paths', ()=>{
   it('keeps the audit column order', ()=>{
-    expect(harnessAuditDirs('/h').map(([id])=>id)).toEqual(['codex','claude-code','opencode','pi','github-copilot','cursor']);
+    expect(harnessAuditDirs('/h').map(([id])=>id)).toEqual(['codex','claude-code','opencode','pi','cursor']);
   });
 
   it('skips dot folders while retaining incomplete, copied, broken and legacy entries', ()=>{

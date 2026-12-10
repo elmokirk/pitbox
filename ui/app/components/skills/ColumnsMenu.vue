@@ -1,27 +1,29 @@
 <script setup lang="ts">
-import { COLUMNS_STORAGE_KEY, parseStoredColumns, TABLE_COLUMNS } from '../../utils/skillTableColumns'
+import { columnChoices, COLUMNS_STORAGE_KEY, COLUMNS_STORAGE_VERSION, parseStoredColumns, REVIEW_COLUMNS_STORAGE_KEY, REVIEW_TABLE_COLUMNS, type TableColumn } from '../../utils/skillTableColumns'
 import { columnLabel } from '../../utils/view/tableColumns'
 import { useTableColumns } from '../../composables/view/useTableColumns'
 
-const { columns, setColumn } = useTableColumns()
+const props = defineProps<{ review?: boolean }>()
+const { columns, setColumn } = useTableColumns(props.review)
+const storageKey = props.review ? REVIEW_COLUMNS_STORAGE_KEY : COLUMNS_STORAGE_KEY
 
 function readStored() {
-  try { return localStorage.getItem(COLUMNS_STORAGE_KEY) }
+  try { return localStorage.getItem(storageKey) }
   catch { return null }
 }
-onMounted(() => { columns.value = parseStoredColumns(readStored()) })
-watch(columns, (value) => {
-  // Blocked storage keeps the usable in-session state.
-  try { localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(value)) }
+onMounted(() => { columns.value = parseStoredColumns(readStored(), props.review ? REVIEW_TABLE_COLUMNS : undefined) })
+function chooseColumn(column: TableColumn, on: boolean) {
+  setColumn(column, on)
+  try { localStorage.setItem(storageKey, JSON.stringify({ version: COLUMNS_STORAGE_VERSION, columns: columns.value })) }
   catch { /* ignored */ }
-}, { deep: true })
+}
 
-const items = computed(() => TABLE_COLUMNS.map(column => ({
+const items = computed(() => columnChoices(props.review).map(column => ({
   type: 'checkbox' as const,
   label: columnLabel(column),
   checked: columns.value.includes(column),
   disabled: column === 'name',
-  onUpdateChecked: (on: boolean) => setColumn(column, on)
+  onUpdateChecked: (on: boolean) => chooseColumn(column, on)
 })))
 </script>
 <template>

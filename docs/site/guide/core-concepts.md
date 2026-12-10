@@ -1,6 +1,6 @@
 ---
 title: Core Concepts
-description: "The mental model: registry, harnesses, non-blocking"
+description: Understand how the workspace registry and agent installations fit together.
 navigation:
   group: Guide
   order: 10
@@ -30,29 +30,30 @@ Governed Skill source lives in workspace folders under `skills/`. `pitbox regist
 | Term | Meaning | Example |
 |---|---|---|
 | **Category** (Area in the UI) | Storage folder, 8 fixed: `engineering`, `creative`, `business`, `knowledge`, `productivity`, `pm`, `meta`, `misc` | `engineering` |
-| **Library** | Installable bundle with a router SKILL.md | `your-library` |
-| **Family** | Origin group without a router | skills from one upstream repository |
+| **Source** | Where Skills came from: a GitHub repository, a skills.sh entry, a local folder, a ZIP or `.skill` upload, an agent folder or an agent proposal. Pitbox sets it at import; the Inbox review groups by it | `github:mattpocock/skills` |
+| **Bundle** | A Skill that uses its nested Skills itself, so it activates, installs and is removed as one block. Only its author creates one | a root `SKILL.md` with nested Skills |
+| **Pack** | Your own named collection of Skills from any Sources. Installs in one action and can be published as its own GitHub repository | `team-starter` |
 
-A skill's `library:` field references a real bundle or is `null`. Category and library are different fields.
+A Skill has exactly one Source, belongs to zero or one Bundle and can be in any number of Packs. Category, Source, Bundle and Pack are separate: none of them replaces another. The `library:` field in `skill.yaml` is the legacy name for Bundle membership; it holds a Bundle root or `null`. The binding definitions are in the [glossary](https://github.com/elmokirk/pitbox/blob/main/CONTEXT.md).
 
 ## Lifecycle
 
 ```
-in-progress ←──→ active
+inbox -> active <-> Off
     │               │
-    │               └── synced to harnesses
-    └── staged, waiting for review
+    │               └── installed in agents
+    └── Inbox, waiting for review
 ```
 
-Global `deactivate` removes verified installed copies before setting lifecycle to `in-progress`. Source files stay in the workspace. Invalid, divergent and legacy copies can block removal; Pitbox does not blindly purge `_disabled-` leftovers.
+Global `deactivate` removes verified installed copies before setting `enabled: false`. The Skill keeps `lifecycle: active` and stays under `skills/active/`. The UI shows **Off**. Invalid, divergent and legacy copies can block removal; Pitbox does not blindly purge `_disabled-` leftovers. `pitbox remove` goes further: it uninstalls every managed copy and deletes the Skill from the workspace; Git keeps its history. See [Remove a Skill](../how-to/remove-a-skill.md).
 
-The UI calls `in-progress` Staged for review: in your workspace, waiting for your review. Activate it before installing it anywhere new; copies installed before staging (for example through `adopt`) stay as they are. Turn off returns a Skill there. Retired means manually marked `deprecated`, blocks new installs and does not prove existing copies were removed.
+The UI calls `inbox` Inbox: in your workspace, waiting for your review. Activate it before installing it anywhere new; copies installed before import (for example through `adopt`) stay as they are. Retired means manually marked `deprecated`, blocks new installs and does not prove existing copies were removed.
 
-`ingest-from` and `adopt` stage Skills under `skills/in-progress/`; `pitbox status` lists them with lifecycle `in-progress` until you `activate` them. Files under `skills/in-progress/inbox/` are ignored.
+`ingest-from` and `adopt` copy Skills into `skills/inbox/`; `pitbox status` lists them with lifecycle `inbox` until you `activate` them. Drop source files into `ingest/raw/` and review their import before activating them. In the local UI, **Review N Skills** opens the Inbox review grouped by Source and counts the Skills you can activate.
 
 ## Non-blocking principle
 
-An agent may create and use a skill in its own environment without waiting for registry approval. If the agent has a local MCP connection to a checkout, `propose_skill` queues a draft there. After you review the files, scan findings and approval plan, confirming `requests approve <id>` applies the scanned proposal files to the workspace before recording the decision. New Skills are staged; existing Skills keep their lifecycle, and installed copies stay unchanged. High findings block proposal approval unless you record a reviewed reason with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the requested action separately. See [Review agent requests](../how-to/review-agent-requests.md). No MCP approval poll or automatic activation is implemented. The agent can check a filed request's decision with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
+An agent may create and use a skill in its own environment without waiting for registry approval. If the agent has a local MCP connection to a checkout, `propose_skill` queues a draft there. After you review the files, scan findings and approval plan, confirming `requests approve <id>` applies the scanned proposal files to the workspace before recording the decision. New Skills go to Inbox; existing Skills keep their lifecycle, and installed copies stay unchanged. High findings block proposal approval unless you record a reviewed reason with `--allow-findings <reason>`. Lifecycle, sync and remove approval records a decision only; review and run the requested action separately. An `install-source` request (install a published Pack or a GitHub Skill library) is the exception: its approval runs the same reviewed `add --install` plan, and you accept any High findings yourself. See [Review agent requests](../how-to/review-agent-requests.md). No MCP approval poll or automatic activation is implemented. The agent can check a filed request's decision with the read-only `request_status` tool; see [MCP tools](../reference/mcp-tools.md#check-a-request-decision).
 
 ## The JSON contract
 
@@ -76,7 +77,7 @@ On the documented `sync --json` path, inspect `ok`, `errors`, `plan`, and `actio
 
 ## Related pages
 
-- [Skill lifecycle](./skill-lifecycle.md) for staging and activation.
+- [Skill lifecycle](./skill-lifecycle.md) for import and activation.
 - [Connect agents](../how-to/connect-agents.md) for the MCP request flow.
 - [Commands](../reference/commands.md) for CLI examples.
 - [MCP tools](../reference/mcp-tools.md) for local agent requests.

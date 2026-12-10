@@ -38,6 +38,17 @@ function invoke(command,...args){
   return {status:result.status,body:JSON.parse(result.stdout)};
 }
 const read=file=>invoke('skill-file',skillName,'--file',file);
+
+it('resolves through the registry path only when the live manifest confirms the name',()=>{
+  const decoy=path.join(root,'skills','active','engineering','decoy');
+  seed(path.join(decoy,'skill.yaml'),'name: other-skill\nversion: 1.0.0\n');
+  seed(path.join(decoy,'SKILL.md'),'---\nname: other-skill\n---\n# Decoy\n');
+  // A stale or tampered registry entry falls back to the live workspace walk.
+  seed(path.join(root,'registry','skills.yaml'),`product: pitbox\nskills:\n  - name: ${skillName}\n    path: skills/active/engineering/decoy\n`);
+  expect(skillFile(root,skillName,'SKILL.md').content).toContain('# Fixture');
+  seed(path.join(root,'registry','skills.yaml'),`product: pitbox\nskills:\n  - name: ${skillName}\n    path: skills/active/engineering/fixture-folder\n`);
+  expect(skillFile(root,skillName,'SKILL.md').content).toContain('# Fixture');
+});
 function snapshot(directory){
   return fs.readdirSync(directory,{withFileTypes:true}).sort((a,b)=>a.name.localeCompare(b.name)).map(entry=>{
     const file=path.join(directory,entry.name),stat=fs.lstatSync(file);

@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({ calls: [] as any[], compare: vi.fn(), diff: vi.fn() }))
 vi.mock('../../server/utils/pitbox', () => ({
  adoptionSelectionLimit: () => 500, scanForView: vi.fn(), readCopyDiff: state.diff,
+ orderedWorkspaceOperation: (load: () => Promise<unknown>) => load(),
  runSkillctl: vi.fn((_args, _time, _blocked, signal) => new Promise((resolve, reject) => {
   state.calls.push({ signal, resolve }); signal.addEventListener('abort', () => reject({statusCode:499}))
  }))

@@ -4,7 +4,7 @@ description: Evidence-linked review orchestration for red teaming, expert review
 metadata:
   author: external
   version: 0.1.0
-  schema_version: 1
+  pitbox_schema_version: "1"
 ---
 
 # Agentic Review

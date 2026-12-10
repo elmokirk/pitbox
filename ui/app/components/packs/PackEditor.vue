@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
+import { useOperations } from '../../composables/useOperations'
 import PackMemberTable from './PackMemberTable.vue'
 import type { Pack, RegistrySkill } from '#shared/types/pitbox'
 import { PACK_NAME_PATTERN, PACK_NAME_GUIDANCE, isValidPackName } from '../../utils/packWizard'
 import { toggleItem } from '../../utils/view/toggleItem'
 const props = defineProps<{ pack: Pack | null; skills: RegistrySkill[]; initialMembers: string[]; busy: boolean }>()
 const emit = defineEmits<{ save: [pack: Pack, editing: boolean]; cancel: []; members: [names: string[]] }>()
+const { current } = useOperations()
 const name = ref(props.pack?.name || '')
 const nameTouched = ref(false)
 const nameError = computed(() => isValidPackName(name.value) ? '' : PACK_NAME_GUIDANCE)
@@ -12,7 +15,7 @@ const description = ref(props.pack?.description || '')
 const members = ref<string[]>([...(props.pack?.members || props.initialMembers)])
 const missing = computed(() => members.value.filter(member => !props.skills.some(skill => skill.name === member)))
 function toggle(member: string) { members.value = toggleItem(members.value, member); emit('members', [...members.value]) }
-function save() { if (isValidPackName(name.value) && members.value.length) emit('save', { name: name.value.trim(), description: description.value, members: [...members.value] }, !!props.pack) }
+function save() { if (!current.value && !props.busy && isValidPackName(name.value) && members.value.length) emit('save', { name: name.value.trim(), description: description.value, members: [...members.value] }, !!props.pack) }
 </script>
 <template>
   <form class="grid gap-5" @submit.prevent="save">
@@ -20,7 +23,7 @@ function save() { if (isValidPackName(name.value) && members.value.length) emit(
     <PackMemberTable v-model="members" :skills="skills" :busy="busy" @update:model-value="emit('members', $event)" />
     <div v-if="missing.length" class="sb-notice"><p>Missing members stay listed. Remove them to repair this pack:</p><UButton v-for="member in missing" :key="member" color="neutral" variant="link" icon="i-lucide-x" :label="member" @click="toggle(member)" /></div>
     <p class="text-xs text-muted">A pack saves membership only. It does not install, activate or delete its Skills.</p>
-    <div class="flex justify-end gap-2"><UButton type="button" color="neutral" variant="outline" label="Cancel" @click="emit('cancel')" /><UButton type="submit" :disabled="busy || !isValidPackName(name) || !members.length" :label="pack ? 'Review changes' : 'Review new pack'" /></div>
+    <div class="flex justify-end gap-2"><UButton type="button" color="neutral" variant="outline" label="Cancel" @click="emit('cancel')" /><WorkspaceActionTooltip write v-slot="{ busy: operationBusy }"><UButton type="submit" :disabled="operationBusy || busy || !isValidPackName(name) || !members.length" :label="pack ? 'Review changes' : 'Review new pack'" /></WorkspaceActionTooltip></div>
   </form>
 </template>
 <style scoped>

@@ -2,36 +2,62 @@
 
 Run `npm run test:stress` from the checkout. No network, real installer, server or real HOME is needed. Each scenario runs the local CLI (and a short EOF-terminated MCP stdio session where listed). Files run sequentially with one worker; keep the complete run under ten minutes.
 
+55-07 renamed `diff-targets-12` to `diff-targets-10` and the scale scenarios to match five destinations. The previous IDs `audit-500x6`, `audit-1500x6` and `scale-1500x6` now end in `x5`.
+
 | Scenario | Feature | Commands | Data size | Budget | Status | Phase |
 | --- | --- | --- | --- | --- | --- | --- |
+| compact-reads-600 | Bounded CLI reads | `status`, `status --all`, `harness audit` with JSON | 600 Skills, 20 preview rows, complete saved audit | row count enforced | `baseline.stress.mjs`; CLI and saved projection checks in `flows.e2e.mjs` | 56 |
+| lean-output-600 | Brief agent output | `--brief` on add preview/apply, status, search and doctor, plus MCP `registry_search` | 600 Skills and one local Git remote | Add 600/400 B, status 600 B, search 1,500 B, doctor 200 B, MCP 2,048 B | `lean-output.stress.mjs`; cache expiry and changed-bytes checks in `lean-output.e2e.mjs` | 57 |
+| bundle-hash-status | Calculate both bundle hashes in one traversal | `status --brief` | 530 and 1,365 Skills, 7–17 files per bundle | Report only | Timings below. Digest parity and read counts in `tests/lib-hashing.refactor.test.mjs` | 63 |
+| cancel-update-600 | Explicit batch cancellation | Reviewed `update --all` and the shared cancel hook | 600 Skills, two changed sources, one retained update | none (report only) | `update-lanes.stress.mjs` and `update-lanes.e2e.mjs` | 55-08 |
+| update-lanes-600 | Batch scope and clean Inbox activation | `update --all --json`, reviewed `activate --clean-inbox`, `status` recovery | 600 Skills, 320 Inbox roots, 310 activations, 10 High findings | none (report only) | `update-lanes.stress.mjs` | 55-06 |
+| activate-library-20 | Inbox library activation | `activate --library fixture-library` preview and apply | 20 Inbox roots and 20 item receipts | none (report only) | baseline stress and J8 E2E | 54-05 |
+| busy-diagnostics-600 | Busy diagnostics | Refuse a confirmed write while a batch holds the workspace | 600 Skills and a partial checkpoint | none (report only) | baseline stress and action-lock E2E | 55-04 |
+| operation-activation-500 | Shared operation state | Activate a reviewed library, then read status and match its receipt ID | 500 Skills, 20 and 100 Inbox roots | covered by activation budget | 54-RC-fix2-activation.stress.mjs | 55-03 |
+| activate-inbox-320 | Whole Inbox activation at workspace scale | `activate --clean-inbox` preview and apply | 320 of 500 Skills, one operation and receipt, one Source summary per Source (W7) | 120 s; warn unless PITBOX_STRESS_ENFORCE=1 | `54-RC-fix2-activation.stress.mjs` | 55-05 |
+| activate-library-500 | Reviewed library activation at workspace scale | `activate --library fixture-library` preview and apply | 500 Skills, 20 and 100 Inbox roots | Apply under 10 s and 30 s respectively, always enforced | `54-RC-fix2-activation.stress.mjs` | 54-RC-fix2 |
+| off-excluded-from-bulk-sync | Off eligibility | `deactivate --require-plan`, `sync-all --target pi` | 25 Skills, one Off | none (report only) | baseline stress and flows E2E | 54-01b |
 | adopt-catalog-400 | Content classification | `adopt --all --catalog --json` | 400 units, 800 copies; 25% content conflicts, including 2,000-line files | 30 s including fixture; warn unless PITBOX_STRESS_ENFORCE=1 | `adopt-catalog.stress.mjs`; catalog E2E step | B1 |
 | scan-display-400 | Finding display | `scan --all --json` | 400 Skills, mixed severities | 60 s; warn unless PITBOX_STRESS_ENFORCE=1 | `scan-display.stress.mjs` | C1 |
 | adopt-selection-8 | Early conflict catalog and explicit selected adoption | `adopt --all --catalog`, `--sources` preview/apply, stale replay refusal, `validate`, `registry check` | 8 selected roots, one divergent alternate, one invalid unit, oversized root/member names and one registry-member collision; invalid source IDs stay null, valid neighbors preview/apply strictly and source/canonical hashes stay unchanged | none (report only); bounded small fixture | automated in `adopt-selection.stress.mjs`; two-unit E2E in `adopt-selection.e2e.mjs` | Owner feedback 2026-11-07 |
-| diff-targets-12 | Explicit comparison targets | `diff --target` for all six install targets, each with a distinct copied file | 1 Skill, 2 rounds per target; workspace and installed bundle hashes unchanged | none (report only) | automated; install-then-diff also covered by `harness-matrix.e2e.mjs` | Final release hardening |
+| diff-targets-10 | Explicit comparison targets | `diff --target` for all five install targets, each with a distinct copied file | 1 Skill, 2 rounds per target; workspace and installed bundle hashes unchanged | none (report only) | automated; install-then-diff also covered by `harness-matrix.e2e.mjs` | Final release hardening |
+| reads-during-swap-5 | Read during a held write lock | In-process reads isolate the rename gap. Scale repro #5 covers the real updater and CLI, MCP and HTTP readers | 25 Skills, five replacements | 10 s | baseline.stress.mjs | 55-02 |
 | add-install-recovery-5 | Final add/install recovery | Early failure before copy plus late NEW-target partial copy / missing reference / exit 1; ordinary sync preview reports conflict, its reviewed apply refuses without mutation; fresh `--replace-divergent` plan repairs with its own reference and a verified partial-copy backup | Exactly 5 cycles (2 early, then 3 late) beside 25 installed Skills; full input/canonical/installed bundle hashes (including references), all 25 neighboring bundles in every target retained | none (report only) | automated; shared with root `add-journey.test.mjs` and `add-recovery.e2e.mjs`, which each cover both cases | R1 |
 | mixed-load-campaign | Concurrent CLI/MCP release acceptance | `npm run test:campaign` (separate configuration) | 500 Skills, four clients, seeds 53001/53002/53003, 180 s each; four proposals total | 900 s including setup/cleanup; hard limits in `campaign-budgets.json` | implemented; final-candidate execution required | release acceptance |
+| pack-publish-100 | Pack publishing | `pack publish` preview and apply twice through a fake `gh` and a local bare remote | 100 own Skills in one Pack; one changed Skill republishes exactly `skillpack.yaml` and its `SKILL.md` as one new commit, one `repo create` | none (report only) | `pack-publish.stress.mjs`; AC10 in `65-pack-publish.e2e.mjs` | Pack publishing |
 | pack-unchanged-25 | No-op Pack updates | `pack update` with repeated normalized fields | 25 no-op applies; Pack bytes, modification time and operation receipts unchanged | none (report only) | automated | P15a |
 | renamed-source-update | Renamed source maintenance | GitHub import with local rewrite, `update --all --check` and reviewed apply | local Git mirror; one renamed Skill, unchanged then changed upstream | none (report only) | automated | P15a |
-| source-copies-25 | Source selection | `add --skill copied-tool --rename selected-tool` preview + apply | 25 identical copies, 1,050 source files; one selected Skill | none (report only) | automated | P15a |
+| provenance-intake-100 | Capture source provenance | Reviewed `ingest-from` of 100 source directories in one batch | 100 distinct digests, source-relative paths, names and scan fingerprints; 100 flat Skills share one `folder:` Source key | none (report only) | automated | 54-07a, 65-02 |
+| adopt-findings-25 | Reviewed findings acceptance | `adopt --all --catalog`, selected `adopt --accept-findings` preview and apply | 25 installed Skills, five High findings, 25 Inbox receipts and five approvals | none (report only) | `54-04-findings.stress.mjs` | 54-04 |
+| remove-source-50 | Remove a whole Source | `remove --source acme/tools` preview and apply | 100 Skills, 50 from one Source, 10 managed copies in Claude Code; 50 neighbors unchanged | none (report only) | `remove.stress.mjs`; name, Source, stale-plan, bundle and S7 cases in `65-remove.e2e.mjs` | 65-05 |
+| activate-accept-25 | Findings acceptance at activation | named `activate --accept-findings` preview and apply | 25 Inbox Skills, five High findings, five recorded approvals | none (report only) | `54-04-findings.stress.mjs` | owner test 2026-12-09 |
+| source-activate-180 | Whole-Source activation | `activate --source <source_id>` preview and apply | 180 Inbox roots from one folder Source; one plan, 180 item receipts | none (report only) | `65-source.stress.mjs`; AC3 in `65-source-activation.e2e.mjs` | 65-03 |
+| source-install-180 | Whole-Source install, chunked | `sync-all --source <source_id> --target pi` preview and apply | 180 Active Skills of one Source; installer batches of 100 and 80 names | none (report only) | `65-source.stress.mjs`; AC4 in `65-library-install.e2e.mjs` | 65-03 |
+| bring-installed-300 | Fresh agent home import | Catalog, reviewed selection and apply | 300 imported Skills across three folders, 20 identical duplicates, three differing copies, one existing Skill, one unreadable copy and one Skill with High findings | 140 s wall clock including fixture setup and cleanup. Warn unless `PITBOX_STRESS_ENFORCE=1`. | `bring-installed.stress.mjs` records timing. `55-16-bring-installed.e2e.mjs` checks outcomes and installed bytes. Browser journey `55-16.spec.mjs` covers the UI and cancellation. | 55-16 |
+| source-copies-25 | Source selection | `add --skill copied-tool --rename selected-tool` preview + apply | 25 identical copies, 1,050 source files; one selected Inbox Skill written under `skills/inbox/` | none (report only) | automated | P15a |
 | plugin-connect-20 | Native OpenCode plugin | `connect opencode --plugin` preview + apply | 20 repeated connects, isolated XDG directory | none (report only) | automated | P8b |
-| compare-200 | Scoped Compare read | `harness audit --skill generated-0199 --json` | 200 Skills in six targets; selected/unrelated invalid manifests, snapshot unchanged | none (report only) | automated | P14c |
-| audit-500x6 | Installation health | `harness audit --json` | 500 Skills copied into six targets | 8 s local | automated | P0/P2 |
-| audit-1500x6 | Installation health at scale | `harness audit --json` | 1,500 Skills copied into six targets | 30 s local | automated | P2 |
-| sync-100x3 | Batch install | `sync-all --target agents,claude-code,pi` preview + apply | 100 Skills, three targets; fake external installer | `budgets.json` | automated | P0 |
+| compare-200 | Scoped Compare read | `harness audit --skill generated-0199 --json` | 200 Skills in five targets; selected/unrelated invalid manifests, snapshot unchanged | none (report only) | automated | P14c |
+| audit-500x5 | Installation health | `harness audit --json` | 500 Skills copied into five targets | 8 s local | automated | P0/P2 |
+| audit-1500x5 | Installation health at scale | `harness audit --json` | 1,500 Skills copied into five targets | 30 s local | automated | P2 |
+| sync-100x3 | Batch install | `sync-all --target agents,claude-code,pi` preview + apply | 100 Skills, three targets; fake external installer; assert 300 successful item receipts | `budgets.json` | automated | P0, 54-03 |
 | refresh-100-backups | Copy safety and retention | `sync-all --target pi` preview + apply | 100 older copies, four expired backups per Skill; keeps three, reports backup bytes | none (report only) | automated | P1 |
 | text-selected-50 | Text write previews | selected sync and removal, apply exactly one final Next command; name 20 Skills plus remaining count, no Next after apply or already-absent removal | 50 Skills, Pi own folder | none (report only) | automated | P12b/P13a/P14a |
 | adopt-50 | Onboarding | `adopt --all` preview + apply, `status` | 50 foreign Skills | `budgets.json` | automated | P0 |
-| mcp-registry | Agent reads | stdio initialize, tools/list including request_status, live registry_status without a report write | 100 Skills | `budgets.json` | automated | P0, P10a |
-| scale-1500x6 | Scale report | `harness audit --json`, `registry report --json` | 1,500 Skills copied into six targets | none (report only) | automated | P0 |
+| adopt-activation-50 | Native Skill registration | `adopt <name> --activate` preview, stale refusal, fresh apply, `harness audit --skill` | 50 installed Skills, one active registration, source bytes retained | none (report only) | `adopt-activation.stress.mjs` | 56 |
+| mcp-registry | Agent reads and reviewed sync requests | Eight stdio tools, live registry status, a ranked Skill with matching and divergent copies, five pending lifecycle sync requests and one quota refusal, with unchanged installation folders | 100 Skills | `budgets.json` | automated | P0, P10a, 53-01, 53-01b |
+| settings-resolution-80 | Project opt-out | MCP `registry_status` over one stdio session | 80 calls alternating project enabled and disabled | none (report only) | `settings-resolution.stress.mjs` | 53-02 |
+| scale-1500x5 | Scale report | `harness audit --json`, `registry report --json` | 1,500 Skills copied into five targets | none (report only) | automated | P0 |
 | history-labels-500 | Change history | `provenance set --labels-map` preview + apply | 500 Skills | none (report only) | automated | P3 |
+| history-labels-file-600 | Change history | `provenance set --labels-map-file` preview + apply | 600 Skills, 20 tags each | existing 120 s history scenario timeout | automated | 59 |
+| history-migrate-legacy-100 | Legacy frontmatter migration | `metadata-sync --all` preview + apply, validation and audit of installed copies | 100 Skills and 100 legacy copies | none (report only) | automated | P3 |
 | history-two-writers | Lost-update prevention | two planned `writeManifest` calls | one Skill, stale second record | none (report only) | automated | P3 |
 | history-concurrent-approve-edit-sync | Change history under concurrency | MCP proposal, concurrent CLI approval, UI-environment edit and sync; full winner replay hash, request/log/lock and installed-copy integrity on every outcome | one Skill, three processes; deterministic rename-gap and stale-preread companions in `tests/workspace-concurrency.test.mjs` | none (report only) | automated | P3, Gate B |
-| harness-matrix-{target} | Release install compatibility | `sync`, `edit`, `deactivate-selected`, `deactivate`, `harness audit` | one bundled Skill ? six isolated targets; real pinned installer separate | none (report only) | automated in `test:e2e`; per-target JSONL | P7 |
+| harness-matrix-{target} | Release install compatibility | `sync`, `edit`, `deactivate-selected`, `deactivate`, `harness audit` | one bundled Skill ? five isolated targets; real pinned installer separate | none (report only) | automated in `test:e2e`; per-target JSONL | P7 |
 | harness-matrix-pinned-installer | External installer compatibility | local `skills` 1.7.4, copy to Claude Code | one local Skill, no downloads | none (report only) | automated in `test:e2e`; skip only for blocked network requirement | P7 |
 | registry-story | Central registry journey | ingest once, activate, CLI/MCP search, reviewed install/remove/reinstall, shared-folder preview | one synthetic nested bundle; independent Claude/Pi targets; complete canonical and installation hashes | 60 s test timeout | automated in `test:e2e` (`registry-story.e2e.mjs`) | Gate C |
 | tags-2000 | Workspace tag suggestions | `registry report --json`, shared UI normalization/filter data | 2,000 distinct tags across 100 Skills | none (report only) | automated; UI rendering checked separately | P4 |
 
-`fixture.mjs` generates isolated HOME/workspace trees, all six target folders, CRLF/LF files, NFC/NFD filenames, multi-file bundles, a file just below 1 MiB, foreign Skills and an invalid folder. Skill IDs remain ASCII kebab-case. Pass `workspaceParent` to put the workspace on a separate temporary root; the caller owns that parent. `tests/fixtures/isolated-cli.mjs` owns the CLI/MCP runner, network blocker and fake installer. Cleanup removes only fixture-owned paths.
+`fixture.mjs` generates isolated HOME/workspace trees, all five target folders, CRLF/LF files, NFC/NFD filenames, multi-file bundles, a file just below 1 MiB, foreign Skills and an invalid folder. Skill IDs remain ASCII kebab-case. Pass `workspaceParent` to put the workspace on a separate temporary root; the caller owns that parent. `tests/fixtures/isolated-cli.mjs` owns the CLI/MCP runner, network blocker and fake installer. Cleanup removes only fixture-owned paths.
 
 Run the combined registry journey with `npm run test:e2e -- tests/e2e/registry-story.e2e.mjs`.
 It uses real CLI/MCP subprocesses, the existing fake external installer for Claude,
@@ -193,8 +219,8 @@ include fixture construction and cleanup; the separate pinned installer timing
 includes its subprocess and byte assertions. Run `npm run test:e2e` to reproduce
 these entries; they are not duplicated by `test:stress`.
 
-P7 verification (2026-10-31, Windows, Node 24.11.1): all six target
-lifecycles and the real local installer passed. Recorded durations: claude-code 3926 ms; agents 4048 ms; pi 3851 ms; opencode 3644 ms; cursor 3699 ms; github-copilot 3935 ms; pinned-installer 152 ms.
+P7 verification (2026-10-31, Windows, Node 24.11.1): all five target
+lifecycles and the real local installer passed. Recorded durations: claude-code 3926 ms; agents 4048 ms; pi 3851 ms; opencode 3644 ms; cursor 3699 ms; pinned-installer 152 ms.
 The full E2E run passed 31 tests; the complete stress run passed 11 tests in
 185.95 s without budget warnings. UI checks passed 329 tests, lint, typecheck
 and build. These are isolated fixture results; live and owner checks remain
@@ -202,3 +228,16 @@ separate. Offline npm audit reports do not replace a current online audit.
 
 
 Catalog content coverage also pins Copy 2 additions relative to Copy 1 (+2/-0), shared with the adoption E2E journey.
+
+55-14 is test-only and adds no CLI stress scenario. Its offline preview and opt-in agent sessions are covered in the E2E suite.
+
+## Bundle hashing benchmark
+
+Windows 11 (build 26300), Ryzen 9 8940HX, Node 24.11.1. The baseline was `6c85608c`. Each revision ran `status --brief` in a temporary workspace with an isolated home. Each synthetic bundle contained `skill.yaml`, `SKILL.md`, and 5–15 files across references, examples, scripts, and assets. Each size had one warm-up and three timed CLI invocations. Timings include process startup and exclude fixture creation.
+
+| Skills | Before (seconds) | After (seconds) | Median change |
+| --- | --- | --- | --- |
+| 530 | 14.262, 14.484, 14.403 (median 14.403) | 6.730, 7.199, 7.867 (median 7.199) | −50.0% |
+| 1,365 | 31.388, 30.437, 36.877 (median 31.388) | 26.636, 32.300, 31.830 (median 31.830) | +1.4% |
+
+The 1,365-Skill timings overlap and show no end-to-end speedup in this run.

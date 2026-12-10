@@ -179,7 +179,7 @@ describe('member names during staging',()=>{
     fs.writeFileSync(path.join(member,'SKILL.md'),'---\ndescription: Member without a name.\n---\n# member\n');
     const result=run(workspace,'ingest-from',source,'--category','meta','--json','--yes');
     expect(JSON.parse(result.stdout).errors).toEqual([]);
-    const manifest=path.join(workspace,'skills','in-progress','meta','bundle-root','skills','Member_Two_','skill.yaml');
+    const manifest=path.join(workspace,'skills','inbox','meta','bundle-root','skills','Member_Two_','skill.yaml');
     expect(fs.readFileSync(manifest,'utf8')).toMatch(/^name: member-two$/m);
   },30000);
 });
@@ -194,7 +194,10 @@ describe('update projection writes',()=>{
     const result=run(workspace,'update','sample-skill','--from',source,'--json','--yes');
     const response=JSON.parse(result.stdout);
     expect(result.status).toBe(1);
-    expect(response.errors[0].message).toContain('Another Pitbox action is running (started');
+    expect(response.errors[0]).toMatchObject({
+      code:'workspace-busy',message:expect.stringContaining('Another Pitbox action is running (progress unknown).'),
+      current_operation:null
+    });
   },30000);
 });
 
@@ -236,7 +239,7 @@ describe('staging rollback',()=>{
     const result=run(workspace,'ingest-from',source,'--category','meta','--json','--yes');
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).ok).toBe(false);
-    const staged=path.join(workspace,'skills','in-progress','meta');
+    const staged=path.join(workspace,'skills','inbox','meta');
     expect(fs.existsSync(path.join(staged,'a-unit'))).toBe(false);
     expect(fs.existsSync(path.join(staged,'b-unit'))).toBe(false);
     const ledger=path.join(workspace,'ingest','ledger.yaml');
@@ -252,7 +255,7 @@ describe('staging rollback',()=>{
     const result=run(workspace,'ingest-from',source,'--category','meta','--json','--yes');
     expect(result.status).toBe(1);
     expect(JSON.parse(result.stdout).errors[0].message).toContain('shared-member');
-    expect(fs.existsSync(path.join(workspace,'skills','in-progress','meta','a-unit'))).toBe(false);
+    expect(fs.existsSync(path.join(workspace,'skills','inbox','meta','a-unit'))).toBe(false);
   },30000);
 });
 

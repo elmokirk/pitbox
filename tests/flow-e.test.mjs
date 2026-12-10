@@ -18,7 +18,7 @@ afterEach(()=>fs.rmSync(workspace,{recursive:true,force:true}));
 function invoke(args){return spawnSync(process.execPath,[cli,...args,'--json'],{encoding:'utf8',timeout:20000,env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});}
 function staged(){
   const file=path.join(canonical,'skill.yaml');
-  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('lifecycle: active','lifecycle: in-progress'));
+  fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('lifecycle: active','lifecycle: inbox'));
 }
 function json(result){expect(result.status,result.stdout+result.stderr).toBe(0);return JSON.parse(result.stdout);}
 
@@ -35,7 +35,7 @@ describe('F3 and F6 installed copy recovery',()=>{
     expect(invoke([...args,'--yes','--expect','0'.repeat(64)]).status).not.toBe(0);
     const result=json(invoke([...args,'--yes','--expect',preview.data.plan_ref]));
     expect(result.actions[0].result).toBe('updated');
-    expect(fs.readFileSync(path.join(canonical,'skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+    expect(fs.readFileSync(path.join(canonical,'skill.yaml'),'utf8')).toContain('lifecycle: inbox');
     expect(fs.readFileSync(path.join(canonical,'skill.yaml'),'utf8')).toContain('version: 1.1.0');
     expect(fs.readFileSync(path.join(canonical,'SKILL.md'),'utf8')).toContain('Reviewed installed instructions.');
     expect(JSON.parse(fs.readFileSync(path.join(workspace,'registry/scan-state.json'),'utf8')).skills['sample-skill']).toMatch(/^[a-f0-9]{64}$/);
@@ -69,7 +69,7 @@ describe('F3 and F6 installed copy recovery',()=>{
     expect(invoke([...args,'--yes','--expect','0'.repeat(64)]).status).not.toBe(0);
     json(invoke([...args,'--yes','--expect',preview.data.plan_ref]));
     expect(fs.existsSync(copy)).toBe(false);
-    expect(fs.readFileSync(path.join(canonical,'skill.yaml'),'utf8')).toContain('lifecycle: in-progress');
+    expect(fs.readFileSync(path.join(canonical,'skill.yaml'),'utf8')).toContain('lifecycle: inbox');
   });
   it.each(['deactivate-selected','deactivate'])('refuses non-active global %s and divergent target removal',command=>{
     staged();

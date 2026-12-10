@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { storageOptions, groupAuditSkill, groupInstalled } from '../../app/utils/harnessStorage'
-const groups = [{ id: 'agents', label: '~/.agents/skills (Codex, Cursor, GitHub Copilot, OpenCode, Pi)', members: ['codex', 'cursor', 'github-copilot', 'opencode', 'pi'], destination: '/synthetic/.agents/skills' }, { id: 'claude-code', label: '~/.claude/skills (Claude Code)', members: ['claude-code'], destination: '/synthetic/.claude/skills' }]
+const groups = [{ id: 'agents', label: '~/.agents/skills (Codex, Grok Build, OpenCode, Pi)', members: ['codex', 'cursor', 'opencode', 'pi'], destination: '/synthetic/.agents/skills' }, { id: 'claude-code', label: '~/.claude/skills (Claude Code)', members: ['claude-code'], destination: '/synthetic/.claude/skills' }]
 describe('physical harness storage presentation', () => {
   it('shows one shared target and preserves its actionable group id', () => {
     expect(storageOptions(['codex', 'cursor', 'pi', 'claude-code'], groups).map(item => item.value)).toEqual(['agents', 'claude-code'])

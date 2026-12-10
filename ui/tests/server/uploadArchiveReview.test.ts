@@ -46,7 +46,7 @@ it('passes a staged .skill through the actual CLI to concrete workspace-name con
   const result = await review('collision.skill', 'fresh-tool')
   expect(result.intent.rename).toBe('fresh-tool');expect(result.plan_ref).toMatch(/^[a-f0-9]{64}$/)
   expect(fs.readFileSync(path.join(fixture.root, 'registry/skills.yaml'))).toEqual(registry)
-  expect(fs.existsSync(path.join(fixture.root, 'skills/in-progress/knowledge/fresh-tool'))).toBe(false)
+  expect(fs.existsSync(path.join(fixture.root, 'skills/inbox/knowledge/fresh-tool'))).toBe(false)
 }, 30000)
 
 it.each([

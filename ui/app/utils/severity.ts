@@ -8,3 +8,6 @@ export function severityColor(level: string): 'info' | 'warning' | 'error' | 'ne
     default: return 'neutral'
   }
 }
+
+/** One spelling for High finding counts: "1 High finding", "2 High findings". */
+export const highLabel = (count: number) => `${count} High ${count === 1 ? 'finding' : 'findings'}`

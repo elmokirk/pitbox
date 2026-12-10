@@ -13,7 +13,7 @@ describe('pitbox diff CLI',()=>{
     const root=createWorkspaceFixture(),home=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'diff-targets-')));
     try{
       const workspace=path.join(root,'skills/active/meta/sample-skill');
-      const locations={agents:'.agents/skills','claude-code':'.claude/skills',pi:'.pi/agent/skills',opencode:'.config/opencode/skills',cursor:'.cursor/skills','github-copilot':'.copilot/skills'};
+      const locations={agents:'.agents/skills','claude-code':'.claude/skills',pi:'.pi/agent/skills',opencode:'.config/opencode/skills',cursor:'.cursor/skills'};
       for(const [id,relative] of Object.entries(locations)){
         const installed=path.join(home,relative,'sample-skill');
         fs.cpSync(workspace,installed,{recursive:true});

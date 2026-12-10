@@ -1,6 +1,6 @@
 ---
 title: Skill Lifecycle
-description: "Review, stage, activate, sync, update, and deactivate a skill."
+description: "Import, review, activate, install, update, turn off and remove a Skill."
 navigation:
   group: Guide
   order: 20
@@ -14,14 +14,16 @@ navigation:
 
 ```mermaid
 flowchart LR
-  S[GitHub, local folder or archive] --> I[Review import and scan]
-  I --> C[Staged workspace source]
+  S[Source: GitHub, local folder or archive] --> I[Review import and scan]
+  I --> C[Skill in Inbox]
   C --> R[Review activation]
   R --> A[Active source]
-  A --> P[Review sync]
+  A --> P[Review install]
   P --> H[Agent copies]
   A --> O[Review global deactivation]
-  O --> C
+  O --> F[Off source]
+  F --> R
+  A --> X[Remove: uninstall everywhere and delete]
 ```
 
 ## What the statuses mean
@@ -29,10 +31,10 @@ flowchart LR
 | Status in the UI | CLI value | Meaning | What you can do |
 |---|---|---|---|
 | **Active** (green) | `active` | Reviewed and ready. | Install it in agents, turn it off, add it to a Pack. |
-| **Staged for review** (blue) | `in-progress` | In your workspace, waiting for your review. Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. New imports land here, and turned-off Skills return here. | Read it and its scan findings, then **Review activation**, or activate and install together through **Manage in agents**. |
+| **Inbox** (blue) | `inbox` | In your workspace, waiting for your review. Activate before installing anywhere new; previously installed copies (for example through `adopt`) stay as they are. New imports land here. | Read it and its scan findings, then **Review activation**, or activate and install together through **Manage in agents**. |
 | **Retired** (red) | `deprecated` | Manually marked deprecated. Pitbox keeps the files and blocks new installs; existing copies may remain. | Inspect and remove any remaining copies under Installations. |
 
-**Turn off** returns an Active Skill to **Staged for review** (`in-progress`). It never sets `deprecated`. The Retired badge appears only for manually deprecated Skills.
+**Turn off** keeps `lifecycle: active` and sets `enabled: false` after verified agent copies are removed. The **Off** badge appears on the lifecycle entry in **Action results** and in the Skill reader. Use `pitbox activate your-skill --json` to preview turning it on again, then repeat with `--yes --expect PLAN_REF --json`. Review a separate sync plan to install it.
 
 ## Retire a Skill
 
@@ -54,9 +56,9 @@ git add -- skills/active/meta/your-skill/skill.yaml registry/skills.yaml REPO_MA
 git commit -m "Retire your-skill"
 ```
 
-Retirement does not remove existing agent copies. Inspect them with `pitbox harness audit` and remove each verified target through `pitbox deactivate your-skill --harness <target>` or **Manage in agents**; global deactivation accepts only Active Skills. See [Uninstall](../how-to/uninstall.md#staged-or-retired-skills) for the plan-bound pair, or [Remove a Skill](../how-to/remove-a-skill.md) to delete canonical source too.
+Retirement does not remove existing agent copies. Inspect them with `pitbox harness audit` and remove each verified target through `pitbox deactivate your-skill --harness <target>` or **Manage in agents**; global deactivation accepts only Active Skills. See [Uninstall](../how-to/uninstall.md#inbox-and-retired-skills) for the plan-bound pair, or [Remove a Skill](../how-to/remove-a-skill.md) (`pitbox remove`) to delete the Skill from the workspace too.
 
-In **Manage in agents**, eligible empty cells for staged Skills can be checked. The combined review activates those Skills before installing them. Existing verified copies can be unticked and removed without changing lifecycle, including copies of staged or retired Skills. Linked folders must be managed through their canonical target; undeclared targets and changed, broken or invalid copies are disabled. Global **Turn off** still requires an Active Skill. See [Choose install folders](../how-to/install-targets.md) for target-specific removal.
+In **Manage in agents**, eligible empty cells for Skills in Inbox can be checked. The combined review activates those Skills before installing them. Existing verified copies can be unticked and removed without changing lifecycle, including copies of Skills in Inbox or Retired. Linked folders must be managed through their canonical target; undeclared targets and changed, broken or invalid copies are disabled. Global **Turn off** still requires an Active Skill. See [Choose install folders](../how-to/install-targets.md) for target-specific removal.
 
 ## Stage 1: Ingest
 
@@ -65,9 +67,9 @@ pitbox ingest-from "npx skills add <owner>/<repo>"
 ```
 
 - Accepts: `npx` command, GitHub URL, `owner/repo`, local path, ZIP, `.skill`
-- Library subdirectory detection: if the source has a `skills/` folder with N sub-skills, each is staged individually
-- Partial staging skips collisions with a warning; use `--strict` to abort instead.
-- Provenance is set automatically: `layer: external`, `origin: github|zip|directory`, `origin_url`, `origin_ref` (commit SHA)
+- One import path: every Skill of a Source lands in Inbox individually with the same `source_id`, in a terminal, with `--json`, from an agent and from the app. Pitbox never asks "bundle or flat" and never writes a generated `SKILL.md`; a real Bundle (a root `SKILL.md` with nested Skills) stays one unit
+- Import skips collisions with a warning; use `--strict` to abort instead.
+- Provenance is set automatically: `layer: external`, `origin: github|zip|directory`, `origin_url`, `origin_ref` (commit SHA) and the Source key `provenance_meta.source_id` ([Source key](../reference/source-provenance.md#source-key))
 
 ## Update metadata
 
@@ -76,23 +78,37 @@ pitbox metadata-sync --all --yes
 pitbox registry build --with-libraries
 ```
 
-Mirrors manifest metadata into SKILL.md. `registry build --with-libraries` also generates the registry, workspace map and `LIBRARIES.md`. Staged skills have:
+Mirrors manifest metadata into SKILL.md. `registry build --with-libraries` also generates the registry, workspace map and `LIBRARIES.md`. Skills in Inbox have:
 - `skill.yaml` with full governance metadata
 - Provenance: `layer`, `origin`, `origin_url`, `version`
-- Lifecycle: `in-progress`
+- Lifecycle: `inbox`
 
-## Stage 3: Review, activate, and sync
+## Activate a Source or selection
 
-Review staged source, provenance, and version before moving a skill into the active lifecycle through workspace governance. `metadata-sync` and `registry build` do not promote it. Once active, sync it explicitly:
+In **Inbox**, choose **Review N Skills**. Skills are grouped by Source and all start selected. Use **Search skills** or **Filters** to narrow the list; each Source count follows the filters. **Clear filters** in Inbox review preserves your Skills filters. Clear a Source's checkbox to skip it, or expand it to change single Skills, then choose **Activate N Skills**. **Clear** in Inbox review clears the visible Inbox selection and preserves selections on the Skills page. High findings open **Review the risks** in the same review. Confirm the count in the review. If activation removes a Source, closing the receipt moves keyboard focus to the next remaining Source, or the previous one if it was last. See [Review new Skills in the Inbox](../how-to/use-the-local-ui.md#review-new-skills-in-the-inbox). When all Inbox Skills have been activated, choose **Back to Inbox**.
+
+From the CLI, review named Skills, every Inbox Skill of one Source, or eligible Skills across the whole Inbox. `--library` is the legacy form for one Bundle. Large selections share one receipt. A Skill blocked by High findings appears individually in the receipt while eligible Skills proceed. To accept the findings of named Skills after reading them, preview `pitbox activate <name> --accept-findings`; `--source` and `--clean-inbox` never accept findings.
+
+```sh
+pitbox activate your-skill your-helper --json
+pitbox activate --clean-inbox --json
+pitbox activate --clean-inbox --yes --expect PLAN_REF --json
+pitbox activate --source owner/repo --json
+pitbox activate --source owner/repo --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
+```
+
+Replace PLAN_REF with the reference from the matching preview. The apply result includes one receipt item per Skill and exits with code 1 if any item fails or was not run, or if every Skill was blocked by High findings. The local UI keeps the progress dialog open while it checks the saved receipt for longer batches. If activation stops, it shows completed Skills, failures and Skills that were not run. From the CLI, read a saved result with `pitbox activate --status RUN_ID --json`, using the `run_id` from the batch result. Follow the [recovery steps](../how-to/troubleshoot.md) before confirming a fresh selection. To install activated Skills, [review a separate sync plan](../how-to/sync-skills.md). For a whole Source use `pitbox sync-all --source owner/repo --target <ids>`, or import, activate and install in one reviewed plan with `pitbox add <source> --install <targets>` ([Install a Skill library](../how-to/install-a-skill-library.md)). In the app, the Inbox review offers **Install** for exactly the Skills it activated.
+
+## Stage 3: Review, activate, and install
+
+Review the source, provenance and version of the Skill in Inbox before activating it. `metadata-sync` and `registry build` do not promote it. Once the Skill is Active and enabled, install it explicitly (the CLI command is `sync`):
 
 ```bash
 pitbox sync <skill> --target <harness> --yes
 pitbox sync-all --yes
-pitbox library install <library>
 ```
 
-The skill is copied into its verified global destination. Claude Code has its own folder; Codex, Cursor, GitHub Copilot, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
-`library install --json` plans each member and target separately. It never overwrites an existing copy with a different installable bundle or a legacy-only installation; review those conflicts with `harness audit` or the update flow first.
+The skill is copied into its verified global destination. Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
 
 ## Stage 4: Update
 
@@ -111,18 +127,18 @@ The update flow:
 4. Creates a snapshot before applying (rollback via `--restore-snapshot`)
 5. Bumps the version (SemVer: patch/minor/major)
 
-When an upstream Library renames members, review the entire bundle update and its version changes. Router prose and references are not rewritten automatically; inspect them before re-syncing the bundle. A manual manifest rename alone is not an approved update or a repair for conflicting installed copies.
+When an upstream Bundle renames its nested Skills, review the entire Bundle update and its version changes. The root `SKILL.md` and its references are not rewritten automatically; inspect them before re-syncing the bundle. A manual manifest rename alone is not an approved update or a repair for conflicting installed copies.
 
 ## Stage 5: Deactivate
 
 ```bash
-pitbox deactivate <skill> --json
-pitbox deactivate <skill> --yes
+pitbox deactivate your-skill --require-plan --json
+pitbox deactivate your-skill --require-plan --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-The global operation removes verifiable harness copies first. Only after removal succeeds does lifecycle flip to `in-progress`; the Registry keeps the Skill. An installer failure leaves lifecycle unchanged for inspection. Existing `_disabled-` directories, invalid or legacy-only copies, and same-name installations outside declared targets block deactivation rather than being deleted blindly.
+The global operation removes verifiable installed copies first. Successful removal sets `enabled: false` and keeps the Skill in the Registry and under `skills/active/`. A failed removal leaves the setting unchanged for inspection. Existing `_disabled-` directories, invalid or legacy-only copies, and same-name installations outside declared targets block deactivation rather than being deleted blindly.
 
-For a **single, separate** harness, `pitbox deactivate <skill> --harness claude-code --json` previews a temporary unsync. After `--yes`, lifecycle stays `active`; a later `sync-all` may reinstall that copy. Codex, Cursor, GitHub Copilot, OpenCode and Pi share the universal directory. Use `pitbox deactivate <skill> --harness agents` to preview removal for that whole group; a single-member removal is refused with `shared-destination`. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
+For a **single, separate** agent, `pitbox deactivate <skill> --harness claude-code --json` previews a temporary unsync. After `--yes`, lifecycle stays `active`; a later `sync-all` may reinstall that copy. Codex, Grok Build, OpenCode and Pi share the universal directory. Use `pitbox deactivate <skill> --harness agents` to preview removal for that whole group; a single-member removal is refused with `shared-destination`. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
 
 ## Stage 6: Audit
 
@@ -130,7 +146,7 @@ For a **single, separate** harness, `pitbox deactivate <skill> --harness claude-
 pitbox harness audit --json
 ```
 
-Detects `behind`, `ahead`, `content`, `broken`, and `renamed-away` states for installed copies. The audit also reports router checks for library bundles. It does not install skills into remote MCP clients.
+Detects `behind`, `ahead`, `content`, `broken`, and `renamed-away` states for installed copies. The audit also checks the structure of each Bundle (root `SKILL.md` and nested `skills/` folder). It does not install skills into remote MCP clients.
 
 ## Related pages
 

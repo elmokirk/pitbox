@@ -8,6 +8,25 @@ export function isWorkspace(dir){
   catch{return false;}
 }
 export const defaultWorkspace=()=>path.join(os.homedir(),'pitbox');
+// User-level pointer written by pitbox init, so agents started in any folder find the workspace.
+export function defaultPointerFile(env=process.env){
+  const dir=env.PITBOX_CONFIG_DIR||path.join(env.XDG_CONFIG_HOME||path.join(os.homedir(),'.config'),'pitbox');
+  return path.join(dir,'workspace.json');
+}
+export function readDefaultPointer(){
+  try{
+    const root=JSON.parse(fs.readFileSync(defaultPointerFile(),'utf8'))?.workspace;
+    return typeof root==='string'&&path.isAbsolute(root)&&isWorkspace(root)?path.resolve(root):null;
+  }catch{return null;}
+}
+export function writeDefaultPointer(root){
+  const file=defaultPointerFile();
+  fs.mkdirSync(path.dirname(file),{recursive:true});
+  const temp=`${file}.${process.pid}.tmp`;
+  fs.writeFileSync(temp,JSON.stringify({workspace:path.resolve(root)},null,2)+'\n',{mode:0o600});
+  fs.renameSync(temp,file);
+  return file;
+}
 export function resolveWorkspace(cwd=process.cwd()){
   if(process.env.PITBOX_ROOT){
     const given=process.env.PITBOX_ROOT;
@@ -20,6 +39,8 @@ export function resolveWorkspace(cwd=process.cwd()){
     if(up===cur)break;
     cur=up;
   }
+  const pointer=readDefaultPointer();
+  if(pointer)return {root:pointer};
   const fallback=defaultWorkspace();
   return {root:isWorkspace(fallback)?fallback:null};
 }

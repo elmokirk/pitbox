@@ -1,3 +1,5 @@
+import {redact} from './redact.mjs';
+import {countOf} from './skill-name.mjs';
 const levels=['high','medium','low'];
 export function scanOptions(opts={}){
  const severity=opts.severity??'high',sort=opts.sort??'severity';
@@ -20,14 +22,18 @@ export function scanReport(all,opts={}, {isTTY=process.stdout.isTTY,env=process.
  });
  const colour=(s,level)=>isTTY&&!Object.hasOwn(env,'NO_COLOR')?`\x1b[${{high:31,medium:33,low:2}[level]}m${s}\x1b[0m`:s;
  const affected=new Set(all.map(f=>f.skill)).size;
- const lines=['Summary',levels.map(level=>`${level[0].toUpperCase()+level.slice(1)}: ${counts[level]}${suppressed[level]?' hidden':''}`).join(' · ')+` · ${affected} Skills affected · showing ${severity} and above`,''];
+ const lines=['Summary',levels.map(level=>`${level[0].toUpperCase()+level.slice(1)}: ${counts[level]}${suppressed[level]?' hidden':''}`).join(' · ')+` · ${countOf(affected,'Skill')} affected · showing ${severity} and above`,''];
  for(const level of levels){
  const visible=findings.filter(f=>f.severity===level);if(!visible.length)continue;
+ const collapsed=visible.length>3&&!opts.json&&!opts.verbose&&opts.severity===undefined&&opts.sort===undefined;
+ const shown=collapsed?visible.slice(0,2):visible;
  lines.push(`${level[0].toUpperCase()+level.slice(1)} findings`);
- for(const name of [...new Set(visible.map(f=>f.skill||'generated'))]){
+ for(const name of [...new Set(shown.map(f=>f.skill||'generated'))]){
  lines.push(text(name));
- for(const f of visible.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(f.excerpt).slice(0,100)}`,level));
- }lines.push('');
+ for(const f of shown.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(redact(f.excerpt??'',{hideUrls:true})).slice(0,100)}`,level));
+ }
+ if(collapsed)lines.push(`${countOf(visible.length-shown.length,`more ${level==='high'?'High':level} finding`)}. Repeat with --severity ${level} or --verbose for details.`);
+ lines.push('');
  }
  if(suppressed.medium||suppressed.low)lines.push(`${suppressed.medium} medium and ${suppressed.low} low findings hidden. Show with --severity ${suppressed.medium?'medium':'low'}.`,'');
  return {findings,suppressed,severity_filter:severity,lines};
@@ -57,4 +63,12 @@ export function scanSectionsFirst(lines){
  let end=start+3;
  while(end<lines.length&&!/^(?:PLAN |Next: |Version: |source: |WARN |ERROR |RECORDED |PASS )/.test(lines[end]))end++;
  return [...lines.slice(start,end),'',...lines.slice(0,start),...lines.slice(end)];
+}
+// Machine output names a finding by rule, severity, file and line: Skill text in JSON would reach an agent
+// as instructions (OWASP LLM01). Only Pitbox's own 'unscanned' reasons stay; people read excerpts in text mode.
+export function withoutExcerpts(node){
+ if(Array.isArray(node))return node.map(withoutExcerpts);
+ if(!node||typeof node!=='object')return node;
+ const finding=typeof node.rule==='string'&&typeof node.severity==='string'&&node.rule!=='unscanned';
+ return Object.fromEntries(Object.entries(node).filter(([key])=>!(finding&&key==='excerpt')).map(([key,v])=>[key,withoutExcerpts(v)]));
 }

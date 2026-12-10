@@ -15,6 +15,21 @@ describe('skill table columns', () => {
       .toEqual(['name', 'author', 'version', 'lifecycle', 'installations', 'library', 'layer', 'labels'])
   })
 
+  it('shows provenance columns when restoring the previous default layout', () => {
+    const previous = JSON.stringify(['name', 'author', 'version', 'lifecycle', 'installations', 'library'])
+    expect(parseStoredColumns(previous)).toEqual(DEFAULT_TABLE_COLUMNS)
+  })
+
+  it('preserves an explicit choice matching the old defaults in versioned storage', () => {
+    const columns = ['name', 'author', 'version', 'lifecycle', 'installations', 'library']
+    expect(parseStoredColumns(JSON.stringify({ version: 1, columns }))).toEqual(columns)
+  })
+
+  it('restores a versioned custom layout that excludes Version', () => {
+    const columns = ['name', 'source_owner', 'installations', 'source_date']
+    expect(parseStoredColumns(JSON.stringify({ version: 1, columns }))).toEqual(columns)
+  })
+
   it('always keeps the name column visible even if the stored state excludes it', () => {
     expect(parseStoredColumns(JSON.stringify(['labels', 'layer']))).toEqual(['name', 'layer', 'labels'])
     expect(parseStoredColumns(JSON.stringify([]))).toEqual(DEFAULT_TABLE_COLUMNS)

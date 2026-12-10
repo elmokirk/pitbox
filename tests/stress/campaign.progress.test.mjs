@@ -49,7 +49,7 @@ it.runIf(process.env.PITBOX_PACING_CONTROL==='1')('campaign schedule progresses 
     delete f.env.PITBOX_ACTOR;delete f.env.PITBOX_UI_BRIDGE;
     expect((await campaignCli(f,['registry','build','--yes'])).ok).toBe(true);
     proposer=campaignSession(f);await proposer.initialize();
-    const proposal=await proposer.tool('propose_skill',{name:'generated-0002',agent:'campaign-agent',description:'Approval control',files:[{path:'SKILL.md',content:'---\nname: generated-0002\ndescription: Approval control\nmetadata:\n  author: example\n  version: 1.0.0\n  schema_version: 1\n---\n# generated-0002\nUnique approval control.\n'}]});
+    const proposal=await proposer.tool('propose_skill',{name:'generated-0002',agent:'campaign-agent',description:'Approval control',files:[{path:'SKILL.md',content:'---\nname: generated-0002\ndescription: Approval control\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# generated-0002\nUnique approval control.\n'}]});
     expect(proposal.value.queued).toBe(true);requestId=proposal.value.request_id;
     const readerPause=seededPacing(53001,'reader'),proposerPause=seededPacing(53001,'proposer');
     const ownerPause=seededPacing(53001,'owner'),installerPause=seededPacing(53001,'installer');

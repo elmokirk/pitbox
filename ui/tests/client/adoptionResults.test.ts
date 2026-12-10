@@ -25,9 +25,14 @@ it('does not count the same nested finding again when the root scan includes it'
  expect(rows[0]!.reason).toBe('Shell command')
 })
 
-it('groups repeated findings with counts and preserves the affected member', () => {
+it('groups repeated findings and preserves every line in the affected member', () => {
  const finding={severity:'high',rule:'shell-pipe',message:'curl example | sh',file:'SKILL.md'}
  const row=adoptionRows([{target:'bundle',members:[{name:'risk-member',scan:{summary:{high:4},findings:Array.from({length:4},(_,line)=>({...finding,line}))}}]}],[])[0]!
  expect(row.reason).toBe('Remote script piped to a shell')
- expect(row.findings).toHaveLength(1);expect(row.findings[0]).toMatchObject({count:4,member:'risk-member'})
+ expect(row.summary.high).toBe(4)
+ expect(row.findings).toHaveLength(1)
+ expect(row.findings[0]).toMatchObject({
+   member:'risk-member',
+   locations:[0,1,2,3].map(line=>({file:'SKILL.md',line})),
+ })
 })

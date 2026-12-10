@@ -11,7 +11,7 @@ import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 import {HARNESS_PATHS,harnessSyncZones,harnessAuditDirs,adoptionScanDirs} from '../scripts/lib/harness-paths.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
-const ids=['codex','claude-code','opencode','pi','github-copilot','cursor'];
+const ids=['codex','claude-code','opencode','pi','cursor'];
 const sharedIds=ids.filter(id=>id!=='claude-code');
 const groupLabel='~/.agents/skills (General agents)';
 const workspaces=[];
@@ -25,7 +25,7 @@ function fixture(){
     fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]',`targets: [${ids.join(', ')}]`));
   }
   // Match the child env below, not the test runner's XDG_CONFIG_HOME.
-  for(const folder of ['.pi','.config/opencode','.cursor','.copilot'])fs.mkdirSync(path.join(dir,folder),{recursive:true});
+  for(const folder of ['.pi','.config/opencode','.cursor'])fs.mkdirSync(path.join(dir,folder),{recursive:true});
   const bin=path.join(dir,'fake-bin');fs.mkdirSync(bin);
   const runner=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
   // A bounded fake installer verifies argv/env and models physical destinations independently of production code.
@@ -39,7 +39,7 @@ const end=a.findIndex((x,i)=>i>a.indexOf('-a')&&x.startsWith('-'));
 const targets=a.slice(a.indexOf('-a')+1,end<0?a.length:end);
 const names=a.includes('--skill')?[a[a.indexOf('--skill')+1]]:a.slice(a.indexOf('-s')+1,a.indexOf('-a'));
 for(const target of targets)for(const name of names){
-  const folder={'claude-code':'.claude/skills',codex:'.agents/skills',pi:'.agents/skills',opencode:'.agents/skills',cursor:'.agents/skills','github-copilot':'.agents/skills'}[target];
+  const folder={'claude-code':'.claude/skills',codex:'.agents/skills',pi:'.agents/skills',opencode:'.agents/skills',cursor:'.agents/skills'}[target];
   if(!folder)process.exit(8);
   const dest=path.join(home,folder,name);
   if(a[1]==='remove')fs.rmSync(dest,{recursive:true,force:true});
@@ -70,7 +70,7 @@ function assertAdoptionTextPreview(result){
   expect(result.stdout.trim(),diagnostic).toMatch(/Next: pitbox adopt --path .* --yes --expect [a-f0-9]{64}/);
 }
 
-describe('verified six-harness coverage',()=>{
+describe('verified five-harness coverage',()=>{
   it('prepares OpenCode in the child home without writing caller XDG configuration',()=>{
     const caller=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-caller-config-'));workspaces.push(caller);
     fs.writeFileSync(path.join(caller,'keep.txt'),'Caller configuration');
@@ -143,7 +143,7 @@ describe('verified six-harness coverage',()=>{
     const audit=run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-skill');
     expect(audit.targets[id==='codex'?'agents':id].kind).toBe('copy');
     if(id==='codex')expect(audit.present).toEqual(sharedIds);
-    const folders={codex:'.agents/skills','claude-code':'.claude/skills',opencode:'.config/opencode/skills',pi:'.pi/agent/skills',cursor:'.cursor/skills','github-copilot':'.copilot/skills'};
+    const folders={codex:'.agents/skills','claude-code':'.claude/skills',opencode:'.config/opencode/skills',pi:'.pi/agent/skills',cursor:'.cursor/skills'};
     const base=path.join(dir,folders[id]);
     fs.appendFileSync(path.join(base,'sample-skill','SKILL.md'),'\nChanged locally.\n');
     expect(run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-skill').targets[id==='codex'?'agents':id].drift.kind).toBe('content');
@@ -194,9 +194,9 @@ describe('verified six-harness coverage',()=>{
     expect(calls.every(c=>c.spec==='skills@1.7.4')).toBe(true);
   });
 
-  it('lists the same six harnesses and honest global scope in help and docs',()=>{
+  it('lists the same five harnesses and honest global scope in help and docs',()=>{
     const {run}=fixture(),help=run(['--help']);
-    expect(help.body.data.harnesses).toEqual(['Claude Code','GitHub Copilot','Codex','Cursor','OpenCode','Pi']);
+    expect(help.body.data.harnesses).toEqual(['Claude Code','Codex','Grok Build','OpenCode','Pi']);
     expect(help.body.data.scope).toBe('global skill sync; project scope follows in v0.2');
     for(const file of ['README.md','docs/site/reference/harnesses.md',...(fs.existsSync(new URL('../docs/product/public/CONTEXT.md',import.meta.url))?['docs/product/public/CONTEXT.md']:['CONTEXT.md']),'examples/skills/pitbox/SKILL.md','plugins/claude-code/skills/pitbox/SKILL.md','.github/ISSUE_TEMPLATE/bug_report.yml','docs/site/how-to/connect-agents.md']){
       const doc=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
@@ -226,7 +226,7 @@ describe('verified six-harness coverage',()=>{
     expect(JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).engines.node).toBe('>=22.20');
   });
 
-  it('makes the example skill compatible with all six targets in a new workspace',()=>{
+  it('makes the example skill compatible with all five targets in a new workspace',()=>{
     const {dir,run}=fixture(),target=path.join(dir,'new-workspace');
     const result=run(['init',target,'--yes']);expect(result.status,result.stdout).toBe(0);
     const manifest=YAML.parse(fs.readFileSync(path.join(target,'skills','active','meta','pitbox','skill.yaml'),'utf8'));
@@ -280,11 +280,11 @@ describe('verified six-harness coverage',()=>{
   });
 
   it('reports a staged Skill with no installation as registry-only, not partial',()=>{
-    const {dir,run}=fixture(),from=path.join(dir,'skills','active','meta','sample-helper'),to=path.join(dir,'skills','in-progress','meta','sample-helper');
+    const {dir,run}=fixture(),from=path.join(dir,'skills','active','meta','sample-helper'),to=path.join(dir,'skills','inbox','meta','sample-helper');
     fs.mkdirSync(path.dirname(to),{recursive:true});fs.renameSync(from,to);
-    fs.writeFileSync(path.join(to,'skill.yaml'),fs.readFileSync(path.join(to,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: in-progress'));
+    fs.writeFileSync(path.join(to,'skill.yaml'),fs.readFileSync(path.join(to,'skill.yaml'),'utf8').replace('lifecycle: active','lifecycle: inbox'));
     const row=run(['harness','audit']).body.data.skills.find(s=>s.name==='sample-helper');
-    expect(row.registry.lifecycle).toBe('in-progress');
+    expect(row.registry.lifecycle).toBe('inbox');
     expect(row.status).toBe('registry-only');
   });
   it('classifies governed legacy-only copies correctly and prints paths and state legend',()=>{
@@ -328,7 +328,7 @@ describe('verified six-harness coverage',()=>{
     expect(normalizedSkill(fs.readFileSync(path.join(dir,preview.body.plan[0].target,'SKILL.md'),'utf8'))).toBe(normalizedSkill(md));
     expect(run(['harness','audit']).body.data.skills.find(s=>s.name==='external-note').drift).toBe(null);
     const textHelp=run(['--help'],{COLUMNS:'160'},false).stdout.replace(/\s+/g,' ');
-    expect(textHelp).toContain('Claude Code, GitHub Copilot, Codex, Cursor, OpenCode, Pi: global skill sync; project scope follows in v0.2');
+    expect(textHelp).toContain('Claude Code, Codex, Grok Build, OpenCode, Pi: global skill sync; project scope follows in v0.2');
   });
 
   it('fails doctor below Node 22.20 and accepts the minimum and Node 24',()=>{
@@ -353,7 +353,7 @@ describe('verified six-harness coverage',()=>{
     const error=run(['adopt','conflict-note']).body.errors[0].message;
     for(const source of workspaces.filter(dir=>dir.includes('pitbox-conflicting-adopt-')))expect(error).toContain(source);
     const file=path.join(dir,'skills','active','meta','sample-skill','skill.yaml');
-    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, claude-code, opencode, pi, github-copilot, cursor]','targets: [codex]'));
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, claude-code, opencode, pi, cursor]','targets: [codex]'));
     const untouched=path.join(dir,'.claude','skills','_disabled-sample-skill');fs.mkdirSync(untouched);
     fs.writeFileSync(path.join(untouched,'keep.txt'),'Untouched');
     fs.cpSync(path.dirname(file),path.join(dir,'.agents','skills','sample-skill'),{recursive:true});
@@ -387,7 +387,7 @@ describe('verified six-harness coverage',()=>{
     check();
     fs.writeFileSync(path.join(installed,'SKILL.md'),'---\ndescription: Adopted fixture.\nname: adopted-note\n---\nBody.\n');
     check();
-    const manifest=path.join(dir,adoption.body.plan[0].target.replace('in-progress','active'),'skill.yaml');
+    const manifest=path.join(dir,adoption.body.plan[0].target.replace('inbox','active'),'skill.yaml');
     fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('library: null','library: fixture-library'));
     expect(run(['library','install','fixture-library']).body.plan.find(p=>p.target.endsWith(' -> agents')).type).toBe('already-installed');
     const installedFile=path.join(installed,'SKILL.md'),approved=fs.readFileSync(installedFile,'utf8');
@@ -494,7 +494,7 @@ fs.mkdtempSync=function(prefix,...args){
     expect(preview).toContain('sample-skill -> agents');
     expect(preview).toContain('PLAN already-absent: sample-skill -> claude-code');
     expect(preview).not.toContain('PLAN deinstall: sample-skill -> claude-code');
-    expect(preview).toContain('active -> in-progress');
+    expect(preview).toContain('Turn off after verified removal');
     const source=fs.mkdtempSync(path.join(path.dirname(dir),'pitbox-path-adopt-'));workspaces.push(source);
     fs.writeFileSync(path.join(source,'SKILL.md'),'---\nname: path-note\ndescription: Path fixture.\n---\n');
     assertAdoptionTextPreview(run(['adopt','--path',source],{},false));

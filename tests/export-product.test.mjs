@@ -168,14 +168,14 @@ describe('export product (fixture source)',()=>{
   },60000);
 });
 
-// The real allowlist runs only in the owner repository (the exported product tree has no instance to export)
-// and once every mapped source exists.
+// Register source export checks only where the Git checkout and all mapped sources exist.
 const allowlistPath=path.join(repo,'export-allowlist.txt');
 const allowlist=fs.existsSync(allowlistPath)?fs.readFileSync(allowlistPath,'utf8'):'';
 const mappedSources=[...allowlist.matchAll(/^([^#!\s]\S*) -> /gm)].map(m=>m[1]);
 const realRepo=fs.existsSync(path.join(repo,'.git'))&&fs.existsSync(allowlistPath)&&mappedSources.every(src=>fs.existsSync(path.join(repo,src)));
+const requiredExportSuite=process.env.PITBOX_EXPORT_SUITE==='required';
 
-describe.skipIf(!realRepo)('export product (this repository)',()=>{
+if(realRepo)describe('export product (this repository)',()=>{
   it('has no whole-file attribution allowance',()=>{
     expect(allowlist).not.toMatch(/^scan-allow\s/m);
   });
@@ -213,26 +213,42 @@ describe.skipIf(!realRepo)('export product (this repository)',()=>{
     const preview=exportCli(repo,['--out',path.join(parent,'again'),'--deny-terms',terms(parent,[]),'--json']);
     expect(preview.json.data.paths).toEqual(files);
   },120000);
+});
 
-  // Opt-in (PITBOX_EXPORT_SUITE=1): runs the exported tree's own suite, several minutes.
-  it.skipIf(!process.env.PITBOX_EXPORT_SUITE)('the exported tree passes its own test suite',()=>{
-    const parent=tempDir(),out=path.join(parent,'tree');
-    expect(exportCli(repo,['--out',out,'--deny-terms',terms(parent,[]),'--json','--yes']).status).toBe(0);
-    const rootModules=path.join(out,'node_modules'),uiModules=path.join(out,'ui/node_modules');
+if(realRepo||requiredExportSuite)it.skipIf(!process.env.PITBOX_EXPORT_SUITE)('the exported tree passes its own test suite',()=>{
+  expect(realRepo,'export-source-required: The export tests need the complete source checkout. Run npm run test:export there.').toBe(true);
+  const parent=tempDir(),out=path.join(parent,'tree');
+  const denyFile=process.env.PITBOX_QA_DENY_FILE||terms(parent,[]);
+  const exported=exportCli(repo,['--out',out,'--deny-terms',denyFile,'--json','--yes']);
+  expect(exported.status,'export-test-scan: Product export did not pass. Check the deny-terms file and review the export scan.').toBe(0);
+  if(requiredExportSuite)expect(exported.json.data.deny_terms,'export-terms-empty: Add the owner deny terms to the external file and retry.').toBeGreaterThan(0);
+  const rootModules=path.join(out,'node_modules'),uiModules=path.join(out,'ui/node_modules');
+  const env={...process.env,NUXT_TELEMETRY_DISABLED:'1'};
+  delete env.PITBOX_EXPORT_SUITE;
+  delete env.PITBOX_ROOT;
+  delete env.PITBOX_QA_DENY_FILE;
+  delete env.npm_lifecycle_event;
+  try{
     fs.symlinkSync(path.join(repo,'node_modules'),rootModules,'junction');
     fs.symlinkSync(path.join(repo,'ui/node_modules'),uiModules,'junction');
-    const env={...process.env,NUXT_TELEMETRY_DISABLED:'1'};
-    delete env.PITBOX_EXPORT_SUITE;
-    delete env.PITBOX_ROOT;
-    try{
-      // Match CI's UI postinstall: generate types from exported source, never copy a checkout's .nuxt.
-      const prepare=spawnSync(process.execPath,[path.join(uiModules,'nuxt/bin/nuxt.mjs'),'prepare'],{cwd:path.join(out,'ui'),encoding:'utf8',env,timeout:120000});
-      expect(prepare.status,prepare.stdout+prepare.stderr).toBe(0);
-      const run=spawnSync(process.execPath,[path.join(repo,'node_modules','vitest','vitest.mjs'),'run'],{cwd:out,encoding:'utf8',env,timeout:1500000});
-      expect(run.status,run.stdout.slice(-4000)+run.stderr.slice(-8000)).toBe(0);
-    }finally{
-      fs.unlinkSync(rootModules);
-      fs.unlinkSync(uiModules);
-    }
-  },1600000);
-});
+    const ui=path.join(out,'ui');
+    const build=spawnSync(process.execPath,['scripts/check.mjs','build'],{cwd:ui,encoding:'utf8',env,timeout:310000});
+    expect(build.status,build.stdout+build.stderr).toBe(0);
+    const command=requiredExportSuite
+      ? [process.env.npm_execpath,'test','--']
+      : [path.join(rootModules,'vitest','vitest.mjs'),'run'];
+    const report=path.join(parent,'root-tests.json');
+    const run=spawnSync(process.execPath,[...command,'--reporter=default','--reporter=json',`--outputFile.json=${report}`],{
+      cwd:out,encoding:'utf8',env:{...env,PITBOX_REQUIRE_BUILT_UI:'1'},timeout:1500000,maxBuffer:16*1024*1024
+    });
+    const skips=fs.existsSync(report)?JSON.parse(fs.readFileSync(report,'utf8')).numPendingTests:undefined;
+    console.log(`Exported root tests: ${skips??'unknown'} skipped (maximum 3).`);
+    expect(run.status,(run.stdout??'').slice(-4000)+(run.stderr??'').slice(-8000)).toBe(0);
+    expect(Number.isInteger(skips),'The exported root test report must contain a skip count.').toBe(true);
+    expect(skips,'Too many skipped tests in the exported root test suite.').toBeLessThanOrEqual(3);
+    const unit=spawnSync(process.execPath,['scripts/check.mjs','test'],{cwd:ui,encoding:'utf8',env,timeout:190000});
+    expect(unit.status,unit.stdout+unit.stderr).toBe(0);
+  }finally{
+    for(const modules of [rootModules,uiModules])if(fs.lstatSync(modules,{throwIfNoEntry:false})?.isSymbolicLink())fs.unlinkSync(modules);
+  }
+},2100000);

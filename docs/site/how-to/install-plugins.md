@@ -10,8 +10,8 @@ navigation:
 
 Install the Pitbox CLI and [create a workspace](../getting-started/create-a-workspace.md) first.
 Workspace discovery uses `PITBOX_ROOT`, otherwise walks up from the agent's working
-folder, then checks `~/pitbox`. An invalid explicit override never falls back.
-Choose one integration per harness: remove an existing Pitbox MCP registration
+folder, then uses [the default workspace](../guide/workspaces.md#how-pitbox-finds-a-workspace) from `pitbox init`, then checks `~/pitbox`. An invalid explicit override never falls back.
+Choose one integration per agent: remove an existing Pitbox MCP registration
 before enabling a plugin that also registers MCP. The plugins remind the agent to
 search before non-trivial work; they never install discovered Skills automatically.
 
@@ -21,7 +21,7 @@ local package or OpenCode plugin refers to it. No server needs to be started by 
 
 ## Route Skill installation requests through Pitbox
 
-The reminders are advisory: no command interception or blocking hook is added. For a GitHub URL, a skills.sh link or a pasted `npx skills add` command, the agent extracts the source and previews `pitbox add <source>` instead of running `npx skills add` or copying folders. The CLI works without MCP. The agent shows the plan and waits for confirmation before `--yes --expect PLAN_REF`; it asks which agents before adding `--install <targets>`. If `pitbox` is not on PATH, it tells you and asks before falling back.
+The reminders are advisory: no command interception or blocking hook is added. For a GitHub URL, a skills.sh link or a pasted `npx skills add` command, the agent extracts the source and previews `pitbox add <source>` instead of running `npx skills add` or copying folders. The CLI works without MCP. Non-interactive Pitbox CLI calls use `--json`. The agent shows the plan and waits for confirmation before `--yes --expect PLAN_REF`; it asks which agents before adding `--install <targets>`. If `pitbox` is not on PATH, it tells you and asks before falling back.
 
 ```bash
 pitbox add https://github.com/example/skills --json
@@ -46,9 +46,18 @@ In Claude Code, register the repository marketplace and install:
 After publication, the marketplace source can also be `elmokirk/pitbox`.
 The plugin adds the `pitbox` operator Skill, the local MCP server and a
 `SessionStart` reminder on startup, resume, clear and compact. The reminder script
-only prints text; it runs no CLI and uses no network. The MCP launcher finds the
-globally installed CLI through `npm root -g`; set `PITBOX_PACKAGE` to the package
-folder for a non-global installation. Restart Claude Code and check `/mcp`.
+loads the Pitbox settings code from `PITBOX_PACKAGE` when set. Otherwise it
+first checks for the runtime alongside the plugin package. If it finds no
+runtime there and a local npm CLI is available, the script runs `npm root -g`
+through Node to locate the global installation. This lookup uses no network
+and installs nothing.
+The script checks the effective settings using the trusted `PITBOX_PROJECT` binding
+or the session directory supplied by the host. It prints the reminder only when
+both integration and reminders are enabled. An unavailable runtime or invalid
+settings leave the reminder silent.
+
+The MCP launcher also supports `PITBOX_PACKAGE` for a non-global installation.
+Restart Claude Code and check `/mcp`.
 
 Uninstall with `/plugin uninstall pitbox@pitbox`; remove the marketplace with
 `/plugin marketplace remove pitbox` if no longer needed. A separately synced
@@ -75,7 +84,8 @@ To avoid depending on runtime expansion, this plugin uses a portable Node bootst
 `scripts/mcp-server.mjs` used by `pitbox connect codex`. It uses `PITBOX_PACKAGE`
 when set, otherwise local `npm root -g` through Node without a shell or downloads.
 The workspace comes from `PITBOX_ROOT` or normal Pitbox workspace discovery.
-The hook uses `${PLUGIN_ROOT}` independently of MCP configuration.
+The hook uses `${PLUGIN_ROOT}` independently of MCP configuration. It uses the
+same local runtime lookup and settings checks as the Claude Code reminder.
 OpenAI documents the [plugin-root placeholder](https://developers.openai.com/plugins/build/plugins)
 and the [Windows-only `commandWindows` override](https://developers.openai.com/codex/hooks);
 the Codex hook retains both fields.
@@ -176,7 +186,7 @@ generated file before reconnecting; conflicts are never overwritten.
 ## Troubleshooting and verification
 
 - **`pitbox` not on PATH:** make the CLI available in the agent environment; the agent must ask before using an alternative installer.
-- **No reminder:** restart the harness, check plugin enablement and, for Codex,
+- **No reminder:** restart the agent, check plugin enablement and, for Codex,
   hook trust in `/hooks`. An OpenCode host that omits the experimental event will
   not inject the reminder; add the discovery instruction from
   [Connect your agents](connect-agents.md#ask-agents-to-check-the-registry).

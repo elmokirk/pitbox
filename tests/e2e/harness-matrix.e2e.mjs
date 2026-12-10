@@ -25,7 +25,69 @@ function reviewed(f,args){
   return f.run([...args,'--yes','--expect',preview.data.plan_ref]);
 }
 
-it.each(['claude-code','agents','pi','opencode','cursor','github-copilot'])('harness matrix: %s install, workspace refresh with backup, removal',id=>measured(`harness-matrix-${id}`,()=>{
+it('rejects a retired target from an older workspace without changing its files',()=>{
+  const f=stressFixture({count:1});
+  try{
+    const retiredTarget='github-copilot';
+    fs.appendFileSync(path.join(f.root,'registry/harnesses.yaml'),`  ${retiredTarget}: {enabled: true}\n`);
+    const manifest=path.join(f.root,'skills/active/meta/generated-0000/skill.yaml');
+    fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace(/^(targets: \[.+)\]$/m,`$1, ${retiredTarget}]`));
+    writeSkill(path.join(f.home,'.copilot/skills/generated-0000'),'generated-0000');
+    const audit=f.run(['harness','audit']).data;
+    expect(audit.install_targets.map(target=>target.id)).toEqual(['claude-code','agents','pi','opencode','cursor']);
+    audit.install_targets.push({id:retiredTarget});
+    fs.writeFileSync(path.join(f.root,'registry/harness-audit.json'),JSON.stringify(audit));
+    const intake=path.join(f.base,'new-intake');
+    writeSkill(intake,'new-intake');
+    const before=[hashTree(f.root),hashTree(f.home)];
+    const tip='Remove github-copilot from registry/harnesses.yaml and from the targets list in each listed skill.yaml.';
+    const notice='GitHub Copilot is no longer a Pitbox target (removed in v0.1.0). Copies in ~/.copilot/skills stay in place. Delete them by hand if you no longer need them.';
+    for(const command of ['doctor','status']){
+      const {warnings,data}=f.run([command]);
+      expect(warnings.filter(warning=>warning.type==='retired-target')).toEqual([{type:'retired-target',message:notice,hint:tip}]);
+      if(command==='doctor')expect(data.checks).toContainEqual(expect.objectContaining({id:'retired-target',status:'warn',message:notice,hint:tip}));
+      const human=spawnSync(process.execPath,[cli,command],{cwd:f.base,env:f.env,encoding:'utf8'});
+      expect(human.status,human.stdout+human.stderr).toBe(0);
+      expect(human.stdout.split(/\r?\n/).filter(line=>line.includes('GitHub Copilot'))).toEqual([`WARN ${notice}`]);
+      expect(human.stdout).toContain(`TIP: ${tip}`);
+    }
+    const commands=[
+      ['sync','generated-0000','--target',retiredTarget],
+      ['sync-all','--target',retiredTarget],
+      ['harness','sync','--target',retiredTarget],
+      ['diff','generated-0000','--target',retiredTarget],
+      ['deactivate','generated-0000','--harness',retiredTarget],
+      ['adopt','generated-0000','--install',retiredTarget],
+      ['add',intake,'--install',retiredTarget],
+      ['sync-all','--target',retiredTarget+',unrecognized-target']
+    ];
+    for(const args of commands){
+      const result=spawnSync(process.execPath,[cli,...args,'--json'],{cwd:f.base,env:f.env,encoding:'utf8'});
+      expect(result.status,result.stdout+result.stderr).toBe(1);
+      expect(JSON.parse(result.stdout).errors).toContainEqual(expect.objectContaining({
+        code:'unknown-target',
+        message:args.at(-1).includes(',')?`${notice} Unsupported agent: unrecognized-target.`:notice,
+        hint:'Supported: Claude Code, Codex, Grok Build, OpenCode, Pi (IDs: claude-code, agents, pi, opencode, cursor). Codex uses agents.'
+      }));
+    }
+    const [,request,drift]=f.mcp([
+      {method:'initialize'},
+      {method:'tools/call',params:{name:'lifecycle_request',arguments:{skill:'generated-0000',action:'sync',targets:[retiredTarget]}}},
+      {method:'tools/call',params:{name:'drift_report'}}
+    ]);
+    expect(JSON.stringify(request)).toContain('unknown-target');
+    expect(JSON.stringify(drift)).toContain('harness-audit-incompatible');
+    expect(JSON.stringify(drift)).not.toContain(retiredTarget);
+    expect([hashTree(f.root),hashTree(f.home)]).toEqual(before);
+    audit.install_targets.pop();
+    audit.storage_groups.find(group=>group.id==='agents').members.push(retiredTarget);
+    fs.writeFileSync(path.join(f.root,'registry/harness-audit.json'),JSON.stringify(audit));
+    const [oldGroup]=f.mcp([{method:'tools/call',params:{name:'drift_report'}}]);
+    expect(JSON.parse(oldGroup.result.content[0].text)).toMatchObject({code:'harness-audit-incompatible',stale:true});
+  }finally{f.cleanup();}
+});
+
+it.each(['claude-code','agents','pi','opencode','cursor'])('harness matrix: %s install, workspace refresh with backup, removal',id=>measured(`harness-matrix-${id}`,()=>{
   const f=stressFixture({count:1});
   try{
     fs.unlinkSync(path.join(f.root,'skills/active/meta/generated-0000/near-limit.txt'));

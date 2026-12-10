@@ -1,229 +1,199 @@
 <script setup lang="ts">
-import { computed, ref } from "vue";
-import type { ActionPreview, ActionReceipt } from "#shared/types/pitbox";
-import type { AdoptionUnit } from "#shared/types/adoption";
-import { importStatus, importDifference } from "../../utils/importReview";
-import {
-  adoptionRows,
-  adoptionBuckets,
-} from "../../utils/adoptionResults";
-import ImportStatusBadge from "./ImportStatusBadge.vue";
+import { computed, ref, watch } from 'vue'
+import type { ActionPreview, ActionReceipt } from '#shared/types/pitbox'
+import { adoptionRows, findingReason } from '../../utils/adoptionResults'
+import ImportStatusBadge from './ImportStatusBadge.vue'
+import { unlistedReceiptErrors } from '#shared/actionError'
+import BatchReceiptItems from '../actions/BatchReceiptItems.vue'
+import ActionErrorDetails from '../actions/ActionErrorDetails.vue'
+
 const props = defineProps<{
-  plan?: ActionPreview | null;
-  receipt?: ActionReceipt | null;
-  units?: AdoptionUnit[];
-  leftHigh?: string[];
-  scrollTop?: number;
-  outcomeUnknown?: boolean;
-  highMemory?: Record<string, ReturnType<typeof adoptionRows>[number]>;
-}>();
-const expanded = ref(false),
-  showAll = ref(false);
+  plan?: ActionPreview | null
+  receipt?: ActionReceipt | null
+  outcomeUnknown?: boolean
+  allowExclusion?: boolean
+  busy?: boolean
+  excluded?: string[]
+}>()
+const emit = defineEmits<{ exclude: [name: string] }>()
+const expanded = ref(false)
+const selectedSkill = ref('*')
+const severity = ref('all')
+const receiptStatus = ref('all')
+const limit = ref(30)
+const findingPageSize = 50
+const findingLimits = ref<Record<string, number>>({})
+const levels = ['high', 'medium', 'low']
+const acceptsHigh = computed(() => props.plan?.intent?.kind === 'adoptSelected' && !!props.plan.intent.acceptFindings)
+const selected = computed(() => adoptionRows(props.plan?.plan || [], [], false, acceptsHigh.value))
+const totals = computed(() => levels.map(level => ({
+  level,
+  label: level[0]!.toUpperCase() + level.slice(1),
+  count: selected.value.reduce((count, row) => count + (row.summary[level] || 0), 0),
+})))
+const receiptErrors = computed(() => (props.receipt ? unlistedReceiptErrors(props.receipt) : []).map(value => {
+  const error = value as Partial<{ skill: string; source: string; message: string; hint: string; code: string }> | null
+  return {
+    skill: error?.skill, source: error?.source,
+    message: error?.message || 'The import could not complete.',
+    hint: error?.hint || 'Reload the catalog and review the affected Skills.',
+    code: error?.code || 'request-failed',
+  }
+}))
+const failedItems = computed(() => {
+  const items = props.receipt?.data?.items
+  return Array.isArray(items) ? items.filter(item => item.error && item.status !== 'skipped') : []
+})
 const rows = computed(() => {
-  const skipped = (props.receipt?.data?.skipped ||
-    props.plan?.adoption?.skipped ||
-    []) as Array<{ name: string; reason: string }>;
-  const result = adoptionRows(
-    props.receipt?.actions || props.plan?.plan || [],
-    skipped,
-    !!props.receipt,
-  );
-  if (props.receipt) {
-    for (const pending of adoptionRows(props.plan?.plan || [], [])) {
-      if (!result.some((row) => row.name === pending.name))
-        result.push({
-          ...pending,
-          status: "Outcome unknown",
-          reason:
-            "No result for this Skill. Check Skills before another review.",
-        });
+  const skipped = (props.receipt?.data?.skipped ?? props.plan?.adoption?.skipped ?? []) as Array<{ name: string; reason: string }>
+  const source = props.receipt?.actions || props.plan?.plan || []
+  const reviewed = new Set(props.excluded || [])
+  const visibleSkipped = skipped.filter(row => !props.excluded || row.reason !== 'not-selected' || reviewed.has(row.name))
+  const items = props.receipt?.data?.items
+  const notRun = Array.isArray(items) ? items.flatMap(item => item.error?.code === 'not-run' ? [{ name: item.skill, reason: 'not-run' }] : []) : []
+  const result = adoptionRows(source, [...visibleSkipped, ...notRun], !!props.receipt, acceptsHigh.value)
+  const indexed = new Map(result.map(row => [row.name, row]))
+  if (props.receipt || props.outcomeUnknown) {
+    for (const pending of selected.value) {
+      const existing = indexed.get(pending.name)
+      if (existing && !props.outcomeUnknown) continue
+      const unknown = { ...pending, status: 'Outcome unknown', reason: 'Check Skills before starting another review.' }
+      if (existing) Object.assign(existing, unknown)
+      else result.push(unknown)
     }
   }
-  return result;
-});
-const allRows = computed(() =>
-  rows.value.map((row) => {
-    const unit = props.units?.find((u) => u.name === row.name);
-    if (props.leftHigh?.includes(row.name) && row.status === "Left out")
-      return {
-        ...row,
-        ...Object.values(props.highMemory || {}).find(
-          (r) => r.name === row.name,
-        ),
-        status: "Left out",
-      };
-    if (
-      unit &&
-      ["Blocked", "Already in workspace"].includes(importStatus(unit))
-    )
-      return {
-        ...row,
-        status: importStatus(unit),
-        reason: importDifference(unit) || "",
-      };
-    return props.outcomeUnknown && row.status === "Will be added"
-      ? {
-          ...row,
-          status: "Outcome unknown",
-          reason:
-            "No receipt received. Check Skills before starting another review.",
-        }
-      : row;
-  }),
-);
-const buckets = computed(() =>
-  Object.fromEntries(
-    Object.entries(adoptionBuckets(allRows.value)).filter(
-      ([, count]) => count > 0,
-    ),
-  ),
-);
-const lowerCount = computed(() =>
-  rows.value.reduce(
-    (n, r) => n + (r.summary?.medium || 0) + (r.summary?.low || 0),
-    0,
-  ),
-);
-const attention = computed(() =>
-  allRows.value.filter(
-    (r) =>
-      r.status === "Outcome unknown" ||
-      r.status === "Blocked" ||
-      r.status === "Left out" ||
-      (r.summary?.high || 0) > 0 ||
-      (expanded.value && (r.summary?.medium || 0) + (r.summary?.low || 0) > 0),
-  ),
-);
-const visible = computed(() =>
-  showAll.value ? allRows.value : attention.value,
-);
-const scrollTop = computed(() => props.scrollTop || 0);
-const start = computed(() => Math.max(0, Math.floor(scrollTop.value / 80) - 4));
-const windowRows = computed(() =>
-  visible.value.slice(start.value, start.value + 35),
-);
-const showReason = computed(() =>
-  rows.value.some((r) => r.status !== "Will be added"),
-);
+  const receiptRank = (row: typeof result[number]) => row.status === 'Blocked' ? 0 : row.acceptedHigh ? 1 : 2
+  result.sort((left, right) => props.receipt
+    ? receiptRank(left) - receiptRank(right)
+    : (right.summary.high || 0) - (left.summary.high || 0))
+  return result
+})
+const receiptCounts = computed(() => {
+  const counts = new Map<string, number>()
+  for (const row of rows.value) counts.set(row.status, (counts.get(row.status) || 0) + 1)
+  return [...counts].map(([status, count]) => ({ status, count }))
+})
+const acceptedHighCount = computed(() => rows.value.filter(row => row.acceptedHigh).length)
+const visible = computed(() => rows.value.filter(row => {
+  if (props.receipt) return receiptStatus.value === 'all' || receiptStatus.value === row.status
+    || receiptStatus.value === 'accepted-high' && row.acceptedHigh
+  if (!expanded.value) return true
+  return (selectedSkill.value === '*' || row.name === selectedSkill.value)
+    && (severity.value === 'all' || !!row.summary[severity.value])
+}))
+watch([selectedSkill, severity, expanded, receiptStatus], () => {
+  limit.value = 30
+  findingLimits.value = {}
+})
+const findingPages = computed(() => new Map(visible.value.slice(0, limit.value).map(row => {
+  const findings = levels.filter(level => severity.value === 'all' || severity.value === level)
+    .flatMap(level => row.findings.filter(finding => finding.severity === level))
+  let remaining = findingLimits.value[row.name] || findingPageSize
+  const omitted: Record<string, number> = {}
+  const page = findings.flatMap(finding => {
+    const locations = finding.locations.slice(0, remaining)
+    remaining -= locations.length
+    const count = finding.locations.length
+    omitted[finding.severity] = (omitted[finding.severity] || 0) + count - locations.length
+    if (!locations.length) return []
+    const fileCount = new Set(finding.locations.map((location: { file: string }) => location.file)).size
+    return [{ ...finding, locations, count, fileCount }]
+  })
+  const more = totals.value.flatMap(({ level, label }) => {
+    const count = omitted[level]
+    return count ? [`+${count} more ${label} ${count === 1 ? 'finding' : 'findings'}`] : []
+  }).join(', ')
+  return [row.name, { findings: page, more }]
+})))
+function showMoreFindings(name: string) {
+  findingLimits.value[name] = (findingLimits.value[name] || findingPageSize) + findingPageSize
+}
 </script>
+
 <template>
-  <section aria-label="Import results">
-    <UButton v-if="outcomeUnknown" to="/" label="Check Skills" variant="link" />
-    <div class="flex gap-2 mb-3" aria-live="polite">
-      <ImportStatusBadge
-        v-for="(count, label) in buckets"
-        :key="label"
-        :status="`${count} ${label}`"
-      />
+  <section aria-label="Import results" class="grid gap-3">
+    <div v-if="receipt" class="flex flex-wrap items-center gap-2">
+      <div role="status" aria-label="Import totals" class="flex flex-wrap gap-2">
+        <UBadge v-for="{ status, count } in receiptCounts" :key="status" :color="status === 'Added to Inbox' ? 'success' : status === 'Blocked' ? 'error' : 'neutral'">{{ count }} {{ status === 'Added to Inbox' ? 'added' : status.toLowerCase() }}</UBadge>
+        <UBadge v-if="acceptedHighCount" color="warning">{{ acceptedHighCount }} with accepted High findings</UBadge>
+      </div>
+      <USelect v-model="receiptStatus" aria-label="Filter results by status" :items="[
+        { label: 'All results', value: 'all' },
+        ...receiptCounts.map(({ status }) => ({ label: status, value: status })),
+        ...(acceptedHighCount ? [{ label: 'Accepted High findings', value: 'accepted-high' }] : []),
+      ]" />
     </div>
-    <UAlert
-      v-if="plan?.blocked"
-      color="error"
-      variant="subtle"
-      icon="i-lucide-circle-alert"
-      title="Batch blocked"
-      description="Leave out the Skills with High findings, then review again."
-    />
-    <UAlert
-      v-for="(error, i) in receipt?.errors || []"
-      :key="i"
-      color="error"
-      title="Blocked"
-      :description="String((error as any).message || error)"
-    />
-    <UButton
-      v-if="lowerCount"
-      :label="`${expanded ? 'Hide' : 'Show'} Medium and Low (${lowerCount})`"
-      :aria-expanded="expanded"
-      variant="ghost"
-      @click="expanded = !expanded"
-    />
-    <UButton
-      :label="
-        showAll
-          ? 'Show Skills needing attention'
-          : `Show all ${rows.length} Skills`
-      "
-      :aria-pressed="showAll"
-      variant="ghost"
-      @click="showAll = !showAll"
-    />
-    <p v-if="!attention.length && !receipt && !outcomeUnknown" role="status">
-      All {{ rows.length }} Skills are ready to be added.
-    </p>
-    <p v-if="receipt && !attention.length" role="status">
-      {{ receipt.data?.adopted || 0 }} Skills added.
-    </p>
+    <UButton v-if="outcomeUnknown" to="/" label="Check Skills" variant="link" class="justify-self-start" />
+    <div v-if="!receipt && !outcomeUnknown" class="flex flex-wrap items-center gap-2">
+      <div aria-label="Finding totals" role="status" class="flex flex-wrap gap-2">
+        <ImportStatusBadge v-for="{ level, label, count } in totals" :key="level" :status="`${label} ${count}`" />
+      </div>
+      <UButton v-if="totals.some(total => total.count)" variant="outline" size="sm"
+        :label="expanded ? 'Hide findings' : 'Review findings'" :aria-expanded="expanded" @click="expanded = !expanded" />
+    </div>
+    <div v-if="expanded && !receipt" class="flex flex-wrap gap-2">
+      <USelect v-model="selectedSkill" aria-label="Filter by Skill"
+        :items="[{ label: 'All Skills', value: '*' }, ...selected.map(row => ({ label: row.name, value: row.name }))]" />
+      <USelect v-model="severity" aria-label="Filter by severity"
+        :items="[{ label: 'All severities', value: 'all' }, ...totals.map(({ level, label }) => ({ label, value: level }))]" />
+    </div>
+    <UAlert v-if="plan?.blocked" color="error" variant="subtle" title="Import needs review"
+      description="Leave out the affected Skills, then review the selection again." />
+    <BatchReceiptItems v-if="failedItems.length" :items="failedItems" />
+    <ActionErrorDetails v-for="(error, index) in receiptErrors" :key="index" :error="error" show-item />
+    <p v-if="!visible.length && expanded && !receipt" role="status">No findings match these filters. Choose another Skill or severity.</p>
     <table v-if="visible.length" class="w-full">
       <thead>
-        <tr>
-          <th>Skill</th>
-          <th>Result</th>
-          <th v-if="showReason">Reason</th>
-          <th>Findings</th>
-        </tr>
+        <tr><th scope="col">Skill</th><th scope="col">Status</th><th v-if="expanded && !receipt" scope="col">Findings</th><th v-if="allowExclusion" scope="col">Action</th></tr>
       </thead>
       <tbody>
-        <tr aria-hidden="true" :style="{ height: `${start * 80}px` }">
-          <td colspan="4" />
-        </tr>
-        <tr v-for="(row, i) in windowRows" :key="i">
-          <td>{{ row.name }}</td>
-          <td><ImportStatusBadge :status="row.status" /></td>
-          <td v-if="showReason">
-            {{
-              row.reason ||
-              (row.status === "Will be added" ? "" : "Review this result")
-            }}
-          </td>
+        <tr v-for="row in visible.slice(0, limit)" :key="row.name">
+          <th scope="row">{{ row.name }}</th>
           <td>
-            <template v-for="level in ['high', 'medium', 'low']" :key="level"
-              ><UBadge
-                v-if="
-                  (row.summary?.[level] || 0) > 0 &&
-                  (level === 'high' || expanded)
-                "
-                :color="
-                  level === 'high'
-                    ? 'error'
-                    : level === 'medium'
-                      ? 'warning'
-                      : 'neutral'
-                "
-                >{{ level.charAt(0).toUpperCase() + level.slice(1) }}
-                {{ row.summary?.[level] || 0 }}</UBadge
-              ></template
-            >
-            <p
-              v-for="(finding, j) in row.findings.filter(
-                (f: any) => expanded || f.severity === 'high',
-              )"
-              :key="j"
-            >
-              {{ finding.member ? `${finding.member}: ` : '' }}{{ finding.excerpt || finding.message || 'Inspect this pattern' }}{{ finding.count > 1 ? ` ×${finding.count}` : '' }}
-            </p>
+            <ImportStatusBadge :status="row.status" />
+            <UBadge v-if="row.acceptedHigh" color="warning" class="ml-2">Accepted High findings</UBadge>
+            <p v-if="['Left out', 'Outcome unknown', 'Blocked', 'Not added'].includes(row.status)" class="mt-1 text-sm text-muted">{{ row.reason }}</p>
           </td>
-        </tr>
-        <tr
-          aria-hidden="true"
-          :style="{
-            height: `${Math.max(0, visible.length - start - windowRows.length) * 80}px`,
-          }"
-        >
-          <td colspan="4" />
+          <td v-if="expanded && !receipt">
+            <UButton v-if="findingPages.get(row.name)?.more" variant="link" size="sm" class="mb-2"
+              :label="findingPages.get(row.name)?.more" @click="showMoreFindings(row.name)" />
+            <ul v-if="findingPages.get(row.name)?.findings.length" class="grid gap-3">
+              <li v-for="(finding, index) in findingPages.get(row.name)?.findings" :key="index" class="flex flex-wrap items-center gap-2"
+                :title="finding.count === 1 ? `${finding.file}:${finding.line}` : undefined">
+                <ImportStatusBadge :status="finding.severity[0].toUpperCase() + finding.severity.slice(1)" />
+                <span>{{ findingReason(finding) }}{{ finding.count > 1 ? ` ×${finding.count}` : '' }}</span><span v-if="finding.member" class="text-muted">{{ finding.member }}</span>
+                <span v-if="finding.message" class="basis-full break-words font-mono text-xs text-muted">{{ finding.message }}</span>
+                <details v-if="finding.count > 1" class="basis-full text-sm">
+                  <summary class="w-fit cursor-pointer rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2">
+                    Found in {{ finding.fileCount }} {{ finding.fileCount === 1 ? 'file' : 'files' }}
+                  </summary>
+                  <ul class="mt-1 list-disc pl-5 font-mono text-xs text-muted">
+                    <li v-for="(location, locationIndex) in finding.locations" :key="locationIndex">
+                      {{ location.file }}:{{ location.line }}
+                    </li>
+                  </ul>
+                </details>
+              </li>
+            </ul>
+            <span v-else class="text-muted">No matching findings</span>
+          </td>
+          <td v-if="allowExclusion">
+            <UButton v-if="['Will be added', 'High findings', 'Blocked'].includes(row.status)" variant="ghost" size="sm" label="Leave out"
+              :aria-label="`Leave out ${row.name}`" :disabled="busy" @click="emit('exclude', row.name)" />
+          </td>
         </tr>
       </tbody>
     </table>
+    <UButton v-if="visible.length > limit" label="Show more Skills" variant="outline" class="justify-self-start" @click="limit += 30" />
   </section>
 </template>
+
 <style scoped>
-th,
-td {
+th, td {
   text-align: left;
   padding: 8px;
+  vertical-align: top;
   overflow-wrap: anywhere;
-}
-table {
-  table-layout: fixed;
+  border-bottom: 1px solid var(--sb-line);
 }
 </style>

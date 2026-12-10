@@ -10,7 +10,7 @@ it('opens on a supported copy, labels legacy Codex honestly and names the Skill 
   const legacy = '/fixture/.codex/skills/demo', supported = '/fixture/.agents/skills/demo'
   for (const [key, value] of Object.entries({ ref, computed, watch, useRoute: () => ({ params: { name: 'demo' }, query: {} }), useHead: head, useActionPlan: () => ({}), useLazyFetch: (url: string, options: any) => {
     if (url === '/api/diff') selected = options.query.value.path
-    return { data: ref(url === '/api/diff' ? null : { install_targets: [{ id: 'agents', destination: '/fixture/.agents/skills' }], skills: [{ name: 'demo', kind: {}, targets: { agents: { kind: 'copy', state: 'in_sync' } }, registry: { lifecycle: 'active' }, copies: [{ path: legacy, tool: 'codex, claude-code, opencode, pi, github-copilot, cursor' }, { path: supported, tool: 'agents' }] }] }), pending: ref(false), error: ref(null), refresh: vi.fn() }
+    return { data: ref(url === '/api/diff' ? null : { install_targets: [{ id: 'agents', destination: '/fixture/.agents/skills' }], skills: [{ name: 'demo', kind: {}, targets: { agents: { kind: 'copy', state: 'in_sync' } }, registry: { lifecycle: 'active' }, copies: [{ path: legacy, tool: 'codex, claude-code, opencode, pi, cursor' }, { path: supported, tool: 'agents' }] }] }), pending: ref(false), error: ref(null), refresh: vi.fn() }
   } })) vi.stubGlobal(key, value)
   const app = createSSRApp({ async setup() { return () => h(ComparePage) } })
   app.component('USelect', { props: ['items'], setup: (p: any) => () => h('div', p.items.map((item: any) => item.label).join('|')) })

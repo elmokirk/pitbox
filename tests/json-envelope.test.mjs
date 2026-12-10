@@ -89,7 +89,7 @@ describe("envelope", () => {
 });
 
 describe("emit", () => {
-  it("writes pretty-printed JSON via console.log for the default stream", () => {
+  it("writes JSON via console.log using stdout's TTY setting", () => {
     const spy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const e = envelope({ command: "status", data: { n: 1 } });
@@ -97,14 +97,14 @@ describe("emit", () => {
       expect(spy).toHaveBeenCalledTimes(1);
       const parsed = JSON.parse(spy.mock.calls[0][0]);
       expect(parsed).toEqual(e);
-      expect(spy.mock.calls[0][0]).toBe(JSON.stringify(e, null, 2));
+      expect(spy.mock.calls[0][0]).toBe(JSON.stringify(e, null, process.stdout.isTTY ? 2 : 0));
     } finally {
       spy.mockRestore();
     }
   });
-  it("writes JSON + newline to a custom stream instead of console.log", () => {
+  it.each([false, true])("uses a custom stream's TTY setting (%s)", (isTTY) => {
     const chunks = [];
-    const stream = { write: (c) => chunks.push(c) };
+    const stream = { isTTY, write: (c) => chunks.push(c) };
     const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
     try {
       const e = envelope({ command: "doctor" });
@@ -112,8 +112,7 @@ describe("emit", () => {
       expect(logSpy).not.toHaveBeenCalled();
       expect(chunks).toHaveLength(1);
       const text = chunks[0];
-      expect(text.endsWith("\n")).toBe(true);
-      expect(JSON.parse(text)).toEqual(e);
+      expect(text).toBe(JSON.stringify(e, null, isTTY ? 2 : 0) + "\n");
     } finally {
       logSpy.mockRestore();
     }

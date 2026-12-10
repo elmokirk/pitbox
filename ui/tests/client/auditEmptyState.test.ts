@@ -6,7 +6,8 @@ import Audit from '../../app/pages/audit/index.vue'
 afterEach(() => vi.unstubAllGlobals())
 async function render(status = 'registry-only', present: string[] = [], pending = false, initial = false, targets = {}) {
   for (const [name, value] of Object.entries({ computed, ref, shallowRef, watch, useRoute: () => ({ query: {} }) })) vi.stubGlobal(name, value)
-  vi.stubGlobal('useLazyFetch', (url: string) => url === '/api/doctor' ? { data: ref(null), pending: ref(false), error: ref(null), refresh() {} } : ({ data: ref(initial ? null : { skills: [{ name: 'example', status, present, kind: {}, ...(Object.keys(targets).length ? { targets } : {}), registry: { lifecycle: 'active' } }], install_targets: Object.keys(targets).map(id => ({ id, label: id, available: true, destination: '', visible_to: [id] })), harnesses: {} }), pending: ref(pending), error: ref(null), refresh() {} }))
+  const targetIds = [...new Set(['pi', ...present, ...Object.keys(targets)])]
+  vi.stubGlobal('useLazyFetch', (url: string) => url === '/api/doctor' ? { data: ref(null), pending: ref(false), error: ref(null), refresh() {} } : ({ data: ref(initial ? null : { skills: [{ name: 'example', status, present, kind: {}, ...(Object.keys(targets).length ? { targets } : {}), registry: { lifecycle: 'active' } }], install_targets: targetIds.map(id => ({ id, label: id, available: true, destination: '', visible_to: [id] })), harnesses: {} }), pending: ref(pending), error: ref(null), refresh() {} }))
   vi.stubGlobal('useActionPlan', () => ({ phase: ref('idle'), plan: ref(null), receipt: ref(null), error: ref('') }))
   const app = createSSRApp(Audit)
   const stub = { props: ['label'], setup: (props: { label?: string }, { slots }: any) => () => h('div', [props.label, slots.default?.()]) }
@@ -16,7 +17,7 @@ async function render(status = 'registry-only', present: string[] = [], pending 
 
 it('explains a fresh Needs attention view and points to Install', async () => {
   const html = await render()
-  expect(html).toContain('Nothing is installed in your tools yet')
+  expect(html).toContain('Nothing is installed in your agents yet')
   expect(html).toContain('Manage in agents')
   expect(html).toContain('row menu')
   expect(html).toContain('to="/"')

@@ -4,7 +4,7 @@ description: Pitbox QA test skill. Use ONLY when the user explicitly invokes /pi
 metadata:
   author: pitbox
   version: 1.0.2
-  schema_version: 1
+  pitbox_schema_version: "1"
 ---
 
 # Pitbox QA

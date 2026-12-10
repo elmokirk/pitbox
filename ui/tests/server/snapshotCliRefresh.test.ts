@@ -170,7 +170,7 @@ describe.sequential('external path adoption', () => {
 describe('external process ownership', () => {
   beforeAll(setup, 5000)
   afterAll(cleanup, 5000)
-  it('preserves a live old external lock, returns structured Busy and recovers after its owner releases it', async () => {
+  it('refreshes the audit while preserving a live old external lock', async () => {
     const api = await import('../../server/utils/pitbox')
     const lockFile = path.join(root, 'private/local/ui-actions.lock')
     const lock = acquireLock(lockFile)
@@ -179,7 +179,7 @@ describe('external process ownership', () => {
     fs.utimesSync(lockFile, old, old)
     const bytes = fs.readFileSync(lockFile, 'utf8'), sourceHash = hashTree(canonical), copyHash = hashTree(installed)
     try {
-      await expect(api.audit(true)).rejects.toMatchObject({ statusCode: 503, data: { errors: [expect.objectContaining({ code: 'workspace-busy' })] } })
+      expect((await api.audit(true)).stale).toBe(false)
       expect(fs.readFileSync(lockFile, 'utf8')).toBe(bytes)
       expect(fs.statSync(lockFile).mtimeMs).toBeCloseTo(old.getTime(), 0)
       expect(hashTree(canonical)).toBe(sourceHash)

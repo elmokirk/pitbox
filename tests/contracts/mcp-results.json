@@ -1,0 +1,45 @@
+{
+  "status": {"total": 1, "skills": [{"name": "pitbox", "lifecycle": "active"}], "source": "live", "stale": false},
+  "search": {"name": "pitbox"},
+  "detail": {"name": "pitbox", "lifecycle": "active", "source": "live", "stale": false},
+  "pending": {"skill": "pitbox", "action": "sync", "status": "pending", "completed": false, "decided_at": null},
+  "driftKeys": ["schema_version", "skills", "stale", "hint"],
+  "driftSkill": {"name": "pitbox", "copy_ids": ["<opaque-copy-id>", "<opaque-copy-id>"], "targets": {"claude-code": {"kind": "copy"}}},
+  "errors": {
+    "workspace_io": {
+      "code": "workspace-io-error",
+      "hint": "Ask the workspace owner to check the location type and permissions, then retry."
+    },
+    "request_status": {"error": "invalid request ID"},
+    "unknown_request": {
+      "error": "No request matches id.",
+      "code": "request-not-found",
+      "message": "No request matches id.",
+      "hint": "Check the ID returned by lifecycle_request or propose_skill."
+    },
+    "unknown_detail": {
+      "error": "No Skill named pitbox-copy.",
+      "code": "skill-not-found",
+      "message": "No Skill named pitbox-copy.",
+      "hint": "Call registry_search to find the exact name."
+    },
+    "search_budget": {
+      "code": "search-response-too-large",
+      "message": "The registry search response exceeds 2 KB.",
+      "hint": "Retry registry_search with a smaller k or a more specific query."
+    },
+    "drift_report": {"code": "harness-audit-missing", "error": "No harness audit snapshot is available.", "stale": true},
+    "retired_tool": {
+      "code": "tool-retired",
+      "message": "The sync_request tool has been retired.",
+      "hint": "Call lifecycle_request with action: \"sync\"."
+    }
+  },
+  "targetSearch": {
+    "inbox": {"name": "sample-skill", "lifecycle": "inbox", "origin_url": null, "origin_kind": "local", "scope": "registry", "copies": []},
+    "off": {"name": "pitbox", "lifecycle": "active", "enabled": false, "origin_url": null, "origin_kind": "missing", "scope": "registry", "copies": []},
+    "global": {"name": "pitbox", "library": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "scope": "global"},
+    "exact": {"library": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "matches_canonical": true},
+    "divergent": {"library": "other-library", "origin_url": "https://example.test/divergent", "origin_kind": "remote", "matches_canonical": false}
+  }
+}

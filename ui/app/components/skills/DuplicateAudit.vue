@@ -13,14 +13,14 @@ const { data, pending, error, execute, refresh } = useLazyFetch<DuplicateReport>
 <template>
   <section class="duplicate-audit" aria-label="Exact duplicate audit">
     <div class="audit-heading"><UBadge color="neutral">Read-only audit</UBadge><UButton :loading="pending" :label="data ? 'Run audit again' : 'Find duplicates'" @click="execute()" /></div>
-    <p>Only identical normalized Skill content and references are candidates. A shared upstream source alone is not a duplicate. Nothing is removed.</p>
+    <p>Only identical normalized Skill content and references are reported. A shared Source alone is not a duplicate. Nothing is removed.</p>
     <LoadingSkeleton v-if="pending" label="Checking Skill content" :rows="4" />
     <p v-if="error" role="alert">Audit unavailable. <UButton color="neutral" variant="link" label="Retry" @click="refresh()" /></p>
     <template v-else-if="data">
-      <p>{{ data.scanned }} Skills checked · {{ data.exact.length }} exact candidate groups · {{ data.shared_sources.length }} shared source groups</p>
+      <p>{{ data.scanned }} Skills checked · {{ data.exact.length }} exact duplicate groups · {{ data.shared_sources.length }} shared source groups</p>
       <ul v-if="data.exact.length"><li v-for="group in data.exact" :key="group.digest"><strong>Same normalized content</strong> · <NuxtLink v-for="skill in group.skills" :key="skill.name" :to="`/skills/${encodeURIComponent(skill.name)}`">{{ skill.name }} ({{ skill.author }}) </NuxtLink><small>SHA-256 {{ group.digest }}</small></li></ul>
-      <p v-else>No exact duplicate candidates in this scan.</p>
-      <details v-if="data.shared_sources.length"><summary>Shared origins (review only)</summary><ul><li v-for="source in data.shared_sources" :key="`${source.origin_url}:${source.origin_ref}`">{{ source.origin_url }} · {{ source.skills.join(', ') }}</li></ul></details>
+      <p v-else>No exact duplicates in this scan.</p>
+      <details v-if="data.shared_sources.length"><summary>Shared Sources (review only)</summary><ul><li v-for="source in data.shared_sources" :key="`${source.origin_url}:${source.origin_ref}`">{{ source.origin_url }} · {{ source.skills.join(', ') }}</li></ul></details>
       <p v-for="warning in data.warnings" :key="warning.message" role="alert">Not scanned: {{ warning.message }}</p>
     </template>
   </section>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import ActionMenu from './ActionMenu.vue'
 import type { SkillActionContext, SkillActionSkill } from '../../utils/actionCatalog'
-defineProps<{ names: string[]; missing: string[]; skills: SkillActionSkill[]; ctx: Omit<SkillActionContext, 'selected'> }>()
+defineProps<{ names: string[]; missing: string[]; skills: SkillActionSkill[]; ctx: Omit<SkillActionContext, 'selected'>; workspaceBlocked?: boolean }>()
 const emit = defineEmits<{ clear: [] }>()
 </script>
 
@@ -11,7 +11,7 @@ const emit = defineEmits<{ clear: [] }>()
       <strong class="text-sm">{{ names.length }} selected</strong>
       <UButton color="neutral" variant="ghost" size="sm" label="Clear" @click="emit('clear')" />
       <span class="grow" />
-      <ActionMenu :selected="names" :skills="skills" :ctx="ctx" />
+      <slot name="actions"><ActionMenu :selected="names" :skills="skills" :ctx="ctx" :workspace-blocked="workspaceBlocked" /></slot>
     </div>
     <p v-if="missing.length" role="alert" class="text-error text-sm mt-2">Missing from workspace: {{ missing.join(', ') }}. Clear this selection before continuing.</p>
   </section>

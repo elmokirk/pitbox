@@ -1,12 +1,12 @@
-// pitbox registry build|check|report and the generated projections (skills.yaml, REPO_MAP.md, LIBRARIES.md).
+import {readOperationState} from '../lib/operations.mjs';
 // Projection callers own the workspace action lock; this helper only writes derived files.
 import fs from 'node:fs';
 import path from 'node:path';
 import {
   root,isUnusableInstall,isLegacyInstallId,records,nowIso,parseSkillLoose,requireValidWorkspace,previewOrConfirm,
-  actionLock,opsAppend,report,fail,planReference,checkPlanReference
+  actionLock,opsAppend,readPreview,report,fail,planReference,checkPlanReference
 } from '../lib/cli/core.mjs';
-import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
+import {atomicWriteFile} from '../lib/concurrency.mjs';
 import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
 import {loadWorkspace,validateWorkspace,registryText,repoMapText} from '../lib/workspace.mjs';
@@ -26,12 +26,12 @@ export function writeProjections({withLibraries=false,actions=[]}={}){
 }
 
 // Follow-on refresh after a successful write: a projection failure (for example an unrelated invalid Skill) must not undo or block that write.
-export function refreshProjections(warnings=[]){
+export function refreshProjections(warnings=[],{quiet=false}={}){
   const actions=[];
   try{writeProjections({actions});}
   catch(error){
     const warning={type:'projection-refresh',message:`Registry not refreshed: ${String(error.message).split('\n')[0].slice(0,400)}. The write succeeded; fix it (pitbox validate), then run pitbox registry build --yes.`};
-    warnings.push(warning);console.error('WARN '+warning.message);
+    warnings.push(warning);if(!quiet)console.error('WARN '+warning.message);
   }
   return {actions,warnings};
 }
@@ -61,22 +61,29 @@ export function librariesMdText(rs){
 }
 
 export function registryReport(opts){
-  return withWorkspaceRead(root,()=>reportWorkspace(opts));
-}
-function reportWorkspace(opts){
   if(opts.json){
+    const before=readOperationState(root);
     const snapshot=buildInstallStatus(root);
-    atomicWriteFile(path.join(root,'registry','install-status.json'),JSON.stringify(snapshot,null,2));
+    const operation=readOperationState(root);
+    const output=path.join(root,'registry','install-status.json');
+    const write=!before.operation_running&&!operation.operation_running;
+    if(write)atomicWriteFile(output,JSON.stringify(snapshot,null,2));
+    const previous=fs.statSync(output,{throwIfNoEntry:false});
+    const freshness=operation.operation_running?{stale:true,snapshot_age:previous?Math.max(0,Date.now()-previous.mtimeMs):null}:{};
     const load_failures=snapshot.load_failures;
     const warnings=load_failures.total?[{type:'skill-load-failures',message:`${load_failures.total} Skill(s) could not be loaded. Run pitbox validate for details.`}]:[];
-    emit(envelope({command:'registry report',warnings,data:{wrote:'registry/install-status.json',skills:snapshot.skills.length,tag_vocabulary:snapshot.tag_vocabulary,load_failures}}));
+    const tag_vocabulary=readPreview(snapshot.tag_vocabulary,opts.all);
+    const remaining=snapshot.tag_vocabulary.length-tag_vocabulary.length;
+    emit(envelope({command:'registry report',warnings,data:{...(write?{wrote:'registry/install-status.json'}:{}),skills:snapshot.skills.length,...operation,...freshness,tag_vocabulary,load_failures,...(remaining?{omitted:{tag_vocabulary:remaining}}:{})}}));
     return;
   }
   const rs=loadWorkspace(root,{withBundleHashes:false});
   validateWorkspace(root,rs,{enforceBaseline:false});
   const installed=scanHarnessInstallations();
   const skills=rs.filter(r=>r.manifest?.name).sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name));
-  const summary={active:0,'in-progress':0,deprecated:0,installed:0,bundles:[]};
+  const eligible=opts.all?skills:skills.filter(r=>r.manifest.lifecycle!=='deprecated');
+  const visible=new Set(readPreview(eligible,opts.all));
+  const summary={active:0,'inbox':0,deprecated:0,installed:0,bundles:[]};
   for(const r of skills){
     const m=r.manifest;
     summary[m.lifecycle]=(summary[m.lifecycle]||0)+1;
@@ -89,7 +96,7 @@ function reportWorkspace(opts){
     if(installedIn.length||legacyIn.length)summary.installed++;
     const isBundle=r.relDir.split('/').length<=5&&fs.existsSync(path.join(r.dir,'skills'));
     if(isBundle)summary.bundles.push(m.name);
-    if(m.lifecycle==='deprecated'&&!opts.all)continue;
+    if(!visible.has(r))continue;
     const layerTag=m.provenance_meta?.layer?`[${m.provenance_meta.layer}]`:'[?]';
     let syncState='not-synced';
     if(instStr)syncState=`SYNCED(${instStr})`;
@@ -98,9 +105,11 @@ function reportWorkspace(opts){
     const columns=`${m.name.padEnd(46)} ${String(m.version).padEnd(8)} ${m.lifecycle.padEnd(12)} ${(m.library??'-').padEnd(13)}`;
     console.log(`${columns} ${layerTag.padEnd(11)} ${syncState}`);
   }
-  const counts=`${summary.active||0} active, ${summary['in-progress']||0} in-progress, ${summary.deprecated||0} deprecated`;
+  if(eligible.length>visible.size)console.log(`${eligible.length-visible.size} more Skills. Run pitbox registry report --all.`);
+  const counts=`${summary.active||0} active, ${summary['inbox']||0} inbox, ${summary.deprecated||0} deprecated`;
   console.log(`\nSUMMARY: ${counts}, ${summary.installed} synced to >=1 harness`);
-  if(summary.bundles.length)console.log(`BUNDLES: ${summary.bundles.join(', ')}`);
+  const bundles=readPreview(summary.bundles,opts.all);
+  if(bundles.length)console.log(`BUNDLES: ${bundles.join(', ')}${bundles.length<summary.bundles.length?` (+${summary.bundles.length-bundles.length} more with --all)`:''}`);
 }
 
 export async function registryCommand(sub,argsRest,opts){
