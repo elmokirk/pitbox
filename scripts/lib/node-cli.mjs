@@ -25,8 +25,20 @@ function controlledNpmDirectory(){
   return npmDirectory;
 }
 
+// npm puts node_modules/.bin of every ancestor of cwd on PATH after the npx bins. If the pinned
+// package lacks its bin link, a planted ancestor bin would run. A local stub that fails wins first.
+function guardPinnedBin(cwd,args){
+  const pinned=/^(?:@[\w.-]+\/)?(\w[\w.-]*)@[^/\\]+$/,name=args.find(arg=>pinned.test(arg))?.match(pinned)[1];
+  if(!name)return;
+  const bin=path.join(cwd,'node_modules','.bin');fs.mkdirSync(bin,{recursive:true});
+  const message=`pitbox: npm found ${name} without its executable; refusing to run another one from PATH.`;
+  if(process.platform==='win32')fs.writeFileSync(path.join(bin,`${name}.cmd`),`@echo ${message} 1>&2\r\n@exit /b 1\r\n`);
+  else fs.writeFileSync(path.join(bin,name),`#!/bin/sh\necho '${message}' >&2\nexit 1\n`,{mode:0o755});
+}
+
 export function runNodeCli(command,args,options={}){
   const cwd=controlledNpmDirectory();
+  if(command==='npx')guardPinnedBin(cwd,args);
   const env=resolveHarnessEnv(options.env||process.env);
   for(const key of Object.keys(env))if(['npm_config_prefix','npm_config_workspaces'].includes(key.toLowerCase()))delete env[key];
   env.npm_config_prefix=cwd;env.npm_config_workspaces='false';

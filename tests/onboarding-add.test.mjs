@@ -87,7 +87,8 @@ describe('add and bare Pitbox',()=>{
     const local=run([path.join(upstream,'skills','fresh-skill')]);
     const apply=runCli(cli,root,['add',path.join(upstream,'skills','fresh-skill'),'--yes','--expect',local.data.plan_ref,'--json'],home);
     expect(apply.status,apply.stdout).toBe(0);expect(fs.existsSync(path.join(root,'skills','inbox','knowledge','fresh-skill','SKILL.md'))).toBe(true);
-  });
+  // 17 CLI runs, each a real git clone: 14-18 s locally, 33 s on hosted Windows runners.
+  },90000);
   it('applies publication with a reviewed reference without --json',()=>{
     const root=createWorkspaceFixture();roots.push(root);fs.writeFileSync(path.join(root,'registry','skills.yaml'),'product: pitbox\nskills: []\n');const home=tempDir(),args=['provenance','set','sample-skill','--publication','eligible','--json'];
     const preview=JSON.parse(runCli(cli,root,args,home).stdout);expect(preview.ok).toBe(true);

@@ -150,6 +150,7 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Fixed
 
+- The pinned `skills` installer can no longer be replaced by a planted `node_modules/.bin` in a parent folder of the temporary npm directory. If npm finds the package without its executable, Pitbox stops with an error instead of running whatever npm puts next on PATH.
 - Intake reports when a source has no Agent Skills and names the source-relative `SKILL.md` when its frontmatter is invalid. No temporary path or YAML excerpt appears in these errors.
 - Capped status and harness audit lists show the visible and total counts and point to `--all`. Brief provenance output points to the full JSON list.
 - Compute both Skill bundle fingerprints in one traversal while preserving existing hash values. `status` at 530 Skills went from about 14 s to 7 s on Windows; at about 1,400 Skills reads still take around 30 s (further speed-up planned for v0.1.1).

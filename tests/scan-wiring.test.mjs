@@ -31,7 +31,7 @@ function installFixture(){
   const env={...process.env,PITBOX_ROOT:root,HOME:home,USERPROFILE:home,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools}:{PATH:`${tools}${path.delimiter}${process.env.PATH}`})};
   const invoke=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8',timeout:30000,env});
   const json=(...args)=>{const result=invoke(...args,'--json');return {...result,body:JSON.parse(result.stdout)};};
-  return {root,home,invoke,json};
+  return {root,home,invoke,json,skill:path.join(root,'skills','active','meta','sample-skill')};
 }
 const hasPipe=scan=>scan.findings.some(f=>f.rule==='shell-pipe'&&f.severity==='high');
 
@@ -491,7 +491,8 @@ fs.readFileSync=function(file,...args){if(String(file).endsWith('large.bin'))thr
     expect(fs.existsSync(path.join(f.root,'private','updates'))).toBe(false);
   });
   it('warns on hand edits, blocks strict sync and sync-all, and scan clears the warning',()=>{
-    const f=fixture();
+    // sync-all still installs the unblocked helper; a fake installer keeps that offline.
+    const f=installFixture();
     const initial=f.json('scan','--all');expect(initial.status,initial.stdout+initial.stderr).toBe(0);
     const state=fs.readFileSync(path.join(f.root,'registry','scan-state.json'),'utf8');
     expect(f.json('scan','--all').status).toBe(0);

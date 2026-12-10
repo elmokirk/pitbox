@@ -22,9 +22,11 @@ describe('Node CLI invocation',()=>{
       const code=`import fs from 'node:fs';import {runNodeCli} from ${JSON.stringify(new URL('../scripts/lib/node-cli.mjs',import.meta.url).href)};
         const prefix=runNodeCli('npm',['prefix'],{encoding:'utf8'}),cwd=prefix.stdout.trim();
         const config=runNodeCli('npm',['config','get','pitbox_test_marker'],{encoding:'utf8'});
+        // A package npm counts as installed but whose bin link is missing makes npm fall back to ancestor bins.
+        fs.mkdirSync(cwd+'/node_modules/skills',{recursive:true});fs.writeFileSync(cwd+'/node_modules/skills/package.json',JSON.stringify({name:'skills',version:'1.7.4',bin:'cli.js'}));
         runNodeCli('npx',['--offline','--no-install','skills@1.7.4','--help'],{encoding:'utf8',timeout:20000});
         console.log(JSON.stringify({cwd,pkg:fs.existsSync(cwd+'/package.json')?JSON.parse(fs.readFileSync(cwd+'/package.json','utf8')):null,config:config.stdout}));`;
-      const result=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:30000,env:{...process.env,TEMP:dir,TMP:dir,TMPDIR:dir,PITBOX_DEBUG:'0',npm_config_cache:path.join(dir,'empty-cache')}});
+      const result=spawnSync(process.execPath,['--input-type=module','-e',code],{encoding:'utf8',timeout:30000,env:{...Object.fromEntries(Object.entries(process.env).filter(([key])=>key.toLowerCase()!=='npm_config_cache')),TEMP:dir,TMP:dir,TMPDIR:dir,PITBOX_DEBUG:'0',npm_config_cache:path.join(dir,'empty-cache')}});
       expect(result.status,result.stderr).toBe(0);
       const data=JSON.parse(result.stdout);
       expect(data.pkg).toEqual({private:true});expect(path.dirname(data.cwd)).toBe(fs.realpathSync(dir));
