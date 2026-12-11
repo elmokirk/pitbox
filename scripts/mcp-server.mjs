@@ -733,5 +733,6 @@ process.stdin.on('data',chunk=>{
     if(res)process.stdout.write(JSON.stringify(res)+'\n');
   }
 });
-process.stdin.on('end',()=>process.exit(0));
+// Exit only after queued replies are flushed: stdout pipes are asynchronous on macOS.
+process.stdin.on('end',()=>process.stdout.write('',()=>process.exit(0)));
 // keep alive silently; never log to stdout (protocol only)

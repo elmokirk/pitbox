@@ -150,6 +150,7 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ### Fixed
 
+- The MCP server sends its last reply in full before it exits when the client closes its input. On macOS, replies larger than 64 KB were cut off.
 - `add`, `ingest-from` and other intake commands work on macOS again: the temporary folder behind the `/var` system link no longer trips the link guard. Links inside a Skill or the workspace are still refused.
 - The pinned `skills` installer can no longer be replaced by a planted `node_modules/.bin` in a parent folder of the temporary npm directory. If npm finds the package without its executable, Pitbox stops with an error instead of running whatever npm puts next on PATH.
 - Intake reports when a source has no Agent Skills and names the source-relative `SKILL.md` when its frontmatter is invalid. No temporary path or YAML excerpt appears in these errors.
