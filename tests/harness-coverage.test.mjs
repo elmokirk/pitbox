@@ -197,7 +197,7 @@ describe('verified five-harness coverage',()=>{
   it('lists the same five harnesses and honest global scope in help and docs',()=>{
     const {run}=fixture(),help=run(['--help']);
     expect(help.body.data.harnesses).toEqual(['Claude Code','Codex','Grok Build','OpenCode','Pi']);
-    expect(help.body.data.scope).toBe('global skill sync; project scope follows in v0.2');
+    expect(help.body.data.scope).toBe('global skill sync, plus project installs from your workspace (pitbox project)');
     for(const file of ['README.md','docs/site/reference/harnesses.md',...(fs.existsSync(new URL('../docs/product/public/CONTEXT.md',import.meta.url))?['docs/product/public/CONTEXT.md']:['CONTEXT.md']),'examples/skills/pitbox/SKILL.md','plugins/claude-code/skills/pitbox/SKILL.md','.github/ISSUE_TEMPLATE/bug_report.yml','docs/site/how-to/connect-agents.md']){
       const doc=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
       for(const name of help.body.data.harnesses)expect(doc).toContain(name);
@@ -328,7 +328,7 @@ describe('verified five-harness coverage',()=>{
     expect(normalizedSkill(fs.readFileSync(path.join(dir,preview.body.plan[0].target,'SKILL.md'),'utf8'))).toBe(normalizedSkill(md));
     expect(run(['harness','audit']).body.data.skills.find(s=>s.name==='external-note').drift).toBe(null);
     const textHelp=run(['--help'],{COLUMNS:'160'},false).stdout.replace(/\s+/g,' ');
-    expect(textHelp).toContain('Claude Code, Codex, Grok Build, OpenCode, Pi: global skill sync; project scope follows in v0.2');
+    expect(textHelp).toContain('Claude Code, Codex, Grok Build, OpenCode, Pi: global skill sync, plus project installs from your workspace (pitbox project)');
   });
 
   it('fails doctor below Node 22.20 and accepts the minimum and Node 24',()=>{

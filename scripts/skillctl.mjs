@@ -52,7 +52,7 @@ const redactCliCommand=value=>redactCli(value,{hideUrls:!publicIntakeCommand.tes
 let JSON_MODE=false;
 const outputOptions=['json','brief','verbose'];
 const globalOptions=[...outputOptions,'yes','help'];
-const booleanOptions=new Set([...globalOptions,'all','catalog','activate','clean-inbox','check','public','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','selection-stdin','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin','effective','accept-findings']);
+const booleanOptions=new Set([...globalOptions,'all','catalog','activate','clean-inbox','check','public','force','no-sync','restore-snapshot','strict','no-strict','untagged','fail-on-conflicts','with-libraries','no-interactive','require-plan','selection-stdin','check-updates','copy-external','no-open','diff','replace-divergent','project','plugin','effective','accept-findings','replace']);
 const valueOptions=new Set(['progress','severity','sort','install','content-file','target','status','resume','max-batches','from','bump','path','category','rename','library','layer','k','top','min-score','harness','align','skill','out','ttl','answers','reason','group','origin','tool','handle','labels','labels-map','labels-map-file','url','ref','custom','members','description','expect','skills','sources','file','deny-terms','owner','allow-findings','repo','license','publication','port','host','adopt','project-dir','scope','source']);
 const restrictedOptions={
   update:new Set(['all','from','bump','check','force','no-sync','restore-snapshot','strict','no-strict','expect','allow-findings']),
@@ -89,9 +89,10 @@ const routeOptions={
   'pack export':['out','owner','copy-external','allow-findings','check','expect','repo','license','deny-terms'],
   'pack publish':['repo','host','public','copy-external','allow-findings','expect','license','deny-terms'],
   connect:['project','plugin'],
+  'project install':['source','target','project-dir','replace','expect','require-plan','strict','no-strict'],'project status':['project-dir'],'project remove':['target','project-dir','force','expect','require-plan'],
   'skill-files':[],'skill-file':['file']
 };
-const scanRoutes=['scan','adopt','ingest-from','add','update','sync','sync-all','harness sync','library install','pack export','pack publish'];
+const scanRoutes=['scan','adopt','ingest-from','add','update','sync','sync-all','harness sync','library install','pack export','pack publish','project install'];
 for(const route of scanRoutes){routeOptions[route].push('severity','sort');restrictedOptions[route]?.add('severity');restrictedOptions[route]?.add('sort');}
 for(const route of ['update','adopt','activate','sync-all','deactivate-selected']){
   routeOptions[route].push('progress');
@@ -400,6 +401,7 @@ TIP: ${retirement.hint}`);
   if(cmd==='settings'&&sub==='set'){await (await import('./commands/settings.mjs')).settingsSet(argsRest[0],argsRest[1],opts);return;}
   if(cmd==='harness'&&sub==='audit'){(await import('./commands/harness.mjs')).harnessAuditCommand(opts);return;}
   if(cmd==='harness'&&sub==='sync'){await (await import('./commands/harness.mjs')).harnessSyncCommand(opts);return;}
+  if(cmd==='project'){await (await import('./commands/project.mjs')).projectCommand(sub,argsRest.filter(arg=>arg!==undefined&&!String(arg).startsWith('--')),opts);return;}
   if(cmd==='remove'){await (await import('./commands/remove.mjs')).removeCommand([sub,...argsRest].filter(arg=>arg!==undefined&&!String(arg).startsWith('--')),opts);return;}
   if(cmd==='deactivate'){await (await import('./commands/lifecycle.mjs')).deactivateCommand(sub,argsRest,opts);return;}
   if(cmd==='activate'){

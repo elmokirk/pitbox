@@ -209,7 +209,7 @@ it('qualifies Git setup and keeps the README and docs index launch claims curren
   const index = read('docs/site/index.md');
   expect(section(readme, 'Roadmap')).toContain([
     '- Next (v0.1.1) plans a Gemini CLI extension, a Grok Build plugin, a Skill Switch column, an update badge and faster loading.',
-    '- Later (v0.2) plans a local Pitbox service, Pi and Grok Build Connect, project inventory, settings in the app and verified host-side opt-out. A `pitbox bootstrap` command depends on user testing.'
+    '- Later (v0.2) plans a local Pitbox service, Pi and Grok Build Connect, project tracking, settings in the app and verified host-side opt-out. A `pitbox bootstrap` command depends on user testing.'
   ].join('\n'));
   expect(readme).toContain('The eight MCP tools let agents search, read Skill details, propose Skill edits and request installations.');
   expect(index).toContain('eight tools for registry reads and reviewed agent requests');

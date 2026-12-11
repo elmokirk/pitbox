@@ -95,6 +95,11 @@ export function briefEnvelope(full,{all,op}={}){
     body.did=oneLine(`Removes ${countOf(data.skills.length,'Skill')} (${nameList(data.skills.slice(0,sampleSize))}${data.skills.length>sampleSize?` +${data.skills.length-sampleSize} more`:''}) from ${agents.join(', ')||'the workspace'}${packs.length?`; updates ${packs.length===1?'Pack':'Packs'} ${packs.join(', ')}`:''}`,180);
   }else if(cmd==='pack publish'&&!actions.length&&data?.repo){
     body.did=data.changed===false?'Already published, nothing to do':oneLine(`Publishes ${data.pack} to ${data.repo} (${data.visibility==='public'?'PUBLIC':'private'})`,180);
+  }else if(cmd==='project status'&&Array.isArray(data?.items)){
+    const open=data.items.filter(item=>item.state!=='current');
+    body.did=oneLine(`${countOf(data.items.length,'project Skill')}: ${Object.entries(data.counts||{}).map(([state,count])=>`${count} ${state}`).join(', ')||'none'}${open.length?` (${open.slice(0,10).map(item=>`${item.skill} ${item.state}`).join(', ')})`:''}`,180);
+    const next=open.find(item=>item.next)?.next;
+    if(next)body.next=next;
   }else if(cmd==='version'){
     body.did=oneLine(data?.version);
   }else if(actions.length){

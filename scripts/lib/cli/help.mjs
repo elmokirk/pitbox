@@ -14,7 +14,7 @@ export const COMMAND_TIERS={
   edit:'advanced',
   ui:'advanced',
   init:'stable','ingest-from':'stable',validate:'stable',sync:'stable',status:'stable',doctor:'stable',
-  add:'stable',remove:'stable',
+  add:'stable',remove:'stable',project:'advanced',
   scan:'advanced',
   lab:'experimental',
   activate:'advanced',adopt:'advanced',audit:'advanced',connect:'advanced',deactivate:'advanced',
@@ -67,6 +67,9 @@ const HELP_SECTIONS={
     ['harness sync','Preview/align installed harness skills'],
     ['deactivate <name>','Uninstall and turn off the skill; it stays in the workspace'],
     ['remove <name...>|--source <owner/repo>','Uninstall managed copies, delete the workspace folder and update affected Packs'],
+    ['project install <name...>|--source <owner/repo>','Copy reviewed Skills from the workspace into the current project (.claude/skills, .agents/skills)'],
+    ['project status','Check the Skills in the current project against the workspace'],
+    ['project remove <name...>','Delete project copies; the workspace Skills stay'],
     ['library list','List Bundles (legacy, Bundles from before v0.1)'],
     ['library install <id>','Scan and install Bundle members (legacy, Bundles from before v0.1)']
   ],
@@ -250,6 +253,18 @@ const HELP_DETAILS={
       'most 400 lines per text file. Binary files are listed without hunks; the total hunk output is bounded to 512 KiB. '+
       'The header shows both locations, which side is newer by mtime and the total changed lines.'
   ],
+  project:[
+    'pitbox project install <name...> [--target claude-code,agents] [--project-dir <dir>] [--replace] [--json]',
+    'pitbox project install --source <owner/repo|GitHub URL|source-id> [--target <t>] [--json]',
+    'pitbox project status [--project-dir <dir>] [--json]',
+    'pitbox project remove <name...> [--target <t>] [--project-dir <dir>] [--force] [--json]',
+    'Copies reviewed Active Skills from the workspace into the project: Claude Code reads .claude/skills, '+
+      'Codex, OpenCode, Pi and Grok Build read .agents/skills (codex, opencode, pi and grok-build map to agents). '+
+      'The project is the Git top level of the current folder or --project-dir, or that folder itself without Git. Without --target, existing agent folders, '+
+      'CLAUDE.md or AGENTS.md decide. Preview first, then apply with --yes --expect <plan_ref>.',
+    'A copy that differs from the workspace is replaced only with --replace and removed only with --force; both keep a backup '+
+      'under registry/_backups. Copies never contain skill.yaml. status reports current, differs, not-in-pitbox or invalid with the next command.'
+  ],
   remove:[
     'pitbox remove <name...> [--json]',
     'pitbox remove --source <owner/repo|GitHub URL|source-id> [--json]',
@@ -324,7 +339,7 @@ export function printHelp(command,asJson=false){
     .filter(section=>section.commands.length);
   if(asJson){
     const tiers=Object.fromEntries(Object.entries(COMMAND_TIERS).filter(([name])=>!HIDDEN_COMMANDS.has(name)));
-    emit(envelope({command:'help',data:{bin:'pitbox',harnesses:harnessLabels,scope:'global skill sync; project scope follows in v0.2',sections,tiers,details:HELP_DETAILS[command]||[]}}));
+    emit(envelope({command:'help',data:{bin:'pitbox',harnesses:harnessLabels,scope:'global skill sync, plus project installs from your workspace (pitbox project)',sections,tiers,details:HELP_DETAILS[command]||[]}}));
     return;
   }
   const width=Math.max(40,Math.min(120,Number(process.env.COLUMNS)||process.stdout.columns||100));
@@ -345,7 +360,7 @@ export function printHelp(command,asJson=false){
   };
   console.log('Pitbox  ·  the pit crew for your coding agents\n');
   console.log('Usage: pitbox <command> [options]\n');
-  console.log(wrap(`${harnessLabels.join(', ')}: global skill sync; project scope follows in v0.2`,0));
+  console.log(wrap(`${harnessLabels.join(', ')}: global skill sync, plus project installs from your workspace (pitbox project)`,0));
   console.log('');
   console.log(wrap('General agents (~/.agents/skills) serves Codex, Grok Build, OpenCode and Pi together. Claude Code and available harness-own folders are separate targets.',0));
   console.log('');

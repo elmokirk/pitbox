@@ -58,6 +58,22 @@ export function backupInstall(workspaceRoot,name,target,destination,{copy=false}
   }
   return backup;
 }
+// Copies outside the global install targets (project folders): same backup folder, label instead of a target id.
+export function backupCopy(workspaceRoot,name,label,destination){
+  if(!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(label))throw new Error('Invalid backup label');
+  if(!fs.existsSync(destination)||fs.lstatSync(destination).isSymbolicLink())return null;
+  const folder=backupRoot(workspaceRoot,name),ignore=path.join(path.dirname(folder),'.gitignore');
+  fs.mkdirSync(folder,{recursive:true});
+  if(!fs.existsSync(ignore))atomicWriteFile(ignore,'*\n');
+  const stamp=new Date().toISOString().replace(/\D/g,'').slice(0,14);
+  for(;;){
+    const backup=path.join(folder,`${label}-${stamp}-${randomBytes(3).toString('hex')}`);
+    try{fs.mkdirSync(backup);}catch(error){if(error.code==='EEXIST')continue;throw error;}
+    try{fs.cpSync(destination,backup,{recursive:true});}
+    catch(error){fs.rmSync(backup,{recursive:true,force:true});throw error;}
+    return backup;
+  }
+}
 export function restoreInstall(destination,backup,workspaceRoot){
   const copy=(source,dest)=>fs.cpSync(source,dest,{recursive:true});
   if(fs.existsSync(destination))return replaceDirectoryFromCopy({source:backup,destination,readRoot:workspaceRoot,stagingRoot:workspaceRoot?path.join(path.dirname(destination),'.pitbox-swaps'):path.dirname(destination),copy});

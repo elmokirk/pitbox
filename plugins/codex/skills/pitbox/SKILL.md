@@ -1,9 +1,9 @@
 ---
 name: pitbox
-description: Install, remove, activate, deactivate, update, tag, find, adopt or create Agent Skills for Claude Code, Codex, Grok Build (formerly Cursor), OpenCode and Pi through Pitbox. Use for every such request even when Pitbox is not named (for example "install the docx skill from anthropics/skills for Codex", "installiere", "deaktiviere", "tagge", "welche Skills sind installiert", "doppelte Skills"), and never copy or delete Skill folders by hand. Also covers workspaces, ingest, dedupe, packs, audits and publishing. Maps each request to the correct pitbox command, preview first.
+description: Install, remove, activate, deactivate, update, tag, find, adopt or create Agent Skills for Claude Code, Codex, Grok Build (formerly Cursor), OpenCode and Pi through Pitbox. Use for every such request even when Pitbox is not named (for example "install the docx skill from anthropics/skills for Codex", "installiere", "deaktiviere", "tagge", "welche Skills sind installiert", "doppelte Skills", "for one project only", "nur in diesem Projekt"), and never copy or delete Skill folders by hand. Also covers workspaces, ingest, dedupe, packs, audits and publishing. Maps each request to the correct pitbox command, preview first.
 metadata:
   author: pitbox
-  version: 0.1.19
+  version: 0.1.20
   pitbox_schema_version: "1"
   pitbox_created_at: "2026-09-11"
   pitbox_updated_at: "2026-12-10"
@@ -70,6 +70,11 @@ Mutations (run the preview form below; add `--yes` only after confirmation):
 | upstream update check, "change nothing yet" | `pitbox update <skill> --check`; all skills: `pitbox update --all --check` |
 | apply an update | `pitbox update <skill>` (preview diff) |
 | install / sync a skill into an agent | `pitbox sync <skill> --target <harness>` |
+| install a Skill only in this project ("nur in diesem Projekt", "projektweit", "only here", "for this repo") | `pitbox project install <skill> --json` from the project folder (it uses the Git top level); add `--target claude-code` or `--target agents` when the project has neither `.claude/` nor `AGENTS.md` (Claude Code reads `.claude/skills`; Codex, OpenCode, Pi and Grok Build read `.agents/skills`). Show the preview, apply with `--yes --expect <plan_ref>`. Only Active Skills install; for a new Skill first `pitbox add <source>` and `pitbox activate <name>` (preview each). Never copy Skill folders into a project by hand and never download them from GitHub into it |
+| install a whole library in this project | `pitbox project install --source <owner/repo> --json`. If it is not in Pitbox yet: `pitbox add <owner/repo>`, then `pitbox activate --source <owner/repo>` (preview each, ask about High findings as above), then the project install |
+| "is X here up to date?", "welche Skills liegen im Projekt" | `pitbox project status`; `differs` means outdated or edited here: show the next command (`project install <skill> --replace`, preview shows the files, the old copy is backed up) |
+| make a project Skill global ("den will ich überall") | `pitbox add ./.claude/skills/<skill>` (or the `.agents/skills` path from `project status`), activate it, then `pitbox sync <skill> --target <agent>` |
+| remove a Skill from this project only | `pitbox project remove <skill>`; a differing copy needs `--force` after the user saw the preview (a backup is kept) |
 | install many / all active skills | `pitbox sync-all --target <ids>` or `sync-all --skills a,b --target <ids>` |
 | align agents with each other | `pitbox harness sync --align <a,b>` |
 | turn a skill off everywhere, keep it in the workspace | `pitbox deactivate <skill>` |
@@ -109,7 +114,7 @@ Skill-changing commands regenerate the registry and repository map as part of th
 
 After a confirmed mutation: `pitbox validate` 0 errors, `pitbox registry check` PASS (`did: Completed` with `--brief`), and report the audit/report line (`harness audit`, `ops log 1`) that proves the requested end state.
 
-Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project).
 
 Claude Code has its own folder. Codex reads ~/.agents/skills; Grok Build, OpenCode and Pi also read that shared folder and have optional own folders.
 
