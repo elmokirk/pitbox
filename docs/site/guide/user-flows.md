@@ -100,6 +100,8 @@ flowchart TD
 - To delete a Skill from the workspace, choose **Remove from workspace** in its row menu, on its detail page or in the selection bar's **Actions** menu. CLI: `pitbox remove <name>` or `pitbox remove --source owner/repo`. See [Remove a Skill](../how-to/remove-a-skill.md).
 - CLI: `pitbox sync-all --skills a,b --target claude-code,pi` previews installation; `pitbox deactivate-selected --skills a,b --harness pi` previews removal from Pi only. Each prints PLAN lines and the exact apply command in its final `Next:` line. See [Choose install folders](../how-to/install-targets.md).
 
+- Only for one project: CLI `pitbox project install <name>` copies the reviewed Skill into the project's `.claude/skills` or `.agents/skills`; `pitbox project status` checks it. No UI yet. See [Project Skills](../how-to/project-skills.md).
+
 ## 4. Curate and share Packs
 
 ```mermaid

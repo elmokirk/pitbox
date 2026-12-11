@@ -128,4 +128,5 @@ After manually changing `skill.yaml`, use `pitbox metadata-sync <skill>` to mirr
 - [Core concepts](../guide/core-concepts.md) for the registry and lifecycle model.
 - [Commands](../reference/commands.md) for CLI flags.
 - [Sync Skills](../how-to/sync-skills.md) for other targets and batches.
+- [Project Skills](../how-to/project-skills.md) to install a Skill in one project only.
 - [Connect agents](../how-to/connect-agents.md) for local MCP access.

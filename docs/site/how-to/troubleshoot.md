@@ -16,9 +16,14 @@ Start with the problem you see:
 - [Changed copies](#own-folder-targets-and-changed-copies)
 - [Connections](#mcp)
 - [Blocked plans](#local-ui-action-recovery)
+- [Project installs](#project-install-is-refused)
 - [Import and adoption](#ingest--adopt)
 - [Security scan](#security-scan)
 - [Privacy in diagnostic output](#privacy-in-diagnostic-output)
+
+## Project install is refused
+
+`pitbox project install` or `remove` stops with `targets-required`, `project-dir-invalid`, `unsupported-target`, `unsafe-path`, `skip-differs` or `plan-stale`. Nothing was written. Causes and fixes are in [Project install is refused](../reference/troubleshooting.md#project-install-is-refused).
 
 ## Privacy in diagnostic output
 

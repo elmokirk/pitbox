@@ -15,6 +15,7 @@ Now covers the v0.1 launch. Next covers v0.1.1. Later covers v0.2 and unschedule
 | Now (v0.1) | Reviewed imports and adoption | Inspect the import plan and scan before bringing new or installed Skills into the Inbox. |
 | Now (v0.1) | One Inbox review grouped by Source | Activate and install a whole Skill library or single Skills in one reviewed pass. |
 | Now (v0.1) | Remove Skills | Uninstall and delete Skills or a whole Source in one reviewed plan. |
+| Now (v0.1) | Project Skills | Install reviewed Skills or a whole Source from your workspace into one project, check them and remove them (`pitbox project`). |
 | Now (v0.1) | Five-agent installation | Sync reviewed Skills from one workspace to selected agent folders. |
 | Now (v0.1) | Installation audit | Find copies that differ from the workspace and compare them before deciding what to keep. |
 | Now (v0.1) | Skill discovery and requests | Search the registry and queue proposals or lifecycle requests — including installing a published Pack or whole Source — for human review through eight MCP tools. |
@@ -32,7 +33,7 @@ Now covers the v0.1 launch. Next covers v0.1.1. Later covers v0.2 and unschedule
 | Later | Local Pitbox service | One local process serves the app, the CLI and agents, with live updates instead of busy retries; the base for team spaces. |
 | Later | Packs replace library commands | One concept for your own collections instead of the legacy `library` commands. |
 | Later | Install mode per target | Choose per install folder whether Pitbox copies or links; v0.1 always copies. |
-| Later | Project scope | Install Skills for one project instead of globally; planned for v0.2. |
+| Later | Project tracking | Tell an outdated project copy from one edited in the project, see which projects hold a Skill, and request project installs over MCP. |
 | Later | Plugin awareness | See which Skills arrive through agent plugins, read-only. |
 | Later | Pi and Grok Build Connect | Guide users through connecting Pitbox in these agents. |
 | Later | Project inventory | Inspect Skills visible from a project. |

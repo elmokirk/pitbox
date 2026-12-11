@@ -7,7 +7,7 @@ body:
       value: Remove personal paths, names and private Skill content before posting. Report security problems privately through the Security tab, not this form.
   - type: markdown
     attributes:
-      value: "Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2. Claude Code has its own folder; the other four share ~/.agents/skills and switch on and off together."
+      value: "Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project). Claude Code has its own folder; the other four share ~/.agents/skills and switch on and off together."
   - type: textarea
     id: what-happened
     attributes:

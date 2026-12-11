@@ -33,6 +33,7 @@ Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review cha
 - [New machine setup](how-to/new-machine.md): clone your source and recreate machine-local state.
 - [Upgrade Pitbox](how-to/upgrade.md): update the CLI and plugins.
 - [Remove a Skill](how-to/remove-a-skill.md): `pitbox remove <name>` or `--source <owner/repo>` uninstalls managed copies, deletes the folder and updates Packs in one reviewed plan.
+- [Project Skills](how-to/project-skills.md): `pitbox project install <name>` copies a reviewed Skill or a whole Source from the workspace into one project; `project status` checks it and `project remove` deletes the project copy.
 - [Uninstall Pitbox](how-to/uninstall.md): choose what to keep and remove client entries.
 
 ## Connect agents

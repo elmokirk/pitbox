@@ -75,6 +75,10 @@ Supported commands such as `sync` emit an envelope with `--json`:
 
 On the documented `sync --json` path, inspect `ok`, `errors`, `plan`, and `actions`. Other commands may have different confirmation and output behavior. See the JSON reference.
 
+## Project install
+
+A project install is a copy of a reviewed workspace Skill in one project's `.claude/skills` or `.agents/skills`, made with `pitbox project`. It is not a global install, and Pitbox keeps no list of projects. See [Project Skills](../how-to/project-skills.md).
+
 ## Related pages
 
 - [Skill lifecycle](./skill-lifecycle.md) for import and activation.

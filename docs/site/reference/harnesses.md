@@ -8,11 +8,13 @@ navigation:
 
 # Supported agents
 
-Pitbox supports Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Pitbox supports Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project).
 
-Choose a target ID with `--target`. The table lists explicit install targets. General agents (`agents`) remains the enabled compatible default for shared readers. Project paths are contract data only; Pitbox does not scan or write them in v0.1.
+Choose a target ID with `--target`. The table lists explicit install targets. General agents (`agents`) remains the enabled compatible default for shared readers. `pitbox project` writes the folders in the "Project folder" column; global sync uses the global destination.
 
-| Agent | Target ID | Global destination | Installer project path (v0.2) | Path source |
+In `pitbox project`, `codex`, `opencode`, `pi`, `cursor` and `grok-build` map to `agents`; the global Grok Build target stays `cursor`.
+
+| Agent | Target ID | Global destination | Project folder (`pitbox project`) | Path source |
 |---|---|---|---|---|
 | General agents | `agents` | `~/.agents/skills` | `.agents/skills` | Shared by Codex, Grok Build, OpenCode and Pi |
 | Claude Code | `claude-code` | `~/.claude/skills` | `.claude/skills` | [Claude Code docs](https://code.claude.com/docs/en/skills) |

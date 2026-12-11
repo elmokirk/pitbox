@@ -10,7 +10,7 @@ navigation:
 
 Install with `npm i -g pitbox` and create a workspace with `pitbox init` first.
 
-Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project). See [Project Skills](project-skills.md).
 
 ## One workspace owns the global Skill set
 

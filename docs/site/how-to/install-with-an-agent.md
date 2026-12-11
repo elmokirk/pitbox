@@ -12,4 +12,4 @@ Use [Agent setup: start here](../getting-started/agent-setup.md). It contains th
 
 The agent must show each write plan and ask before applying it with `--yes`. Follow the complete guide before installing Skills or connecting clients.
 
-Related: [Installation](../getting-started/installation.md), [Create a workspace](../getting-started/create-a-workspace.md), [Connect your agents](connect-agents.md).
+Related: [Installation](../getting-started/installation.md), [Create a workspace](../getting-started/create-a-workspace.md), [Connect your agents](connect-agents.md), [Project Skills](project-skills.md) for installing into one project only.

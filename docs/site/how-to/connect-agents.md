@@ -211,6 +211,6 @@ pitbox requests dedupe
 - [Core concepts](../guide/core-concepts.md) for the registry model.
 - [Troubleshooting](./troubleshoot.md) for connection failures.
 
-Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project). See [Project Skills](project-skills.md).
 
 Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).

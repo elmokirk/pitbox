@@ -53,6 +53,12 @@ An agent runtime with a Skills folder, for example Claude Code, Codex, Grok Buil
 ### Install folder
 The folder a harness loads Skills from. Claude Code uses `~/.claude/skills`. Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../../site/how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
 
+### Project install
+A copy of a reviewed workspace Skill (without `skill.yaml`) in a project's `.claude/skills` or `.agents/skills`, made with `pitbox project`. It is not a global install and Pitbox keeps no project list. States: `current`, `differs`, `not-in-pitbox`, `invalid`.
+
+### Project
+The Git top level of the current folder (or of `--project-dir`), or that folder itself without Git. Never the home folder.
+
 ### Agent
 A coding agent that uses Pitbox through the MCP server. A harness hosts agents; agents only queue requests, a person approves and runs them.
 
@@ -75,7 +81,7 @@ The allowlist-based copy of the product into a separate folder, followed by a le
 ### `publish gate`
 The test that installs the packed package into an empty temporary folder and drives the golden path through `--json`. Passing on Windows, macOS and Linux is the release condition.
 
-Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync; project scope follows in v0.2.
+Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project).
 
 ## Inbox
 The lifecycle state of added Skills and the UI page where you add Sources, review Skills grouped by Source and answer agent requests. There is one review place; "candidate" and "staging" are not product words.

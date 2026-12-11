@@ -161,6 +161,17 @@ Skills it already removed stay removed and the failed Skill keeps its folder.
 Close the program that holds the file, then run `pitbox remove <remaining names>`
 to preview again and apply that plan.
 
+## Project install is refused
+
+`pitbox project install`, `status` and `remove` stop before writing anything. See [Project Skills](../how-to/project-skills.md).
+
+- `targets-required`: No `--target`, and the project has no `.claude/skills`, `.agents/skills`, `.claude`, `.agents`, `CLAUDE.md` or `AGENTS.md`. Fix: Add `--target claude-code` or `--target agents`
+- `unsupported-target`: The target is not `claude-code`, `agents`, `codex`, `opencode`, `pi`, `cursor` or `grok-build` (for example `hermes`). Fix: Use `claude-code` or `agents`
+- `project-dir-invalid`: The folder is missing, the home folder, the workspace or the package folder, or a project Skill folder is also a global install folder. Fix: Run inside a real project or pass `--project-dir <dir>`; use `pitbox sync` for global installs
+- `unsafe-path`: A link, junction or special file in the Skill or in `.claude/skills` / `.agents/skills`. Fix: Replace it with ordinary files after review, then preview again
+- `skip-differs` (exit 1): The project copy differs from the workspace Skill. Fix: Install: preview the diff with `--replace`. Remove: review, then `--force`. Both keep a backup under `registry/_backups`
+- `plan-stale`: The Skill or the project copy changed after the preview. Fix: Preview again and apply the new `plan_ref`
+
 ## Skill is Off (`off-skill`)
 
 Pack export skips a Skill when it or a related bundle member is Off. An update
@@ -272,6 +283,7 @@ the code to find the next step.
 | `plan-stale` | The reviewed plan changed before it could be applied. | Run the command without --yes to review a fresh plan. |
 | `publish-blocked` | The publication audit found a blocking issue. | Review the publication findings and resolve them before exporting again. |
 | `publish-failed` | Git or the host CLI could not create, commit or push the Pack repository. | Check the reported Git or gh message and gh auth status, then preview the publish again. |
+| `project-dir-invalid` | The project folder is missing, the home folder, the workspace, the package folder, or a global install folder. | Run inside a project or pass `--project-dir`; use `pitbox sync` for global installs. |
 | `python-missing` | Pitbox could not find the Python runtime for the requested operation. | Install Python as described in the setup guide and retry. |
 | `registry-collision` | More than one Skill uses the same registry name. | Compare the affected manifests, resolve their names, and preview a rebuild. |
 | `registry-incomplete` | Some Skills could not be included in the registry. | Run pitbox validate and fix the load failures before rebuilding. |
@@ -291,8 +303,10 @@ the code to find the next step.
 | `source-unreadable` | The selected source could not be read. | Check that the source exists and your account can read it. |
 | `stale-bundle` | The bundle changed since it was reviewed. | Preview the bundle again and check the current member list. |
 | `strict-collision` | Strict mode found an occupied destination. | Rename or exclude the conflicting Skill and preview again. |
+| `skip-differs` | A project copy differs from the workspace Skill; the command exits 1. | Install: review the diff with `--replace`. Remove: review, then `--force`. A backup is kept. |
 | `sync-batch-failed` | An install batch did not complete for every item. | Open Installations, check the affected agent copy, then preview sync again. |
 | `sync-failed` | Pitbox could not finish copying a Skill. | Check the source and destination permissions, then preview sync again. |
+| `targets-required` | `pitbox project install` has no `--target` and found no project agent folder, `CLAUDE.md` or `AGENTS.md`. | Add `--target claude-code` or `--target agents`. |
 | `tool-failed` | No registered Skill matches the requested name, or the tool could not complete. | Check the input and workspace state before retrying the named tool. |
 | `tool-retired` | The requested tool was retired. | Refresh tools/list and use lifecycle_request for a sync request. |
 | `triage-failed` | Pitbox could not record the requested review decision. | Refresh the Inbox and verify that the request is still awaiting review. |
@@ -300,9 +314,10 @@ the code to find the next step.
 | `unknown-target` | Pitbox received an unsupported agent or target ID. | Choose Claude Code, Codex, Grok Build, OpenCode or Pi and use the ID listed under [Install targets](../how-to/install-targets.md). |
 | `unmanaged-copy` | An agent folder holds a copy that does not match the workspace, so Pitbox treats it as not its own. | Compare it with pitbox diff, move it out of the agent folder after review, then preview the removal again. |
 | `unexpected-envelope` | A saved receipt or tool reply has an invalid format. | Preview a new batch and compare the current item states before applying it. |
+| `unsupported-target` | `pitbox project` accepts only `claude-code`, `agents` and the aliases `codex`, `opencode`, `pi`, `cursor`, `grok-build`. | Use `claude-code` or `agents`. |
 | `unrecognized` | Pitbox did not recognize the source format or request. | Check the command help and choose a supported input. |
 | `unsafe-bundle` | The bundle contains an unsupported link or unsafe path. | Remove the unsafe entries and scan the bundle again. |
-| `unsafe-path` | The Skill folder is outside skills/ or contains a link, junction or unsupported file. | Remove the link after review, then preview the removal again. |
+| `unsafe-path` | The Skill folder is outside skills/, contains a link, junction or unsupported file, or a project Skill folder holds one. | Remove the link after review, then preview again. |
 | `unsupported-file` | Pitbox cannot import this file type. | Choose a supported archive or a directory that contains SKILL.md. |
 | `update-failed` | Pitbox could not apply the upstream update. | Verify upstream access and run pitbox update --all --check --json. |
 | `url-credentials` | The source URL contains credential or query data. | Remove the embedded data and preview intake with a clean URL. |

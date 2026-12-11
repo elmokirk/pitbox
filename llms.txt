@@ -11,6 +11,7 @@ Website and hosted docs: https://www.pitbox.space (full text: https://www.pitbox
 - [Core concepts](docs/site/guide/core-concepts.md): Source (where a Skill came from), Bundle (a Skill with nested Skills) and Pack (your own collection)
 - [Install a Skill library](docs/site/how-to/install-a-skill-library.md): import, review and install a whole Source in one plan, asking the owner before accepting High findings
 - [Remove a Skill](docs/site/how-to/remove-a-skill.md) and [Publish a Pack](docs/site/how-to/publish-a-pack.md): reviewed removal and private-by-default publishing
+- [Project Skills](docs/site/how-to/project-skills.md): copy a reviewed Skill or a whole Source into one project (`.claude/skills`, `.agents/skills`), then check and remove it with `pitbox project`
 - [Workspaces](docs/site/guide/workspaces.md): choose one workspace or switch safely between separate collections
 - [MCP tools](docs/site/reference/mcp-tools.md): the stdio MCP server tools an agent can call
 - [JSON contract](docs/site/reference/json-contract.md): the --json envelope, exit codes and the plan_ref flow
