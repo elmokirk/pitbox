@@ -76,7 +76,7 @@ export const WORKSPACE: string = workspace.root
 function packageRoot() {
   let dir = path.dirname(fileURLToPath(import.meta.url))
   for (let i = 0; i < 10; i++, dir = path.dirname(dir)) {
-    try { if (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).name === 'pitbox') return dir } catch { /* keep walking */ }
+    try { if (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')).name === '@pitbox/cli') return dir } catch { /* keep walking */ }
   }
   throw new Error('Pitbox package unavailable')
 }

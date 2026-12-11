@@ -38,8 +38,8 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
     expect(mcp.status,mcp.stderr).toBe(0);
     expect(JSON.parse(mcp.stdout).result.serverInfo.name).toBe('pitbox-mcp');
     const globalRoot=path.join(f.base,'npm-global'),fakeNpm=path.join(f.base,'npm-cli.js');
-    fs.mkdirSync(globalRoot);
-    fs.symlinkSync(repo,path.join(globalRoot,'pitbox'),process.platform==='win32'?'junction':'dir');
+    fs.mkdirSync(path.join(globalRoot,'@pitbox'),{recursive:true});
+    fs.symlinkSync(repo,path.join(globalRoot,'@pitbox','cli'),process.platform==='win32'?'junction':'dir');
     fs.writeFileSync(fakeNpm,`process.stdout.write(${JSON.stringify(globalRoot)});`);
     const lookupEnv={...f.env};delete lookupEnv.PITBOX_PACKAGE;
     // Windows treats differently cased environment keys as the same variable.

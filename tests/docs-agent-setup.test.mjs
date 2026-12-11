@@ -33,7 +33,7 @@ describe('agent setup documentation', () => {
     // Consume whole fenced blocks so the Mermaid closing fence is not mistaken for a shell block.
     const firstBlock = [...read('README.md').matchAll(/^```([a-z]*)\r?\n([\s\S]*?)^```/gm)]
       .find(([, language]) => ['', 'bash', 'sh', 'shell'].includes(language))?.[2];
-    expect(firstBlock).toMatch(/^npm (?:install --global|i -g) pitbox\s*$/m);
+    expect(firstBlock).toMatch(/^npm (?:install --global|i -g) @pitbox\/cli\s*$/m);
     expect(firstBlock).not.toContain('.tgz');
   });
 

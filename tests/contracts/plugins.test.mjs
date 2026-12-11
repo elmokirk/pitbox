@@ -11,7 +11,7 @@ const packageFile = file => json(product, file);
 const tools = ['pitbox_search', 'pitbox_skill_detail'].sort();
 
 it('pins package, native registries, MCP entries and hook keys', async () => {
-  expect(packageFile('package.json')).toMatchObject({name: 'pitbox', bin: {pitbox: 'scripts/skillctl.mjs'}});
+  expect(packageFile('package.json')).toMatchObject({name: '@pitbox/cli', bin: {pitbox: 'scripts/skillctl.mjs'}});
   for (const file of ['.claude-plugin/marketplace.json', '.agents/plugins/marketplace.json']) {
     expect(packageFile(file)).toMatchObject({name: 'pitbox', plugins: [{name: 'pitbox'}]});
   }

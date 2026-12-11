@@ -25,7 +25,7 @@ Out of scope:
 
 ## Known upstream advisories
 
-- `tar` 7.x (16 advisories, fixed in `tar` 8.0.2, checked 2026-12-04): reached through the `skills` installer that `pitbox sync` runs (`npx skills@1.7.4`); `skills` up to 1.10.1 still depends on `tar` 7. `skills` extracts archives only for downloaded sources; Pitbox passes local workspace folders, so this code path is not used by Pitbox. The `pitbox` package itself has no vulnerable runtime dependency (`npm audit --omit=dev`). Pitbox will raise the pinned `skills` version once a release depends on a fixed `tar`.
+- `tar` 7.x (16 advisories, fixed in `tar` 8.0.2, checked 2026-12-04): reached through the `skills` installer that `pitbox sync` runs (`npx skills@1.7.4`); `skills` up to 1.10.1 still depends on `tar` 7. `skills` extracts archives only for downloaded sources; Pitbox passes local workspace folders, so this code path is not used by Pitbox. The `@pitbox/cli` package itself has no vulnerable runtime dependency (`npm audit --omit=dev`). Pitbox will raise the pinned `skills` version once a release depends on a fixed `tar`.
 
 ## Workspace trust
 

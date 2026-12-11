@@ -5,9 +5,9 @@ import fs from 'node:fs';
 import {runtimeDependencyGuard} from '../ui/scripts/runtime-dependency-guard.mjs';
 
 describe('npm pack manifest',()=>{
-  const packed={name:'pitbox',filename:'pitbox-0.1.0.tgz',size:100,unpackedSize:200,files:[{path:'package.json',size:50}]};
+  const packed={name:'@pitbox/cli',filename:'pitbox-cli-0.1.0.tgz',size:100,unpackedSize:200,files:[{path:'package.json',size:50}]};
   for(const format of ['array','map']){
-    const wrap=manifest=>JSON.stringify(format==='array'?[manifest]:{pitbox:manifest});
+    const wrap=manifest=>JSON.stringify(format==='array'?[manifest]:{'@pitbox/cli':manifest});
     it(`accepts exactly one Pitbox manifest in the npm ${format}`,()=>{
       expect(parsePackManifest(wrap(packed))).toEqual(packed);
       // The caller still receives sizes and every path for budget/content/leak checks.
@@ -26,7 +26,7 @@ describe('npm pack manifest',()=>{
     });
   }
   it.each(['not json','null','"pitbox"','[]','{}',JSON.stringify([packed,packed]),
-    JSON.stringify({other:packed}),JSON.stringify({pitbox:packed,other:packed}),JSON.stringify(packed)
+    JSON.stringify({other:packed}),JSON.stringify({'@pitbox/cli':packed,other:packed}),JSON.stringify(packed)
   ])('rejects invalid, empty, foreign or ambiguous output: %s',json=>{
     expect(()=>parsePackManifest(json)).toThrow();
   });

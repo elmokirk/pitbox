@@ -39,7 +39,7 @@ Agent and install target labels show a logo and short name throughout the UI, in
 
 ```mermaid
 flowchart TD
-  A[npm i -g pitbox] --> B[pitbox init ~/pitbox]
+  A[npm i -g @pitbox/cli] --> B[pitbox init ~/pitbox]
   B --> C{Bring your installed Skills into Pitbox?}
   C -- "Later (default)" --> D[Installations lists them as Not in your workspace yet]
   C -- "Yes in CLI init" --> E[Preview: identical copies grouped, differing copies skipped]

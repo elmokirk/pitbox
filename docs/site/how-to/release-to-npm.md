@@ -76,7 +76,7 @@ The `prepare` job uses `release-preparation` for protected deny terms. It runs r
 
 Preparation persists only four files as `pitbox-<version>-<run-id>-<attempt>` for seven days:
 
-- `pitbox-<version>.tgz`: the tested archive.
+- `pitbox-cli-<version>.tgz`: the tested archive.
 - `manifest.json`: unchanged pack output with the package file list and integrity.
 - `origin.json`: public product URL/commit/tag, run/attempt, artifact name, package identity, SHA-256, SHA-512 integrity and manifest SHA-256.
 - `SHA256SUMS`: SHA-256 checksums for the archive, pack manifest and origin record.
@@ -92,7 +92,7 @@ absolute path and `PITBOX_RELEASE_MANIFEST` to the JSON output of the same
 `npm pack --json` invocation, then run `npm run test:gate`.
 
 Packaging and artifact checks accept npm 11's single-item JSON array and npm
-12's object keyed by `pitbox`. Both must describe exactly one `pitbox` package
+12's object keyed by `@pitbox/cli`. Both must describe exactly one `@pitbox/cli` package
 with valid file paths and sizes. The same package-content, privacy, integrity
 and 6 MB size checks still apply; the publishing job remains pinned to npm 11.12.1.
 

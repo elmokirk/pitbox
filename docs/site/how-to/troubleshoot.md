@@ -72,8 +72,8 @@ The app shows the affected data, the reason, a recovery step and a stable error 
 | `PITBOX_ROOT=<path> is not a Pitbox workspace` | An explicit override has no `product: pitbox` marker | Correct or unset `PITBOX_ROOT`, or run `pitbox init <path>` in a new or empty folder. The CLI, MCP and UI never fall back from an invalid override. |
 | `<path> is not empty` at `init` | The folder has files and is not a Pitbox workspace; `init` never mixes a workspace into existing files | Choose a new or empty folder. An existing workspace is reported as `already a workspace` and left unchanged. |
 | `init` warns `git-unavailable` | Git is not installed or not on `PATH`; the workspace was created without `.git` | Install Git, then run `git init` inside the workspace. |
-| `pitbox` is not recognized in PowerShell | `package.json` declares the binary, but no global shim was installed or npm's prefix is absent from `PATH` | Run `npm i -g pitbox`, inspect `Get-Command pitbox -All` and `npm prefix -g`; open a new terminal if `PATH` changed. |
-| `pitbox` shows another version | A pnpm/npm shim earlier on `PATH` points to another checkout | Inspect `Get-Command pitbox -All` and the first shim's target; reinstall with `npm i -g pitbox` and open a new terminal. |
+| `pitbox` is not recognized in PowerShell | `package.json` declares the binary, but no global shim was installed or npm's prefix is absent from `PATH` | Run `npm i -g @pitbox/cli`, inspect `Get-Command pitbox -All` and `npm prefix -g`; open a new terminal if `PATH` changed. |
+| `pitbox` shows another version | A pnpm/npm shim earlier on `PATH` points to another checkout | Inspect `Get-Command pitbox -All` and the first shim's target; reinstall with `npm i -g @pitbox/cli` and open a new terminal. |
 | PowerShell blocks `pitbox.ps1` | Script execution policy rejects the npm shim | Use `pitbox.cmd` from the same npm prefix or adjust your PowerShell policy explicitly. |
 | `Apply command unavailable on Windows` and no `Next:` command | An argument needs quoting that is not portable across PowerShell, cmd.exe and Git Bash; the text preview applies nothing | Use the original arguments in a caller-controlled argument array with `shell: false` to request `--json`. Review `data.plan_ref`, then pass `--yes --expect` and that reference as separate arguments. See [command rendering limitations and Node example](../reference/commands.md). Ordinary spaces, apostrophes and Unicode remain supported in generated commands. |
 | `Unknown option --...` | Misspelled or unsupported flag; the CLI rejects it before any mutation | Run `pitbox <command> --help` to see supported flags. |
@@ -88,7 +88,7 @@ The app shows the affected data, the reason, a recovery step and a stable error 
 | UI rejects an upload or shows `Duplicate upload. This file is already uploaded.` | Only one ZIP/`.skill` file up to 10 MiB is allowed; upload cannot replace an existing raw item | Choose a valid smaller file, or review the existing raw item before selecting a different filename. Folder drop and arbitrary local paths are not supported. |
 | UI shows `CLI timed out`, `CLI output limit exceeded`, or `Request size limit exceeded` | The local server bounds CLI time/output and request size | Check the current state/receipt before retrying; split a large selection or inspect an oversized draft locally using the CLI. |
 | `Another Pitbox action is running` | Another workspace write or registry build holds the workspace lock | Nothing was written. Wait for it to finish and retry. If no Pitbox command is running, retry after five minutes; a live process keeps its lock. |
-| `Cannot find package 'yaml'` | Dependencies not installed | Reinstall the package with `npm i -g pitbox` |
+| `Cannot find package 'yaml'` | Dependencies not installed | Reinstall the package with `npm i -g @pitbox/cli` |
 
 ## Installation verification after changes
 

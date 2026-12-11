@@ -8,7 +8,7 @@ navigation:
 
 # Sync Skills to Agents
 
-Install with `npm i -g pitbox` and create a workspace with `pitbox init` first.
+Install with `npm i -g @pitbox/cli` and create a workspace with `pitbox init` first.
 
 Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project). See [Project Skills](project-skills.md).
 

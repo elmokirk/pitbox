@@ -33,9 +33,9 @@ function readFile(dir,name){
 
 function metadata(dir,context){
   // Select the path from the verified tag/version, never from downloaded metadata.
-  const filename=`pitbox-${context.version}.tgz`;
+  const filename=`pitbox-cli-${context.version}.tgz`;
   const manifest=readFile(dir,'manifest.json'),packed=parsePackManifest(manifest.toString('utf8'));
-  requireMatch(packed.filename===filename&&packed.version===context.version&&packed.id===`pitbox@${context.version}`,'wrong package identity');
+  requireMatch(packed.filename===filename&&packed.version===context.version&&packed.id===`@pitbox/cli@${context.version}`,'wrong package identity');
   const bytes=readFile(dir,filename),integrity=`sha512-${hash('sha512',bytes,'base64')}`;
   requireMatch(bytes.length===packed.size&&integrity===packed.integrity&&hash('sha1',bytes)===packed.shasum,'pack manifest does not match archive bytes');
   return {
@@ -49,7 +49,7 @@ function metadata(dir,context){
 const sums=(data,origin)=>`${data.sha256}  ${data.filename}\n${data.manifest_sha256}  manifest.json\n${hash('sha256',origin)}  origin.json\n`;
 
 export function writeReleaseMetadata(dir,context){
-  const allowed=['manifest.json','origin.json','SHA256SUMS',`pitbox-${context.version}.tgz`];
+  const allowed=['manifest.json','origin.json','SHA256SUMS',`pitbox-cli-${context.version}.tgz`];
   requireMatch(fs.readdirSync(dir).every(name=>allowed.includes(name)),'unexpected preparation files');
   for(const name of fs.readdirSync(dir))readFile(dir,name);
   const data=metadata(dir,context),origin=JSON.stringify(data,null,2)+'\n';
@@ -63,7 +63,7 @@ export function verifyReleaseArtifact(dir,context,expected,artifact){
   requireMatch(Number.isSafeInteger(artifact?.id)&&String(artifact.id)===expected.id&&artifact.name===context.artifact_name&&artifact.expired===false,'wrong artifact identity');
   requireMatch(Number.isSafeInteger(artifact.workflow_run?.id)&&String(artifact.workflow_run.id)===context.run_id&&artifact.workflow_run.head_sha===context.origin_ref,'artifact belongs to another run or commit');
   requireMatch(fs.lstatSync(dir).isDirectory()&&!fs.lstatSync(dir).isSymbolicLink(),'invalid artifact directory');
-  const names=['manifest.json','origin.json','SHA256SUMS',`pitbox-${context.version}.tgz`].sort();
+  const names=['manifest.json','origin.json','SHA256SUMS',`pitbox-cli-${context.version}.tgz`].sort();
   requireMatch(JSON.stringify(fs.readdirSync(dir).sort())===JSON.stringify(names),'unexpected or missing artifact files');
   const origin=readFile(dir,'origin.json');
   requireMatch(hash('sha256',origin)===expected.metadataSha256,'metadata digest mismatch');

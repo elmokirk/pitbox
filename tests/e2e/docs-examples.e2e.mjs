@@ -14,7 +14,7 @@ it.each(['claude-code','agents'])('README first success installs and audits the 
   const block=text.match(/<!-- e2e:first-success -->\s*```bash\n([\s\S]*?)```/);
   expect(block,'README first-success example is required').not.toBeNull();
   const lines=block[1].trim().split('\n');
-  expect(lines.shift()).toBe('npm install --global pitbox');
+  expect(lines.shift()).toBe('npm install --global @pitbox/cli');
   const f=isolatedCli();
   delete f.env.PITBOX_ROOT;
   try{

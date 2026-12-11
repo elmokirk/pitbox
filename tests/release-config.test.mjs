@@ -39,7 +39,7 @@ describe('release refusal and artifact binding',()=>{
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-release-'));
     try{
       const context=releaseContext(env,'0.1.0'),bytes=Buffer.from('exact test archive bytes');
-      const packed={id:'pitbox@0.1.0',name:'pitbox',version:'0.1.0',filename:'pitbox-0.1.0.tgz',size:bytes.length,unpackedSize:100,integrity:`sha512-${digest('sha512',bytes,'base64')}`,shasum:digest('sha1',bytes),files:[{path:'package.json',size:100}]};
+      const packed={id:'@pitbox/cli@0.1.0',name:'@pitbox/cli',version:'0.1.0',filename:'pitbox-cli-0.1.0.tgz',size:bytes.length,unpackedSize:100,integrity:`sha512-${digest('sha512',bytes,'base64')}`,shasum:digest('sha1',bytes),files:[{path:'package.json',size:100}]};
       fs.writeFileSync(path.join(dir,packed.filename),bytes);
       fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify([packed]));
       const metadataSha256=writeReleaseMetadata(dir,context);
@@ -53,7 +53,7 @@ describe('release refusal and artifact binding',()=>{
     const origin=JSON.parse(fs.readFileSync(path.join(dir,'origin.json'),'utf8'));
     expect(origin.origin_url).toBe('https://github.com/elmokirk/pitbox');
     expect(origin.origin_ref).toBe(env.GITHUB_SHA);
-    fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({pitbox:packed}));
+    fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify({'@pitbox/cli':packed}));
     expected.metadataSha256=writeReleaseMetadata(dir,context);
     expect(verifyReleaseArtifact(dir,context,expected,artifact)).toBe(path.join(dir,packed.filename));
   }));

@@ -11,7 +11,7 @@ navigation:
 Upgrade the global CLI:
 
 ```bash
-npm install -g pitbox@latest
+npm install -g @pitbox/cli@latest
 pitbox doctor
 ```
 

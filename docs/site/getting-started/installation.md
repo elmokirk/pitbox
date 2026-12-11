@@ -13,7 +13,7 @@ Install Pitbox from npm, then create your workspace. You need Node.js 22.20+ and
 ## Install from npm
 
 ```bash
-npm install --global pitbox
+npm install --global @pitbox/cli
 pitbox --version
 ```
 
@@ -73,7 +73,7 @@ For an unpublished candidate, use the exact local `.tgz` archive supplied by the
 Open a fresh terminal in the folder containing your reviewed artifacts. Replace the example archive path below with the supplied local path. First print its SHA-256 checksum and compare it with the maintainer's recorded value; stop if they differ:
 
 ```bash
-node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-0.1.0.tgz"
+node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-cli-0.1.0.tgz"
 ```
 
 After the checksum matches, install that same archive. Use `--ignore-scripts` to
@@ -81,7 +81,7 @@ skip npm lifecycle scripts during installation; the reviewed archive already
 contains the built UI, so it does not need an install-time rebuild:
 
 ```bash
-npm install --global --ignore-scripts "./artifacts/pitbox-0.1.0.tgz"
+npm install --global --ignore-scripts "./artifacts/pitbox-cli-0.1.0.tgz"
 pitbox --version
 ```
 

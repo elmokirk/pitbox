@@ -17,7 +17,7 @@ it('runs README Quickstart with reviewed confirmation, ending with current proje
       expect(result.status,result.stdout+result.stderr).toBe(0);return result.stdout;
     };
     const commands=quickstart.trim().split('\n');
-    expect(commands.shift()).toBe('npm install --global pitbox');
+    expect(commands.shift()).toBe('npm install --global @pitbox/cli');
     for(const command of commands){
       expect(command).toMatch(/^pitbox /);
       const args=command.slice('pitbox '.length).split(' ');

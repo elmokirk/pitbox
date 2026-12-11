@@ -32,7 +32,7 @@ describe('CLI acceptance',()=>{
     expect(result.stdout).toContain('update <name>|--all');
     expect(result.stdout).toContain('sync-all');
     const pkg=JSON.parse(fs.readFileSync(path.join(projectRoot,'package.json'),'utf8'));
-    expect(pkg.name).toBe('pitbox');
+    expect(pkg.name).toBe('@pitbox/cli');
     expect(pkg.bin).toEqual({pitbox:'scripts/skillctl.mjs'});
   });
   it('keeps grouped help readable in a narrow redirected terminal',()=>{

@@ -16,7 +16,7 @@ The MCP server opens no port. A remote agent host (a VPS or a container) starts 
 
 Prerequisites on the PC that holds the workspace:
 
-- The Pitbox CLI installed globally (`npm i -g pitbox`) and a working workspace.
+- The Pitbox CLI installed globally (`npm i -g @pitbox/cli`) and a working workspace.
 - OpenSSH Server installed and running.
 - An address the agent host can reach: a tailnet address (for example with Tailscale) or a LAN address.
 - Key-based login for the SSH user, so the MCP server starts without a password prompt.
@@ -34,10 +34,10 @@ Any agent client that supports stdio MCP servers over a command works. For a cli
 mcp_servers:
   pitbox:
     command: ssh
-    args: ["-T", "me@my-pc", "node", "<npm root -g>/pitbox/scripts/mcp-server.mjs"]
+    args: ["-T", "me@my-pc", "node", "<npm root -g>/@pitbox/cli/scripts/mcp-server.mjs"]
 ```
 
-Replace `me@my-pc` with your SSH user and address, and `<npm root -g>` with the global npm root on the PC (run `npm root -g` on the PC). The server binary lives in the installed `pitbox` package on the PC; nothing is installed on the agent host.
+Replace `me@my-pc` with your SSH user and address, and `<npm root -g>` with the global npm root on the PC (run `npm root -g` on the PC). The server binary lives in the installed `@pitbox/cli` package on the PC (`<npm root -g>/@pitbox/cli`); nothing is installed on the agent host.
 
 A container on the same PC reaches the PC through `host.docker.internal` instead of an external address.
 

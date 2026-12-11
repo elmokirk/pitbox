@@ -112,7 +112,7 @@ describe('native plugins',()=>{
     expect(Object.keys(config.mcpServers)).toEqual(['pitbox']);
     const {env,...server}=config.mcpServers.pitbox;
     expect(env).toEqual({PITBOX_ROOT:'${PITBOX_ROOT}',PITBOX_PACKAGE:'${PITBOX_PACKAGE}'});
-    const hint='Pitbox CLI not found. Install it with npm install -g pitbox (or npm link in a Pitbox checkout), then restart Hermes. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.';
+    const hint='Pitbox CLI not found. Install it with npm install -g @pitbox/cli (or npm link in a Pitbox checkout), then restart Hermes. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.';
     const codex=json('plugins/codex/mcp.json').mcpServers.pitbox;
     expect(server).toEqual({...codex,args:codex.args.map(arg=>arg
       .replace('Set PITBOX_PACKAGE to the installed Pitbox package folder',hint)
@@ -127,7 +127,7 @@ describe('native plugins',()=>{
     });
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
-    expect(result.stderr.trim()).toBe('Pitbox CLI not found. Install it with npm install -g pitbox (or npm link in a Pitbox checkout), then restart Hermes. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.');
+    expect(result.stderr.trim()).toBe('Pitbox CLI not found. Install it with npm install -g @pitbox/cli (or npm link in a Pitbox checkout), then restart Hermes. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.');
   });
   it('Pi declares extensions without a bundled Skill',()=>{
     const pkg=json('package.json');
@@ -165,7 +165,7 @@ it.each(['fallback','explicit','ancestor','missing','invalid'])('local tools dis
 });
 it('launchers explain installation and alternative package managers',()=>{
   for(const [file,harness] of [['plugins/claude-code/scripts/start-mcp.mjs','Claude Code'],['plugins/codex/mcp.json','Codex']]){
-    expect(read(file)).toContain(`Pitbox CLI not found. Install it with npm install -g pitbox (or npm link in a Pitbox checkout), then restart ${harness}. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.`);
+    expect(read(file)).toContain(`Pitbox CLI not found. Install it with npm install -g @pitbox/cli (or npm link in a Pitbox checkout), then restart ${harness}. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.`);
     expect(read(file)).not.toContain('once published');
   }
 });

@@ -1,5 +1,5 @@
 {
-  "name": "pitbox",
+  "name": "@pitbox/cli",
   "version": "0.1.0",
   "description": "Pitbox gives reviewed Skills a home you own and lets you carry them across coding agents.",
   "license": "MIT",

@@ -7,10 +7,10 @@ export function parsePackManifest(json){
   const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
   let packed;
   if(Array.isArray(parsed)&&parsed.length===1)packed=parsed[0];
-  else if(object(parsed)&&Object.keys(parsed).length===1&&Object.hasOwn(parsed,'pitbox'))packed=parsed.pitbox;
+  else if(object(parsed)&&Object.keys(parsed).length===1&&Object.hasOwn(parsed,'@pitbox/cli'))packed=parsed['@pitbox/cli'];
   const bytes=value=>Number.isSafeInteger(value)&&value>=0;
   const relative=file=>typeof file==='string'&&file.length>0&&!/[\\:\x00-\x1f\x7f]/.test(file)&&file.split('/').every(part=>part&&part!=='.'&&part!=='..');
-  if(!object(packed)||packed.name!=='pitbox'||!bytes(packed.size)||!bytes(packed.unpackedSize)||
+  if(!object(packed)||packed.name!=='@pitbox/cli'||!bytes(packed.size)||!bytes(packed.unpackedSize)||
     !relative(packed.filename)||packed.filename.includes('/')||!packed.filename.endsWith('.tgz')||
     !Array.isArray(packed.files)||!packed.files.length||
     packed.files.some(file=>!object(file)||!relative(file.path)||!bytes(file.size))||

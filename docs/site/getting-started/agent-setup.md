@@ -59,7 +59,7 @@ For development of Pitbox itself, read the repository's `AGENTS.md` instead.
    approval:
 
    ```bash
-   npm install --global pitbox
+   npm install --global @pitbox/cli
    ```
 
    Verify and diagnose without changing Skills:

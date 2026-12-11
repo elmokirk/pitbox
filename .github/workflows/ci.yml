@@ -112,7 +112,7 @@ jobs:
           home="$(mktemp -d)"
           export HOME="$home" USERPROFILE="$home"
           version="$(node -p "require('./package.json').version")"
-          tarball="$(pwd)/pitbox-${version}.tgz"
+          tarball="$(pwd)/pitbox-cli-${version}.tgz"
           # npm exec names the bin explicitly; bare `npx <file.tgz>` exits 0 without running it on Windows with npm 11.
           npm exec --yes --package "$tarball" -- pitbox --help
           cd "$base"

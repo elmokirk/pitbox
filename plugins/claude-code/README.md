@@ -4,7 +4,7 @@ This plugin adds the `pitbox` operator Skill and the Pitbox MCP server to Claude
 
 ## Requirements
 
-- The Pitbox CLI on your PATH: `npm install -g pitbox`
+- The Pitbox CLI on your PATH: `npm install -g @pitbox/cli`
 - A Pitbox workspace: `pitbox init <folder>`
 
 ## Install

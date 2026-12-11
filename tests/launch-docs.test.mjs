@@ -19,7 +19,7 @@ const PAGES=[
   ['guide/why-pitbox.md',['npx skills']],
   ['how-to/install-with-an-agent.md',['--yes','../getting-started/agent-setup.md']],
   ['how-to/connect-remote-agents.md',['me@my-pc','host.docker.internal','PITBOX_ROOT']],
-  ['how-to/new-machine.md',['npm i -g pitbox','git clone','sync-all']],
+  ['how-to/new-machine.md',['npm i -g @pitbox/cli','git clone','sync-all']],
   ['how-to/uninstall.md',['pitbox deactivate','npm rm -g pitbox']]
 ];
 

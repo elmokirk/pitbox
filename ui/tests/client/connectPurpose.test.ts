@@ -21,7 +21,7 @@ it('offers branded plugin guidance and collapsed links that resolve to shipped d
   const stub = { props: ['description', 'label'], setup: (props: any, { slots }: any) => () => h('div', [props.description, props.label, slots.body?.(), slots.footer?.(), slots.default?.()]) }
   for (const name of ['UModal', 'USelect', 'UButton', 'UIcon']) app.component(name, stub)
   const html = await renderToString(app)
-  expect(html).not.toContain('npm install -g pitbox')
+  expect(html).not.toContain('npm install -g @pitbox/cli')
   expect(html).not.toContain('npm link')
   expect(html).toContain('how-to/install-plugins.md')
   expect(html).toContain('how-to/connect-hermes.md')

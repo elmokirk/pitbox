@@ -15,7 +15,7 @@ A Skill is a folder containing `SKILL.md` instructions for an agent. A workspace
 </p>
 
 <!-- Owner: after publication, add these badges:
-[![npm version](https://img.shields.io/npm/v/pitbox)](https://www.npmjs.com/package/pitbox)
+[![npm version](https://img.shields.io/npm/v/@pitbox/cli)](https://www.npmjs.com/package/@pitbox/cli)
 [![CI](https://github.com/elmokirk/pitbox/actions/workflows/ci.yml/badge.svg)](https://github.com/elmokirk/pitbox/actions/workflows/ci.yml)
 -->
 
@@ -102,7 +102,7 @@ For this trial, use a fresh terminal outside an existing Pitbox workspace, with 
 
 <!-- e2e:first-success -->
 ```bash
-npm install --global pitbox
+npm install --global @pitbox/cli
 pitbox init
 pitbox sync pitbox --target claude-code
 pitbox harness audit --skill pitbox

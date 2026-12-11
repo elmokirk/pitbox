@@ -12,7 +12,7 @@ function installedRuntime(){
     .find(file=>file?.endsWith('npm-cli.js')&&fs.existsSync(file));
   if(!npm)return null;
   const result=spawnSync(process.execPath,[npm,'root','-g'],{encoding:'utf8',timeout:10000,windowsHide:true});
-  if(result.status===0)return pathToFileURL(path.join(result.stdout.trim(),'pitbox','scripts/lib/plugin-tools.mjs'));
+  if(result.status===0)return pathToFileURL(path.join(result.stdout.trim(),'@pitbox','cli','scripts/lib/plugin-tools.mjs'));
   return null;
 }
 

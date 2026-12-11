@@ -15,7 +15,7 @@ Set up another machine by installing Pitbox, cloning your workspace and reviewin
 You need Node.js 22.20+, npm and Git. Install the Pitbox CLI from npm:
 
 ```bash
-npm i -g pitbox
+npm i -g @pitbox/cli
 ```
 
 ## Step 2: Clone your workspace

@@ -18,14 +18,14 @@ function packageDir(){
   if(process.env.PITBOX_PACKAGE)return process.env.PITBOX_PACKAGE;
   const cli=npmCli();
   const npm=cli?spawnSync(process.execPath,[cli,'root','-g'],{encoding:'utf8'}):spawnSync('npm',['root','-g'],{encoding:'utf8'});
-  return npm.status===0?path.join(npm.stdout.trim(),'pitbox'):null;
+  return npm.status===0?path.join(npm.stdout.trim(),'@pitbox','cli'):null;
 }
 
 function main(){
   const dir=packageDir();
   const server=dir&&path.join(dir,'scripts','mcp-server.mjs');
   if(!server||!fs.existsSync(server)){
-    console.error('Pitbox CLI not found. Install it with npm install -g pitbox (or npm link in a Pitbox checkout), then restart Claude Code. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.');
+    console.error('Pitbox CLI not found. Install it with npm install -g @pitbox/cli (or npm link in a Pitbox checkout), then restart Claude Code. If you use Volta, pnpm or bun, set PITBOX_PACKAGE to the pitbox package folder.');
     process.exit(1);
   }
   const child=spawn(process.execPath,[server],{stdio:'inherit'});

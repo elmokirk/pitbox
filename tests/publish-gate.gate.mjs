@@ -61,7 +61,7 @@ describe('publish gate',()=>{
     fs.writeFileSync(path.join(base,'package.json'),JSON.stringify({name:'gate',private:true}));
     const installed=npm(['install','--no-audit','--no-fund',tarballPath],{cwd:base,timeout:300000});
     expect(installed.status,installed.stdout+installed.stderr).toBe(0);
-    const pkg=path.join(base,'node_modules','pitbox');
+    const pkg=path.join(base,'node_modules','@pitbox','cli');
     expect(fs.lstatSync(pkg).isSymbolicLink()).toBe(false);
     const bin=path.join(pkg,'scripts','skillctl.mjs'),pkgBefore=listing(pkg);
 

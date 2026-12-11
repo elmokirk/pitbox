@@ -131,7 +131,7 @@ it('offers one four-command first success with a visible audit result',()=>{
   expect(quick).toContain('For the shared target, check **General agents** instead');
   expect(quick).not.toMatch(/after.*publication|current candidate|archive/i);
   expect(quick.match(/```bash\n([\s\S]*?)```/)[1].trim().split('\n')).toEqual([
-    'npm install --global pitbox','pitbox init','pitbox sync pitbox --target claude-code','pitbox harness audit --skill pitbox'
+    'npm install --global @pitbox/cli','pitbox init','pitbox sync pitbox --target claude-code','pitbox harness audit --skill pitbox'
   ]);
   expect(text).not.toContain('<!-- e2e:maintenance -->');
 });
@@ -169,17 +169,17 @@ it('keeps add selection and bare-command guidance with daily management',()=>{
 it('leads with npm and confines archive installation to the maintainer pre-release section',()=>{
   const text=read('README.md'),visible=text.replace(/<!--[\s\S]*?-->/g,'');
   expect(visible).not.toMatch(/release candidate|before repository publication|reviewed archive|after npm publication/i);
-  expect(visible).not.toContain('https://img.shields.io/npm/v/pitbox');
+  expect(visible).not.toContain('https://img.shields.io/npm/v/@pitbox/cli');
   expect(visible).not.toContain('ci.yml/badge.svg');
   const comments=text.match(/<!--[\s\S]*?-->/g).join('\n');
-  expect(comments).toContain('https://img.shields.io/npm/v/pitbox');
+  expect(comments).toContain('https://img.shields.io/npm/v/@pitbox/cli');
   expect(comments).toContain('https://github.com/elmokirk/pitbox/actions/workflows/ci.yml/badge.svg');
   const installation=read('docs/site/getting-started/installation.md');
   expect(installation).not.toContain('Release candidate.');
-  expect(installation).toContain('npm install --global pitbox');
+  expect(installation).toContain('npm install --global @pitbox/cli');
   const [userPath,maintainerPath]=installation.split('## Maintainers: pre-release installation');
   expect(userPath).not.toMatch(/candidate|archive|publication|pre-release/i);
-  expect(userPath.indexOf('npm install --global pitbox')).toBeLessThan(userPath.indexOf('pitbox init'));
+  expect(userPath.indexOf('npm install --global @pitbox/cli')).toBeLessThan(userPath.indexOf('pitbox init'));
   expect(maintainerPath).toContain('### Install a reviewed local archive before npm publication');
   expect(maintainerPath).toContain("createHash('sha256')");
   expect(maintainerPath).toContain('stop if they differ');

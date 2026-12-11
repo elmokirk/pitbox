@@ -29,7 +29,7 @@ Requests and proposals write queue files. They do not install a Skill or promote
 Install the CLI and create a workspace first:
 
 ```bash
-npm i -g pitbox
+npm i -g @pitbox/cli
 pitbox init
 pitbox doctor
 ```
@@ -60,7 +60,7 @@ The plugin installs the `pitbox` operator Skill and registers the MCP server in 
 /plugin install pitbox@pitbox
 ```
 
-Restart Claude Code, then start it inside your workspace (or set `PITBOX_ROOT`). `/mcp` lists `plugin:pitbox:pitbox` as connected. The plugin carries no copy of the CLI: its launcher finds the installed `pitbox` package through `npm root -g`. Set `PITBOX_PACKAGE` to the package folder if you installed it elsewhere.
+Restart Claude Code, then start it inside your workspace (or set `PITBOX_ROOT`). `/mcp` lists `plugin:pitbox:pitbox` as connected. The plugin carries no copy of the CLI: its launcher finds the installed `@pitbox/cli` package (folder `@pitbox/cli` under `npm root -g`). Set `PITBOX_PACKAGE` to the package folder if you installed it elsewhere.
 
 ### Any client: `pitbox connect`
 
@@ -134,7 +134,7 @@ This profile exposes the two discovery tools to Codex. Add `lifecycle_request` a
 ### Troubleshooting
 
 - **Tool calls fail with "No Pitbox workspace found":** start the client inside the workspace or set `PITBOX_ROOT`.
-- **Plugin server not connected / "Pitbox CLI not found":** install the CLI (`npm i -g pitbox`), or set `PITBOX_PACKAGE`, then restart Claude Code.
+- **Plugin server not connected / "Pitbox CLI not found":** install the CLI (`npm i -g @pitbox/cli`), or set `PITBOX_PACKAGE`, then restart Claude Code.
 - **`config.toml already has a different [mcp_servers.pitbox] entry`:** review the existing entry; `connect` will not overwrite it.
 - **Claude CLI missing or inspection failed:** install Claude Code or resolve `claude mcp get pitbox` first, then preview again. A different Pitbox entry needs manual review before adding one.
 - **Invalid JSON or plain-object error:** repair the config root or the MCP container before retrying.
