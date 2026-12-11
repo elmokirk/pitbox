@@ -4,7 +4,7 @@ All notable changes to Pitbox are documented here. Versions follow [Semantic Ver
 
 ## 0.1.0
 
-**Unreleased.** The first public release provides one local, Git-versioned workspace of Agent Skills, scanned before installation and synced into five coding agents. Changes since the first preview builds come first; the release overview follows.
+**Released 2026-12-11.** The first public release provides one local, Git-versioned workspace of Agent Skills, scanned before installation and synced into five coding agents. Changes since the first preview builds come first; the release overview follows.
 
 ### Added
 
