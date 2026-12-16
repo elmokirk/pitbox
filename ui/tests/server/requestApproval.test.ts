@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
 let root: string
 let api: typeof import('../../server/utils/pitbox')
 beforeAll(async () => {
-  root = await mkdtemp(path.join(tmpdir(), 'pitbox-request-ui-'))
+  // macOS reaches its temp folder through a link; Pitbox refuses a workspace path with a linked ancestor.
+  root = await realpath(await mkdtemp(path.join(tmpdir(), 'pitbox-request-ui-')))
   await mkdir(path.join(root, 'registry/_requests'), { recursive: true })
   await writeFile(path.join(root, 'registry/skills.yaml'), 'product: pitbox\nskills: []\n')
   await writeFile(path.join(root, 'registry/_requests/prop-question.json'), JSON.stringify({
