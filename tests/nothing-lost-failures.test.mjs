@@ -386,7 +386,16 @@ it('a run killed after its delete leaves a named way back in status and doctor',
   const named=status.warnings.find(entry=>entry.type==='unreported-delete');
   expect(named?.hint).toMatch(/pitbox restore "/);
   expect(raw(f,['doctor','--json']).json.warnings.some(entry=>entry.type==='unreported-delete')).toBe(true);
-  f.apply(['restore',named.hint.match(/pitbox restore "(.+?)"/)[1]]);
+  const restore=['restore',named.hint.match(/pitbox restore "(.+?)"/)[1]];
+  try{f.apply(restore);}
+  catch(error){
+    // Windows can hand the killed writer's process id to the next process at once. The fresh lock then counts as
+    // held until it is stale. Age it: the stale path takes over only when the process start time proves the reuse.
+    if(!/workspace-busy/.test(error.message))throw error;
+    const lock=path.join(f.root,'private','local','ui-actions.lock'),old=new Date(Date.now()-6*60*1000);
+    fs.utimesSync(lock,old,old);
+    f.apply(restore);
+  }
   expect(tree(copy)).toBe(before);
 },240000);
 

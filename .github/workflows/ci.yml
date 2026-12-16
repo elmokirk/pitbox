@@ -48,7 +48,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - name: Offline CLI and MCP E2E
-        timeout-minutes: 15
+        # Hosted Windows runners need about twice the Linux time; 15 minutes was too short for the 0.1.1 suite.
+        timeout-minutes: 30
         env:
           npm_config_offline: 'true'
           npm_config_update_notifier: 'false'
