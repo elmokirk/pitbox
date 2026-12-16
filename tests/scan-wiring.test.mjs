@@ -25,10 +25,9 @@ function installFixture(){
   const root=createWorkspaceFixture(),home=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-scan-test-'));
   const tools=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-scan-install-'));
   cleanups.push(root,home,tools);
-  const npx=path.join(tools,process.platform==='win32'?'npx-cli.js':'npx');
+  const npx=path.join(tools,'npx-cli.js');
   fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='add')process.exit(1);const batch=args.includes('-s'),index=args.indexOf(batch?'-s':'--skill');for(const name of args.slice(index+1,args.indexOf('-a'))){const destination=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(destination),{recursive:true});fs.cpSync(batch?path.join(args[2],name):args[2],destination,{recursive:true});}\n");
-  if(process.platform!=='win32')fs.chmodSync(npx,0o755);
-  const env={...process.env,PITBOX_ROOT:root,HOME:home,USERPROFILE:home,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools}:{PATH:`${tools}${path.delimiter}${process.env.PATH}`})};
+  const env={...process.env,PITBOX_ROOT:root,HOME:home,USERPROFILE:home,PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools};
   const invoke=(...args)=>spawnSync(process.execPath,[cli,...args],{cwd:root,encoding:'utf8',timeout:30000,env});
   const json=(...args)=>{const result=invoke(...args,'--json');return {...result,body:JSON.parse(result.stdout)};};
   return {root,home,invoke,json,skill:path.join(root,'skills','active','meta','sample-skill')};

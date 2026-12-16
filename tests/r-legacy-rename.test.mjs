@@ -9,7 +9,8 @@ import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 
 const repo=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(repo,'scripts','skillctl.mjs');
-const exportedTree=!fs.existsSync(path.join(repo,'.git'))&&!fs.existsSync(path.join(repo,'export-allowlist.txt'));
+// The export never ships its allowlist: its absence marks a product tree, with or without Git metadata.
+const exportedTree=!fs.existsSync(path.join(repo,'export-allowlist.txt'));
 const allowlist=JSON.parse(fs.readFileSync(path.join(repo,'tests','fixtures','68-library-allowlist.json'),'utf8'));
 const WORD=/librar/i;
 const temps=[];
@@ -42,7 +43,7 @@ describe('legacy rename, shipped tree and output',()=>{
     (entry.match===undefined||new RegExp(entry.match).test(line)));
 
   it('AC-R1 every occurrence in scripts, ui, schemas, plugins, examples, docs and README is allowlisted with a reason',({skip})=>{
-    if(exportedTree)skip(true,'The product export contract omits the Git index used to check the source vocabulary allowlist.');
+    if(exportedTree)skip(true,'The product export contract omits files that the source vocabulary allowlist names.');
     const tracked=spawnSync('git',['ls-files','-z','--',...scope],{cwd:repo,encoding:'utf8'});
     const files=tracked.stdout.split('\0').filter(Boolean).filter(isText);
     expect(files.length).toBeGreaterThan(200);

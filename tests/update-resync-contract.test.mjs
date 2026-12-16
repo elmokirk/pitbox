@@ -18,13 +18,12 @@ describe('update output mode does not decide whether harness copies refresh',()=
       fs.cpSync(path.join(workspaces[0],'skills','active','meta','sample-skill'),source,{recursive:true});
       fs.appendFileSync(path.join(source,'SKILL.md'),'\nUpdated instructions from a local source.\n');
       const bin=path.join(sourceRoot,'fake-bin');fs.mkdirSync(bin);
-      const npx=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+      const npx=path.join(bin,'npx-cli.js');
       fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='add')process.exit(1);const name=args[args.indexOf('--skill')+1];const target=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.rmSync(target,{recursive:true,force:true});fs.cpSync(args[2],target,{recursive:true});\n");
-      if(process.platform!=='win32')fs.chmodSync(npx,0o755);
       for(const [index,workspace] of workspaces.entries()){
         const installed=path.join(workspace,'.agents','skills','sample-skill');fs.mkdirSync(installed,{recursive:true});
         fs.copyFileSync(path.join(workspace,'skills','active','meta','sample-skill','SKILL.md'),path.join(installed,'SKILL.md'));
-        const env={...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+        const env={...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
         const off=index===2;
         const manifest=path.join(workspace,'skills/active/meta/sample-skill/skill.yaml');
         const nested=off?nestHelperInBundle(workspace):null;

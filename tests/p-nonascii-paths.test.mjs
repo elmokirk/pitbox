@@ -105,7 +105,7 @@ describe('paths with non-ASCII characters, fs-safe',()=>{
     const broken=/\b(?:rmSync|cpSync)\b|\brmdirSync\([^)]*recursive/;
     const scope=['scripts','ui/server'];
     // The product export contract omits Git metadata, so test the actual exported scripts.
-    const shipped=!fs.existsSync(path.join(repo,'.git'))&&!fs.existsSync(path.join(repo,'export-allowlist.txt'));
+    const shipped=!fs.existsSync(path.join(repo,'export-allowlist.txt'));
     const candidates=shipped
       ? scope.flatMap(dir=>fs.readdirSync(path.join(repo,dir),{recursive:true}).map(file=>path.posix.join(dir,file.replaceAll('\\','/'))))
       : spawnSync('git',['ls-files','-z','--',...scope],{cwd:repo,encoding:'utf8'}).stdout.split('\0');

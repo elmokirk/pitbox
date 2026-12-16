@@ -13,10 +13,9 @@ describe('approved harness alignment',()=>{
     const workspace=createWorkspaceFixture();
     const tools=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-harness-runner-'));
     try{
-      const npx=path.join(tools,process.platform==='win32'?'npx-cli.js':'npx');
+      const npx=path.join(tools,'npx-cli.js');
        fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='add')process.exit(1);const name=args[args.indexOf('--skill')+1];const destination=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(destination),{recursive:true});fs.cpSync(args[2],destination,{recursive:true});if(process.env.PITBOX_TEST_OMIT_ASSET===name)fs.rmSync(path.join(destination,'reference.md'),{force:true});\n");
-      if(process.platform!=='win32')fs.chmodSync(npx,0o755);
-      const env={...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools}:{PATH:`${tools}${path.delimiter}${process.env.PATH}`})};
+      const env={...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace,PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:tools};
       const result=spawnSync(process.execPath,[cli,'harness','sync','--target','codex','--yes','--json'],{encoding:'utf8',env,timeout:30000});
       expect(result.status,result.stdout+result.stderr).toBe(0);
       const receipt=JSON.parse(result.stdout);

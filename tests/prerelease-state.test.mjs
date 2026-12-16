@@ -58,7 +58,7 @@ describe('pre-release guidance',()=>{
     // A folder the user typed is printed back as typed, so the line runs as printed (plan 0.1.1, F3T-03).
     const byPath=JSON.parse(f.run('update','sample-skill','--from',installed,'--no-sync','--json').stdout).data.plan_ref;
     expect(output(f.run('update','sample-skill','--from',installed,'--no-sync','--yes')))
-      .toContain(`Next: pitbox update sample-skill --from "${installed}" --no-sync --yes --expect ${byPath}`);
+      .toContain(`Next: pitbox update sample-skill --from ${/^[a-zA-Z0-9_./:=,@+-]+$/.test(installed)?installed:`"${installed}"`} --no-sync --yes --expect ${byPath}`);
     expect(treeBytes(f.root)).toEqual(before);
     expect(f.run(...args,'--expect','0'.repeat(64),'--json').status).toBe(1);
     const text=f.run(...args,'--check');

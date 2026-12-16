@@ -36,7 +36,7 @@ function surfaces() {
     .flatMap(e => e.isDirectory() ? walk(path.join(dir, e.name)) : /\.(md|json)$/.test(e.name) ? [path.join(dir, e.name).replaceAll('\\', '/')] : []);
   const policy = path.join(root, 'export-allowlist.txt');
   // The product export contract excludes the source allowlist. Check the docs actually shipped there.
-  const exported = fs.existsSync(policy) || fs.existsSync(path.join(root, '.git'))
+  const exported = fs.existsSync(policy)
     ? selectFiles(root, readAllowlist(policy)).entries.map(entry => entry.src)
     : walk('docs');
   const pages = exported.filter(src => src.startsWith('docs/') && src.endsWith('.md'));

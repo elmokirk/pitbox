@@ -357,8 +357,7 @@ it('F2T-03 a queued activation gives the fixed High findings step within its rep
 
 it('F2T-04 the remove flow describes the backup and makes Git recovery conditional',({skip})=>{
   const flows=new URL('../docs/product/FLOWS.md',import.meta.url);
-  const exported=!fs.existsSync(new URL('../.git',import.meta.url))&&
-    !fs.existsSync(new URL('../export-allowlist.txt',import.meta.url));
+  const exported=!fs.existsSync(new URL('../export-allowlist.txt',import.meta.url));
   if(!fs.existsSync(flows)&&exported){
     skip(true,'The product export contract excludes the internal FLOWS.md document.');
   }

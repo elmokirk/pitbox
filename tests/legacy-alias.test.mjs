@@ -21,7 +21,7 @@ function aliasFixture(){
   const file=path.join(home,'skills','active','meta','sample-skill','skill.yaml');
   fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('targets: [codex, opencode]','targets: [codex, opencode, pi, cursor]'));
   const bin=path.join(home,'fake-bin');fs.mkdirSync(bin);
-  const runner=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  const runner=path.join(bin,'npx-cli.js');
   fs.writeFileSync(runner,`#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path');
 const a=process.argv.slice(process.argv[2]==='--prefix'?4:2),home=process.env.USERPROFILE||process.env.HOME;
@@ -33,13 +33,11 @@ for(const target of targets)for(const name of [a[a.indexOf('--skill')+1]]){
   fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(a[2],dest,{recursive:true});
 }
 `);
-  if(process.platform!=='win32')fs.chmodSync(runner,0o755);
-  fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.11.0"));\n');
-  if(process.platform!=='win32')fs.chmodSync(path.join(bin,'npm'),0o755);
+  fs.writeFileSync(path.join(bin,'npm-cli.js'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.11.0"));\n');
   // ~/.opencode aliases ~/.agents, so ~/.opencode/skills IS the managed destination.
   fs.mkdirSync(path.join(home,'.agents','skills'),{recursive:true});
   linkDir(path.join(home,'.agents'),path.join(home,'.opencode'));
-  const env={...process.env,PITBOX_ROOT:home,USERPROFILE:home,HOME:home,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',...(process.platform==='win32'?{PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+  const env={...process.env,PITBOX_ROOT:home,USERPROFILE:home,HOME:home,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',PITBOX_NPM_CLI_DIR:bin};
   const run=(args,json=true)=>{
     const r=spawnSync(process.execPath,[cli,...args,...(json?['--json']:[])],{env,encoding:'utf8',timeout:20000});
     return {...r,body:json?JSON.parse(r.stdout):null};
