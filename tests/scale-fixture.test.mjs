@@ -15,7 +15,7 @@ it('builds the owner-scale lifecycle, findings, library and installation cases',
   const counts = Object.groupBy(report.skills, skill => skill.enabled === false ? 'off' : skill.lifecycle);
   expect(Object.fromEntries(Object.entries(counts).map(([state, skills]) => [state, skills.length])))
     .toEqual({active: 200, inbox: 320, off: 80});
-  const libraries = Object.groupBy(report.skills, skill => skill.library);
+  const libraries = Object.groupBy(report.skills, skill => skill.bundle);
   expect(Object.keys(libraries)).toHaveLength(6);
   expect(Object.values(libraries).some(skills => skills.length >= 40)).toBe(true);
   expect(report.skills.filter(skill => scanSkillBundle(path.join(fixture.root, skill.path)).summary.high > 0))

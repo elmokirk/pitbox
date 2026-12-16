@@ -59,29 +59,40 @@ describe('UI-bound legacy command plans',()=>{
       expect(fs.readFileSync(path.join(manual,'SKILL.md'),'utf8')).toContain('Manual copy');
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   });
-  it.each(['sync','sync-all'])('executes %s with its reviewed selection and an isolated source copy',command=>{
+  it.each(['sync','sync-all'])('executes %s with its reviewed selection and keeps the installer source',command=>{
     const root=createWorkspaceFixture();
     try{
       const bin=path.join(root,'fake-bin');fs.mkdirSync(bin);
-      const file=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
-      fs.writeFileSync(file,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const a=process.argv.slice(process.argv[2]==='--prefix'?4:2),batch=a.includes('-s'),name=a[a.indexOf(batch?'-s':'--skill')+1];fs.writeFileSync(path.join(process.env.HOME,'argv.json'),JSON.stringify(a));const dest=path.join(process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(batch?path.join(a[2],name):a[2],dest,{recursive:true});\n");
-      if(process.platform!=='win32')fs.chmodSync(file,0o755);
-      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+      const file=path.join(bin,'npx-cli.js');
+      fs.writeFileSync(file,String.raw`#!/usr/bin/env node
+const fs=require('node:fs'),path=require('node:path');
+const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);
+const source=args[2],name=args[args.indexOf('--skill')+1],home=process.env.HOME;
+fs.writeFileSync(path.join(home,'argv.json'),JSON.stringify(args));
+const destination=path.join(home,'.agents','skills',name);
+fs.mkdirSync(path.dirname(destination),{recursive:true});
+fs.cpSync(source,destination,{recursive:true});
+const lock={version:3,skills:{[name]:{source,sourceType:'local'}}};
+fs.writeFileSync(path.join(home,'.agents','.skill-lock.json'),JSON.stringify(lock));
+`);
+      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
       const invoke=(...args)=>{
         const selection=command==='sync'?['sample-skill','--require-plan']:['--skills','sample-skill'];
         const result=spawnSync(process.execPath,[cli,command,...selection,'--target','agents',...args,'--json'],{encoding:'utf8',env});
         return {status:result.status,body:JSON.parse(result.stdout)};
       };
       const preview=invoke();
+      const snapshot=path.join(root,'registry','_install-src','sample-skill');
+      expect(fs.existsSync(snapshot)).toBe(false);
       const applied=invoke('--expect',ref(preview),'--yes');
       expect(applied.status,JSON.stringify(applied.body)).toBe(0);
       const invocation=command==='sync'?preview.body.data.invocation:preview.body.plan[0].invocation;
       const argv=JSON.parse(fs.readFileSync(path.join(root,'argv.json'),'utf8'));
-      expect(argv[2]).not.toBe(invocation[3]);
-      expect(fs.existsSync(argv[2])).toBe(false);
-      expect([argv[0],argv[1],...argv.slice(3)]).toEqual([invocation[1],invocation[2],...invocation.slice(4)]);
-      expect(fs.readFileSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toEqual(
-        fs.readFileSync(path.join(root,'skills','active','meta','sample-skill','SKILL.md')));
+      expect(argv).toEqual(invocation.slice(1));
+      expect(argv[2]).toBe(snapshot);
+      const reviewed=fs.readFileSync(path.join(root,'skills','active','meta','sample-skill','SKILL.md'));
+      expect(fs.readFileSync(path.join(snapshot,'SKILL.md'))).toEqual(reviewed);
+      expect(fs.readFileSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toEqual(reviewed);
 
       if(command==='sync')expect(applied.body.actions[0].target).toBe('sample-skill');
       expect(fs.existsSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toBe(true);

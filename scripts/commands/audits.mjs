@@ -11,6 +11,7 @@ import {searchMatch} from '../lib/search-rank.mjs';
 import {auditTriggers,recordsToAuditInput} from '../lib/trigger-audit.mjs';
 import {loadWorkspace} from '../lib/workspace.mjs';
 import {auditDuplicates} from '../lib/duplicate-audit.mjs';
+import {servingDecisions} from '../lib/review-gate.mjs';
 
 export function triggerAuditCommand(sub,opts){
   const scope=String(sub||'');
@@ -23,7 +24,6 @@ export function triggerAuditCommand(sub,opts){
   const includeAll=scope==='all'||opts.all;
   let rs=records().filter(r=>r.manifest?.name);
   if(!includeAll)rs=rs.filter(r=>r.manifest.lifecycle==='active');
-  if(opts.library)rs=rs.filter(r=>r.manifest.library===opts.library);
   if(opts.category)rs=rs.filter(r=>r.manifest.category===opts.category);
   if(!rs.length)fail('No skills in scope.');
   const input=recordsToAuditInput(rs);
@@ -98,19 +98,21 @@ export function auditReportCommand(opts){
 export function searchCommand(queryTokens,opts){
   const tokens=Array.isArray(queryTokens)?queryTokens:[queryTokens];
   const query=tokens.filter(Boolean).join(' ').trim();
-  if(!query)fail('Search query required. Usage: pitbox search <query> [--k 5] [--all] [--library X] [--layer X]');
+  if(!query)fail('Search query required. Usage: pitbox search <query> [--k 5] [--all] [--layer X]');
   const k=Math.max(1,parseInt(String(opts.k||'5'),10)||5);
   // Ranking uses manifests and descriptions, never bundle content fingerprints.
   const rs=loadWorkspace(root,{withBundleHashes:false}).filter(r=>r.manifest?.name);
   let corpus=rs.filter(r=>r.manifest.lifecycle==='active'||opts.all&&['inbox','deprecated'].includes(r.manifest.lifecycle));
-  if(opts.library)corpus=corpus.filter(r=>r.manifest.library===opts.library);
   if(opts.layer)corpus=corpus.filter(r=>(r.manifest.provenance_meta?.layer||'internal')===opts.layer);
-  const docs=corpus.map(r=>{
+  const decisions=opts.all?[]:servingDecisions(root,corpus);
+  const docs=corpus.map((r,index)=>{
     const m=r.manifest;
+    const decision=decisions[index];
+    if(decision&&!decision.servable)return {name:m.name,state:decision.state,desc:'',labels:[]};
     const desc=parseSkillLoose(r.skillText)?.frontmatter?.description;
     const d=typeof desc==='string'?desc:(m.description||'');
     const labels=Array.isArray(m.provenance_meta?.labels)?m.provenance_meta.labels:Array.isArray(m.labels)?m.labels:[];
-    return {name:m.name,version:m.version,lifecycle:m.lifecycle,enabled:m.enabled,library:m.library,desc:d,labels};
+    return {name:m.name,version:m.version,lifecycle:m.lifecycle,enabled:m.enabled,bundle:m.bundle,desc:d,labels};
   });
   const scored=rankBM25(docs,query,k);
   if(!/[\p{L}\p{N}]/u.test(query))fail('Empty query.');
@@ -121,9 +123,10 @@ export function searchCommand(queryTokens,opts){
   const installed=readPreview(installedMatches,opts.all);
   const omitted=installedMatches.length-installed.length;
   if(opts.json){
-    const results=scored.map(d=>({
-      name:d.name,version:String(d.version),lifecycle:d.lifecycle,...(d.enabled!==undefined?{enabled:d.enabled}:{}),library:d.library,description:d.desc,score:Number(d.score.toFixed(4))
-    }));
+    const results=scored.map(d=>d.state?{name:d.name,state:d.state}:{
+      name:d.name,version:String(d.version),lifecycle:d.lifecycle,...(d.enabled!==undefined?{enabled:d.enabled}:{}),
+      bundle:d.bundle,description:d.desc,score:Number(d.score.toFixed(4))
+    });
     const message='Installed skills are not searchable as governed skills. Use adopt to bring them into the registry.';
     const warnings=installed.length?[{type:'installed-ungoverned',message}]:[];
     emit(envelope({command:'search',data:{query,k,results,installed_ungoverned:installed,...(omitted?{omitted:{installed_ungoverned:omitted}}:{}),...readOperationState(root)},warnings}));
@@ -135,21 +138,27 @@ export function searchCommand(queryTokens,opts){
   if(!scored.length){
     if(installed.length){
       console.log(`Installed but not governed: ${installedNames}.`);
-      console.log('TIP: Run pitbox adopt <name> to add to the registry.');
+      console.log('TIP: Run pitbox adopt to list adoption options.');
     }else{
       console.log('No matches.');
-      console.log('TIP: Try --all for staged skills or check pitbox harness audit for installed skills.');
+      const waiting=rs.find(r=>r.manifest.lifecycle==='inbox'&&r.manifest.name===query);
+      console.log(waiting?`TIP: ${query} is in the Inbox: pitbox inbox`
+        :'TIP: Search by Skill name, or run pitbox harness audit for installed Skills.');
     }
     return;
   }
-  console.log(`${'NAME'.padEnd(34)} ${'VERSION'.padEnd(8)} ${'LIFECYCLE'.padEnd(11)} ${'LIBRARY'.padEnd(13)} ${'SCORE'.padEnd(7)} DESCRIPTION`);
+  console.log(`${'NAME'.padEnd(34)} ${'VERSION'.padEnd(8)} ${'LIFECYCLE'.padEnd(11)} ${'BUNDLE'.padEnd(13)} ${'SCORE'.padEnd(7)} DESCRIPTION`);
   for(const d of scored){
-    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${(d.lifecycle==='active'&&d.enabled===false?'Off':d.lifecycle).padEnd(11)} ${String(d.library||'-').padEnd(13)}`;
+    if(d.state){
+      console.log(`${d.name.padEnd(34)} ${'-'.padEnd(8)} ${d.state}`);
+      continue;
+    }
+    const columns=`${d.name.padEnd(34)} ${String(d.version).padEnd(8)} ${(d.lifecycle==='active'&&d.enabled===false?'Off':d.lifecycle).padEnd(11)} ${String(d.bundle||'-').padEnd(13)}`;
     console.log(`${columns} ${d.score.toFixed(2).padEnd(7)} ${d.desc.slice(0,80)}`);
   }
   if(installed.length){
     console.log(`\nInstalled but not governed: ${installedNames}.`);
-    console.log('TIP: Run pitbox adopt <name> to add to the registry.');
+    console.log('TIP: Run pitbox adopt to list adoption options.');
   }
 }
 

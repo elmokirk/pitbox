@@ -313,6 +313,8 @@ it('lists each High finding before the owner accepts the risk and activates', as
   })
   expect(html).toContain('data-testid="risk-accept"')
   expect(html).toContain('Are you sure you want to accept these risks?')
+  // Plan 0.1.1: the record names the channel, not the person (trust model).
+  expect(html).toContain('came through this app; it cannot show who clicked')
   expect(html).toContain('Instructions overriding agent rules')
   expect(html).toContain('references/audit-guardrails.md:77')
   expect(html).toContain('could make an agent ignore its rules')

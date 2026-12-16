@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { filterSkills, groupAndPage, isLibraryRoot, type SkillFacets } from '../../app/utils/skillFacets'
+import { filterSkills, groupAndPage, isBundleRoot, type SkillFacets } from '../../app/utils/skillFacets'
 import type { RegistrySkill } from '../../shared/types/pitbox'
 
 const rows: RegistrySkill[] = [
-  { name: 'library-root', artifact_type: 'library', library: 'Library', category: 'design', labels: ['vue'], lifecycle: 'active', installed_in: ['codex'] },
-  { name: 'member-a', artifact_type: 'skill', library: 'Library', category: 'design', labels: ['vue', 'nuxt'], lifecycle: 'active', installed_in: ['claude'] },
-  { name: 'member-b', artifact_type: 'skill', library: 'Library', category: 'engineering', labels: ['typescript'], lifecycle: 'draft', installed_in: ['codex'] },
+  { name: 'bundle-root', artifact_type: 'bundle', bundle: 'Kit', category: 'design', labels: ['vue'], lifecycle: 'active', installed_in: ['codex'] },
+  { name: 'member-a', artifact_type: 'skill', bundle: 'Kit', category: 'design', labels: ['vue', 'nuxt'], lifecycle: 'active', installed_in: ['claude'] },
+  { name: 'member-b', artifact_type: 'skill', bundle: 'Kit', category: 'engineering', labels: ['typescript'], lifecycle: 'draft', installed_in: ['codex'] },
   { name: 'standalone', category: 'engineering', labels: ['nuxt'], lifecycle: 'active', installed_in: ['codex'] },
   { name: 'unlabeled', category: 'design', lifecycle: 'active' }
 ]
@@ -16,9 +16,9 @@ const names = (skills: RegistrySkill[]) => skills.map(skill => skill.name)
 describe('skill facets', () => {
   it('ORs multiple choices within a facet and ANDs distinct facets', () => {
     const facets: SkillFacets = { areas: ['design', 'engineering'], tags: ['vue', 'typescript'], lifecycle: 'active', installed: 'codex' }
-    expect(names(filterSkills(rows, null, facets))).toEqual(['library-root'])
-    expect(names(filterSkills(rows, null, { ...facets, lifecycle: '' }))).toEqual(['library-root', 'member-b'])
-    expect(names(filterSkills(rows, null, { ...facets, tags: [] }))).toEqual(['library-root', 'standalone'])
+    expect(names(filterSkills(rows, null, facets))).toEqual(['bundle-root'])
+    expect(names(filterSkills(rows, null, { ...facets, lifecycle: '' }))).toEqual(['bundle-root', 'member-b'])
+    expect(names(filterSkills(rows, null, { ...facets, tags: [] }))).toEqual(['bundle-root', 'standalone'])
   })
 
   it('intersects search hits with selected facets and treats an empty hit set as no matches', () => {
@@ -28,13 +28,13 @@ describe('skill facets', () => {
     expect(names(filterSkills(rows, null, facets))).toEqual(['member-a', 'standalone'])
   })
 
-  it('distinguishes library roots, their members, and standalone skills', () => {
-    expect(isLibraryRoot(rows[0]!)).toBe(true)
-    expect(isLibraryRoot({ name: 'alternate-root', artifact_type: 'library-root' })).toBe(true)
-    expect(isLibraryRoot(rows[1]!)).toBe(false)
-    expect(isLibraryRoot(rows[3]!)).toBe(false)
+  it('distinguishes Bundle roots, their members, and standalone skills', () => {
+    expect(isBundleRoot(rows[0]!)).toBe(true)
+    expect(isBundleRoot({ name: 'alternate-root', artifact_type: 'bundle-root' })).toBe(true)
+    expect(isBundleRoot(rows[1]!)).toBe(false)
+    expect(isBundleRoot(rows[3]!)).toBe(false)
     expect(groupAndPage(rows.slice(0, 4), 1).groups.map(group => [group.name, names(group.skills)])).toEqual([
-      ['Library', ['library-root', 'member-a', 'member-b']],
+      ['Kit', ['bundle-root', 'member-a', 'member-b']],
       ['No Bundle', ['standalone']]
     ])
   })

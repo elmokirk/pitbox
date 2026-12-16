@@ -31,8 +31,10 @@ require('node:module').syncBuiltinESMExports();
 `;
 const PYTHON=/(^|[\s\\/"'])(python[\d.]*|py)(\.exe)?(?=$|[\s"'])/i;
 // Match the command launched by npx, including npm's POSIX quoting and Windows shell wrapper.
-// The npx parent alone (skills@1.7.4 add) does not prove its children inherited instrumentation.
+// Package resolution alone does not prove the installer child inherited instrumentation.
 const SKILLS_ADD=/^spawn (?:sh -c |(?:[A-Za-z]:[\\/][^\s"']*[\\/])?cmd\.exe \/d \/s \/c )?(?:skills|'skills'|"skills"|\^"skills\^") add(?: |$)/i;
+// Plan 0.1.1 B: the resolved installer entry starts through the running Node with shell:false.
+const SKILLS_ENTRY_ADD=/^spawn .*node(?:\.exe)? \S*[\\/]node_modules[\\/]skills[\\/]dist[\\/]cli\.mjs add(?: |$)/i;
 
 const listing=dir=>fs.readdirSync(dir,{recursive:true}).map(String).sort();
 
@@ -94,7 +96,7 @@ describe('publish gate',()=>{
 
     const events=fs.readFileSync(log,'utf8').trim().split('\n');
     // The npx process logs its own `skills add` launch, so the installer's processes were instrumented too.
-    expect(events.some(event=>SKILLS_ADD.test(event)),events.join('\n')).toBe(true);
+    expect(events.some(event=>SKILLS_ADD.test(event)||SKILLS_ENTRY_ADD.test(event)),events.join('\n')).toBe(true);
     expect(events.filter(event=>event.startsWith('port '))).toEqual([]);
     expect(events.filter(event=>PYTHON.test(event))).toEqual([]);
     expect(listing(pkg)).toEqual(pkgBefore);

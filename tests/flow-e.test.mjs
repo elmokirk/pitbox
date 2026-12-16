@@ -30,7 +30,8 @@ describe('F3 and F6 installed copy recovery',()=>{
     const preview=json(invoke(args));
     expect(preview.plan[0].files.changed).toContain('SKILL.md');
     expect(preview.plan[0].skill_md_diff).toContain('+Reviewed installed instructions.');
-    expect(preview.warnings.some(w=>['workspace-newer','direction-unknown'].includes(w.type))).toBe(true);
+    // Plan 0.1.1 AC-C1: an equal-version content difference warns as content-diverged.
+    expect(preview.warnings.some(w=>w.type==='content-diverged')).toBe(true);
     expect(invoke([...args,'--yes']).status).not.toBe(0);
     expect(invoke([...args,'--yes','--expect','0'.repeat(64)]).status).not.toBe(0);
     const result=json(invoke([...args,'--yes','--expect',preview.data.plan_ref]));

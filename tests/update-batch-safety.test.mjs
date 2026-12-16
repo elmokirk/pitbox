@@ -24,6 +24,13 @@ function fixture(){
   };
   return {...f,repo,commit,run};
 }
+// The owner lets scripts decide on High findings by editing the settings file (plan 0.1.1 D1); these rows test the
+// update's own binding of the reviewed reason and bytes, not the owner check.
+function ownerAllowsScripts(f){
+  const file=path.join(f.root,'registry/pitbox.settings.json');
+  const current=fs.existsSync(file)?JSON.parse(fs.readFileSync(file,'utf8')):{schema_version:1,preferences:{}};
+  fs.writeFileSync(file,JSON.stringify({...current,preferences:{...current.preferences,approval:{high_findings:'agent'}}}));
+}
 it('blocks only the affected non-strict item and permits an explicit reviewed reason',()=>{
   const f=fixture();
   fs.appendFileSync(path.join(f.repo,'skills/sample-helper/SKILL.md'),'\nA safe edit.\n');
@@ -32,12 +39,13 @@ it('blocks only the affected non-strict item and permits an explicit reviewed re
   const blocked=f.run(['--yes','--expect',checked.body.data.plan_ref]);expect(blocked.status).toBe(1);
   expect(blocked.body.data.updated).toBe(1);
   expect(blocked.body.data.items).toEqual([
-    {skill:'sample-helper',status:'succeeded'},
+    {skill:'sample-helper',status:'succeeded',restore:[expect.objectContaining({command:expect.stringMatching(/^pitbox restore "/)})]},
     {skill:'sample-skill',status:'failed',error:expect.objectContaining({code:'scan-high',hint:expect.stringMatching(/\S/)})}
   ]);
   expect(fs.readFileSync(path.join(f.root,'skills/active/meta/sample-helper/SKILL.md'),'utf8')).toContain('A safe edit.');
   expect(fs.readFileSync(path.join(f.root,'skills/active/meta/sample-skill/SKILL.md'),'utf8')).not.toContain('curl');
   expect(fs.existsSync(path.join(f.root,'private/updates/sample-skill'))).toBe(false);
+  ownerAllowsScripts(f);
   const allowed=f.run(['--check','--strict','--allow-findings','Reviewed fixture warning']);expect(allowed.status,allowed.stdout).toBe(0);
   const applied=f.run(['--yes','--expect',allowed.body.data.plan_ref,'--strict','--allow-findings','Reviewed fixture warning']);
   expect(applied.status,applied.stdout+applied.stderr).toBe(0);expect(applied.body.data.updated).toBe(1);
@@ -76,7 +84,8 @@ it('reports a checked and updated Skill beside an unavailable upstream Skill',()
   expect(checked.body.data.items).toEqual(expect.arrayContaining([failed,{skill:'sample-skill',status:'succeeded'}]));
   const applied=f.run(['--yes','--expect',checked.body.data.plan_ref]);
   expect(applied.status).toBe(1);
-  expect(applied.body.data.items).toEqual(expect.arrayContaining([failed,{skill:'sample-skill',status:'succeeded'}]));
+  // An applied update names the backup of the replaced folder (plan 0.1.1 statement 1).
+  expect(applied.body.data.items).toEqual(expect.arrayContaining([failed,{skill:'sample-skill',status:'succeeded',restore:[expect.objectContaining({command:expect.stringMatching(/^pitbox restore "/)})]}]));
   expect(applied.body.data.updated).toBe(1);
 });
 
@@ -91,6 +100,7 @@ it('binds a single-Skill findings exception to the reviewed reason and bytes',()
   const preview=run(['--check','--allow-findings','Reviewed fixture']);
   expect(preview.status,preview.stdout).toBe(0);
   const ref=JSON.parse(preview.stdout).data.plan_ref;
+  ownerAllowsScripts(f);
   const changedReason=run(['--yes','--expect',ref,'--allow-findings','Different fixture reason']);
   expect(changedReason.status,changedReason.stdout).toBe(1);
   expect(changedReason.stdout).toContain('Plan changed');

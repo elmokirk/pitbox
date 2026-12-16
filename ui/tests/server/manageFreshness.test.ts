@@ -5,6 +5,7 @@ import { spawn } from 'node:child_process'
 import { pathToFileURL } from 'node:url'
 import { createWorkspaceFixture } from '../../../tests/fixtures/workspace.mjs'
 import { hashTree } from '../../../scripts/lib/hashing.mjs'
+import { isInstalledFile } from '../../../scripts/lib/copy-set.mjs'
 
 let root: string
 const event: any = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } }
@@ -135,7 +136,8 @@ it.each(['manageInstall', 'manageRemove'] as const)('applies %s during audit pub
     expect((await execute(event)).errors).toEqual([])
     expect(hashTree(canonical)).toBe(canonicalHash)
     expect(fs.existsSync(installation)).toBe(kind === 'manageInstall')
-    if (kind === 'manageInstall') expect(hashTree(installation)).toBe(canonicalHash)
+    // Plan 0.1.1 B2: the installed copy holds the installed file set (no skill.yaml).
+    if (kind === 'manageInstall') expect(hashTree(installation)).toBe(hashTree(canonical, { include: isInstalledFile }))
     expect(fs.readFileSync(logFile, 'utf8')).not.toBe(logBefore)
     child.stdin.end('x')
     expect(await done, stderr).toBe(0)

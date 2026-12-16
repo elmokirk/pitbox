@@ -14,7 +14,7 @@ it.each([false,true])('prints unique installed names and a standalone tip with g
   const log=vi.spyOn(console,'log').mockImplementation(()=>{});
   searchCommand(['example'],{});
   const output=log.mock.calls.map(([line])=>line).join('\n');
-  const tail='Installed but not governed: example-installed.\nTIP: Run pitbox adopt <name> to add to the registry.';
+  const tail='Installed but not governed: example-installed.\nTIP: Run pitbox adopt to list adoption options.';
   if(matches)expect(output.slice(output.indexOf('\nInstalled')+1)).toBe(tail);
   else expect(output).toBe(tail);
   expect(output).not.toContain('\u001b');
@@ -23,7 +23,9 @@ it('separates no-match and trigger suggestions from results',()=>{
   mocks.records=[];mocks.installed=[];
   const log=vi.spyOn(console,'log').mockImplementation(()=>{});
   searchCommand(['unknown'],{});
-  expect(log.mock.calls).toEqual([['No matches.'],['TIP: Try --all for staged skills or check pitbox harness audit for installed skills.']]);
+  expect(log.mock.calls).toEqual([
+    ['No matches.'],['TIP: Search by Skill name, or run pitbox harness audit for installed Skills.']
+  ]);
   mocks.records=[{manifest:{name:'example-skill',lifecycle:'active'},skillText:'---\nname: example-skill\ndescription: Example skill\n---\n'}];
   log.mockClear();
   triggerAuditCommand('',{});

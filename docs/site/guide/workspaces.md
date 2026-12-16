@@ -60,6 +60,8 @@ The CLI, local UI and MCP server use this order:
 The marker is a line `product: pitbox` in `registry/skills.yaml`.
 The directory name alone does not make it a workspace. If nothing matches, create one with `pitbox init` or point to an existing workspace.
 
+Text previews and applies show `Workspace: <path>` first. When the current directory selects a different workspace from the recorded default, Pitbox names both paths in a warning. JSON callers see `workspace-not-default` in `warnings`. Run from the intended workspace or set `PITBOX_ROOT` to select it explicitly.
+
 ## Switch workspaces
 
 With `PITBOX_ROOT` unset, change into the workspace you want:

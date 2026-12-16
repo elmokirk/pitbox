@@ -6,8 +6,9 @@ import {pathToFileURL} from 'node:url';
 import {expect, it} from 'vitest';
 import {cli, writeSkill} from '../fixtures/isolated-cli.mjs';
 import {buildZip} from '../fixtures/zip.mjs';
-import {addDirectory, callCli, golden, hex, read, tool, workspace, yaml} from './fixture.mjs';
+import {addDirectory, callCli, golden, hex, json, read, tool, workspace, yaml} from './fixture.mjs';
 import {normalizeInput} from '../../scripts/lib/input-normalizer.mjs';
+import {recordReviewed} from '../fixtures/reviewed.mjs';
 
 const provenance = golden('provenance');
 
@@ -382,8 +383,10 @@ it('derives one opaque Source key per intake origin and never rewrites legacy ma
   const legacyFile = path.join(f.root, entry.promoted_to, 'skill.yaml');
   fs.writeFileSync(legacyFile, fs.readFileSync(legacyFile, 'utf8').replace(/^ {2}source_id: .*\n/m, ''));
   const legacyBytes = fs.readFileSync(legacyFile);
-  const status = tool(f, 'registry_status');
-  const rows = Object.fromEntries(status.skills.map(row => [row.name, row]));
+  // The registry projection carries the Source of every Skill; MCP shows name and state only for Inbox Skills
+  // (plan 0.1.1 E5), so the derivation is read from the projection the MCP server reads.
+  const report = callCli(f, ['registry', 'report']);
+  const rows = Object.fromEntries(json(f, report.data.wrote).skills.map(row => [row.name, row]));
   expect(fs.readFileSync(legacyFile)).toEqual(legacyBytes);
   expect(rows['zip-one']).toMatchObject({source_id: expect.stringMatching(/^legacy:[0-9a-f]{16}$/), source_label: 'Source not recorded'});
   expect(rows['folder-one'].source_label).toBe('dir-a');
@@ -393,12 +396,15 @@ it('derives one opaque Source key per intake origin and never rewrites legacy ma
   f.run(['registry', 'report']);
   const projection = JSON.parse(read(f, 'registry/install-status.json')).skills;
   expect(fs.readFileSync(legacyFile)).toEqual(legacyBytes);
+  // MCP serves the Source fields of an Active, reviewed Skill (plan 0.1.1 E5).
+  f.apply(['activate', 'folder-one']);
+  recordReviewed(f.root, ['folder-one']);
   const detail = tool(f, 'skill_detail', {name: 'folder-one'});
   const search = tool(f, 'registry_search', {query: 'folder-one', k: 1});
   expect(detail.source_id).toBe(sourceOf('folder-one'));
   expect(search.data.results[0]).toMatchObject({source_id: sourceOf('folder-one'), source_label: 'dir-a'});
   // S4: no local path in any Source field of the projection or MCP output.
-  const fields = [...status.skills, ...projection, detail, ...search.data.results].flatMap(row => [row.source_id, row.source_label]);
+  const fields = [...Object.values(rows), ...projection, detail, ...search.data.results].flatMap(row => [row.source_id, row.source_label]);
   expect(fields.every(value => typeof value === 'string' && value.length > 0)).toBe(true);
   expect(fields.filter(value => /[\\/]{2}|^[a-z]:|^\/|home|workspace-|pitbox-isolated/i.test(value) || value.includes(f.base))).toEqual([]);
   // S4: brief output names Skills, never a local Source path.

@@ -18,7 +18,8 @@ it.each([
   fs.writeFileSync(path.join(dir, 'skill.yaml'), fs.readFileSync(path.join(dir, 'skill.yaml'), 'utf8').replace('lifecycle: active', 'lifecycle: inbox').replace('targets: [codex, opencode]', `targets: [codex, opencode, ${target}]`))
   fs.mkdirSync(path.dirname(staged), { recursive: true })
   fs.renameSync(dir, staged)
-  const assetName = target === 'pi' ? '.gitkeep' : 'reviewed-notes.txt'
+  // Plan 0.1.1 B2: .gitkeep is outside the installed file set (as for the pinned installer); a kept dotfile stands in.
+  const assetName = target === 'pi' ? '.reviewed-notes' : 'reviewed-notes.txt'
   fs.writeFileSync(path.join(staged, assetName), 'reviewed bytes')
   const installer = target === 'claude-code' ? isolatedCli() : null
   if (installer) {

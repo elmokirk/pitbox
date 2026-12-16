@@ -9,12 +9,10 @@ import vm from 'node:vm';
 
 // npm installation is release-gated and covered by package tests. Exercise the
 // copyable CLI steps with an isolated home and the existing offline installer seam.
-it.each(['claude-code','agents'])('README first success installs and audits the bundled Skill in %s',target=>{
-  const text=fs.readFileSync(new URL('../../README.md',import.meta.url),'utf8').replaceAll('\r','');
-  const block=text.match(/<!-- e2e:first-success -->\s*```bash\n([\s\S]*?)```/);
-  expect(block,'README first-success example is required').not.toBeNull();
-  const lines=block[1].trim().split('\n');
-  expect(lines.shift()).toBe('npm install --global @pitbox/cli');
+// The README quickstart runs offline against the tarball in AC-H2 (plan 0.1.1). This keeps installing the bundled
+// operator Skill after init; init itself no longer suggests that install (plan 0.1.1: no unrequested install step).
+it.each(['claude-code','agents'])('first success installs and audits the bundled Skill in %s',target=>{
+  const lines=['pitbox init','pitbox sync pitbox --target claude-code','pitbox harness audit --skill pitbox'];
   const f=isolatedCli();
   delete f.env.PITBOX_ROOT;
   try{

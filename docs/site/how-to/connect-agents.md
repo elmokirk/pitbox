@@ -21,10 +21,10 @@ from the MCP configuration below.
 
 A connected agent can:
 - **Read** the registry (search, Skill detail, drift report)
-- **Request** installation of a Skill (you approve and run it)
-- **Propose** a Skill it wrote locally (you review it)
+- **Request** installation of a Skill (`pitbox requests approve` applies it)
+- **Propose** a Skill it wrote locally (applied with `pitbox requests approve`)
 
-Requests and proposals write queue files. They do not install a Skill or promote a draft; you stay in control of every change.
+Requests and proposals write queue files. Over MCP alone (request mode) they cannot install a Skill or promote a draft; `pitbox requests approve` applies them. An agent that also has a shell has your rights ([trust model](../guide/trust-model.md)).
 
 Install the CLI and create a workspace first:
 
@@ -75,7 +75,19 @@ pitbox connect codex --yes    # back up the config, then write or merge the entr
 |---|---|
 | `claude-code` | User scope through `claude mcp add --scope user`; `--project` selects `.mcp.json` in the current folder |
 | `codex` | `[mcp_servers.pitbox]` in `~/.codex/config.toml` |
-| `opencode` | an existing `opencode.json` in the current folder, else `~/.config/opencode/opencode.json`, else a new project file |
+| `opencode` | Existing `opencode.json` in the current folder, then an existing global `opencode.json`, then a new `opencode.json` in the current folder |
+
+For OpenCode, the global directory is `$XDG_CONFIG_HOME/opencode` or
+`~/.config/opencode` when `XDG_CONFIG_HOME` is unset. Run
+`pitbox connect opencode --json` and check `configFile` before applying. A new
+MCP file is project-local, which keeps the initial connection scoped to the
+folder you choose. The separate `--plugin` command installs into the global
+plugin directory for OpenCode's file discovery. [Install the OpenCode plugin](install-plugins.md#opencode).
+
+Pitbox writes a typed `mcp.pitbox` entry for shared OpenCode 1.x and 2.x
+configuration. OpenCode 2.x also accepts the native `mcp.servers.pitbox`
+layout. If that entry already exists in the selected file, Pitbox leaves it
+for you to review. [OpenCode 2.x migration guide](https://opencode.ai/docs/migrate-v1#mcp-servers) (December 2026).
 
 Safety rules:
 
@@ -91,7 +103,7 @@ Restart the client afterwards and approve MCP access when it asks.
 
 ### Manual entries
 
-If you prefer to edit configs yourself, use the absolute path of the installed package (`npm root -g`, then `pitbox/scripts/mcp-server.mjs`) and your workspace path:
+If you prefer to edit configs yourself, use the absolute path of the installed package (`npm root -g`, then `@pitbox/cli/scripts/mcp-server.mjs`) and your workspace path:
 
 ```bash
 claude mcp add --scope user pitbox --env PITBOX_ROOT=<workspace> -- node <package>/scripts/mcp-server.mjs
@@ -106,6 +118,8 @@ args = ["<package>/scripts/mcp-server.mjs"]
 [mcp_servers.pitbox.env]
 PITBOX_ROOT = "<workspace>"
 ```
+
+For OpenCode, the example uses the entry shape shared by both generations.
 
 ```json
 {
@@ -193,7 +207,7 @@ Approval preserves the submitted files, questions and answers and applies propos
 lifecycle_request {skill: "your-skill", action: "sync", targets: ["claude-code", "agents"]}
 ```
 
-Record approval, check every requested target ID and the Skill's lifecycle, then preview `pitbox sync your-skill --target claude-code,agents --json`. Review that separate plan before applying it with its own `--yes --expect PLAN_REF`. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool. [MCP tools](../reference/mcp-tools.md#check-a-request-decision)
+`pitbox requests approve <id>` shows the sync plan for every requested target and applies it in that step; check the target IDs and the Skill's lifecycle in that preview. The agent can check what happened to a filed request or proposal with the read-only `request_status` tool. [MCP tools](../reference/mcp-tools.md#check-a-request-decision)
 
 ## Step 5: Process the queue
 
@@ -213,4 +227,4 @@ pitbox requests dedupe
 
 Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, plus project installs from your workspace (pitbox project). See [Project Skills](project-skills.md).
 
-Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).
+Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pitbox counts Pi as a reader of General agents (`~/.agents/skills`; source and date in [Supported agents](../reference/harnesses.md)); its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](install-targets.md#shared-folder-or-the-agents-own-folder).

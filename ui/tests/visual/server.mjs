@@ -9,21 +9,25 @@ import { createScaleFixture } from '../../../tests/fixtures/scale.mjs'
 
 export const repository = fileURLToPath(new URL('../../..', import.meta.url))
 
+/** The workspace and environment of a fixture profile, for a server the test starts itself (the real launcher). */
+export async function fixtureWorkspace(profile) {
+  const fixture = profile === 'bring-installed-scale' ? bringInstalledFixture({empty:true})
+    : profile === 'clean-inbox-scale' ? cleanInboxScale() : await createCaptureWorkspace(profile)
+  const env = { ...fixture.env, ...homeEnv(fixture.home, {}), PITBOX_ROOT: fixture.root, PITBOX_PROJECT: fixture.root,
+    PITBOX_PACKAGE: repository }
+  return { fixture, env }
+}
+
 export async function startFixtureUi(profile) {
   const entry = path.join(repository, 'ui/.output/server/index.mjs')
   await access(entry).catch(() => {
     throw new Error('CAPTURE_BUILD_MISSING: Built UI entry is missing. Run npm run build --prefix ui.')
   })
-  const fixture = profile === 'bring-installed-scale' ? bringInstalledFixture({empty:true})
-    : profile === 'clean-inbox-scale' ? cleanInboxScale() : await createCaptureWorkspace(profile)
+  const { fixture, env } = await fixtureWorkspace(profile)
   const controller = new AbortController()
   // Fixture extras (fake gh, debug seams) first: the fixture's own home and workspace must win.
   const options = {
-    ...fixture.env,
-    ...homeEnv(fixture.home, {}),
-    PITBOX_ROOT: fixture.root,
-    PITBOX_PROJECT: fixture.root,
-    PITBOX_PACKAGE: repository,
+    ...env,
     NITRO_HOST: '127.0.0.1',
     NITRO_PORT: '0',
     NITRO_UNIX_SOCKET: '',
@@ -32,12 +36,14 @@ export async function startFixtureUi(profile) {
     NITRO_APP_BASE_URL: '/',
     NUXT_APP_BASE_URL: '/',
   }
-  const setup = `Object.assign(process.env, JSON.parse(process.argv[1])); await import(process.argv[2])`
+  // Stands in for the launcher's IPC channel: the server's session secret comes back on stdout of this test child only.
+  const announce = `process.send = m => process.stdout.write('PITBOX_TEST_SESSION ' + m.secret + '\\n')`
+  const setup = `Object.assign(process.env, JSON.parse(process.argv[1])); ${announce}; await import(process.argv[2])`
   const signal = controller.signal
   const stop = () => controller.abort()
   process.once('SIGINT', stop)
   process.once('SIGTERM', stop)
-  let output = ''
+  let output = '', sessionSecret = ''
   let ready
   const url = new Promise(resolve => { ready = resolve })
   const running = runBounded(process.execPath, ['--input-type=module', '-e', setup, JSON.stringify(options), new URL('../../.output/server/index.mjs', import.meta.url).href], {
@@ -45,6 +51,7 @@ export async function startFixtureUi(profile) {
     output(name, chunk) {
       if (name !== 'stdout') return
       output = (output + chunk).slice(-2048)
+      sessionSecret ||= output.match(/^PITBOX_TEST_SESSION ([0-9a-f]{64})\s*$/m)?.[1] || ''
       const address = output.match(/^Listening on http:\/\/127\.0\.0\.1:(\d+)\s*$/m)
       if (address) ready(`http://127.0.0.1:${address[1]}/`)
     },
@@ -72,7 +79,7 @@ export async function startFixtureUi(profile) {
       }
       await response.arrayBuffer()
     }
-    return { baseURL, dispose, home: fixture.home, root: fixture.root }
+    return { baseURL, dispose, home: fixture.home, root: fixture.root, sessionSecret }
   } catch (error) {
     await dispose()
     throw error

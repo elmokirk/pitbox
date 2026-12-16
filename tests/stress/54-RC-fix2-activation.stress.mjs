@@ -9,17 +9,18 @@ import {stressFixture} from './fixture.mjs';
 it.each([[20,10000],[100,30000],[320,120000]])('activates %i of 500 Skills within %i ms',(count,budget)=>{
   const f=stressFixture({count:500});
   try{
-    fs.writeFileSync(path.join(f.root,'registry/libraries.yaml'),'schema_version: 1\nlibraries:\n  fixture-library: {description: Synthetic}\n');
     const inbox=path.join(f.root,'skills/inbox/meta');
     fs.mkdirSync(inbox,{recursive:true});
+    const names=[];
     for(let index=0;index<count;index++){
       const name=`generated-${String(index).padStart(4,'0')}`;
       const dir=path.join(inbox,name);
       fs.renameSync(path.join(f.root,'skills/active/meta',name),dir);
       const manifest=path.join(dir,'skill.yaml');
-      fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace(/^library:.*$/m,'library: fixture-library').replace('lifecycle: active','lifecycle: inbox'));
+      fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('lifecycle: active','lifecycle: inbox'));
+      names.push(name);
     }
-    const args=count===320?['activate','--clean-inbox']:['activate','--library','fixture-library'];
+    const args=count===320?['activate','--clean-inbox']:['activate',...names];
     const preview=f.run(args);
     // W7: the whole-Inbox preview names every Source it touches; the counts cover every selected Skill.
     if(count===320)expect(preview.data.sources.reduce((sum,row)=>sum+row.eligible+row.blocked,0)).toBe(preview.data.eligible+preview.data.blocked);

@@ -155,6 +155,7 @@ it('blocks a batch update check for a Skill with uncommitted workspace edits ins
     expect(text.stdout).toContain('local-tool: This Skill has uncommitted changes');
     expect(text.stdout).not.toContain('Next:');
     const forced=f.run(['update','--all','--check','--no-sync','--force']);
-    expect(forced.plan).toContainEqual(expect.objectContaining({target:'local-tool',changed:true}));
+    // --force skips only the Git guard: a batch never replaces local changes when the upstream changed too (plan 0.1.1).
+    expect(forced.plan).toContainEqual(expect.objectContaining({target:'local-tool',changed:false,direction:'replaces-local-changes'}));
   }finally{f.cleanup();}
 },60000);

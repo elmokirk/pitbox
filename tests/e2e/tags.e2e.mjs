@@ -24,9 +24,12 @@ it('bulk edit 50 Skills, reuse workspace spelling and expose counts through CLI 
     for(const tag of vocabulary)expect(tag.count).toBe(50);
     const projection=JSON.parse(fs.readFileSync(path.join(f.root,'registry/install-status.json'),'utf8'));
     expect(projection.tag_vocabulary).toEqual(vocabulary);
-    const [response]=f.mcp([{method:'tools/call',params:{name:'registry_status',arguments:{name:'generated-0000'}}}]);
+    // MCP serves labels of reviewed Skills only (plan 0.1.1 review gate: scan known), and its vocabulary counts the
+    // servable rows of the returned page, so the query asks for all 50 Skills.
+    f.run(['scan','--all']);
+    const [response]=f.mcp([{method:'tools/call',params:{name:'registry_status',arguments:{}}}]);
     const status=JSON.parse(response.result.content[0].text);
-    expect(status.total).toBe(1);
+    expect(status.skills.filter(row=>row.servable!==false)).toHaveLength(50);
     expect(status.tag_vocabulary).toEqual(vocabulary);
   }finally{f.cleanup();}
 });

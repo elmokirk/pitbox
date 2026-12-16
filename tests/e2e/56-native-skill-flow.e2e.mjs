@@ -22,7 +22,8 @@ function mcp(...calls){
 function discover(name,lifecycle){
   const [search,detail]=mcp(call('registry_search',{query:name}),call('skill_detail',{name}));
   expect(search.data.results).toContainEqual(expect.objectContaining({name}));
-  expect(detail).toMatchObject({name,lifecycle});
+  // Plan 0.1.1 E5: an Inbox Skill (an approved proposal) is found with name and state only.
+  expect(detail).toMatchObject(lifecycle==='inbox'?{name,state:'inbox',servable:false}:{name,lifecycle});
 }
 
 it.each(['name','path'])('registers a native Skill by %s with one reviewed apply',selector=>{

@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {leakScan} from '../scripts/commands/export.mjs';
+import {nodeCliInvocation} from '../scripts/lib/node-cli.mjs';
 
 const repo=fileURLToPath(new URL('..',import.meta.url));
 const cli=path.join(repo,'scripts','skillctl.mjs');
@@ -222,33 +223,37 @@ if(realRepo||requiredExportSuite)it.skipIf(!process.env.PITBOX_EXPORT_SUITE)('th
   const exported=exportCli(repo,['--out',out,'--deny-terms',denyFile,'--json','--yes']);
   expect(exported.status,'export-test-scan: Product export did not pass. Check the deny-terms file and review the export scan.').toBe(0);
   if(requiredExportSuite)expect(exported.json.data.deny_terms,'export-terms-empty: Add the owner deny terms to the external file and retry.').toBeGreaterThan(0);
-  const rootModules=path.join(out,'node_modules'),uiModules=path.join(out,'ui/node_modules');
   const env={...process.env,NUXT_TELEMETRY_DISABLED:'1'};
   delete env.PITBOX_EXPORT_SUITE;
-  delete env.PITBOX_ROOT;
   delete env.PITBOX_QA_DENY_FILE;
   delete env.npm_lifecycle_event;
-  try{
-    fs.symlinkSync(path.join(repo,'node_modules'),rootModules,'junction');
-    fs.symlinkSync(path.join(repo,'ui/node_modules'),uiModules,'junction');
-    const ui=path.join(out,'ui');
-    const build=spawnSync(process.execPath,['scripts/check.mjs','build'],{cwd:ui,encoding:'utf8',env,timeout:310000});
-    expect(build.status,build.stdout+build.stderr).toBe(0);
-    const command=requiredExportSuite
-      ? [process.env.npm_execpath,'test','--']
-      : [path.join(rootModules,'vitest','vitest.mjs'),'run'];
-    const report=path.join(parent,'root-tests.json');
-    const run=spawnSync(process.execPath,[...command,'--reporter=default','--reporter=json',`--outputFile.json=${report}`],{
-      cwd:out,encoding:'utf8',env:{...env,PITBOX_REQUIRE_BUILT_UI:'1'},timeout:1500000,maxBuffer:16*1024*1024
-    });
-    const skips=fs.existsSync(report)?JSON.parse(fs.readFileSync(report,'utf8')).numPendingTests:undefined;
-    console.log(`Exported root tests: ${skips??'unknown'} skipped (maximum 3).`);
-    expect(run.status,(run.stdout??'').slice(-4000)+(run.stderr??'').slice(-8000)).toBe(0);
-    expect(Number.isInteger(skips),'The exported root test report must contain a skip count.').toBe(true);
-    expect(skips,'Too many skipped tests in the exported root test suite.').toBeLessThanOrEqual(3);
-    const unit=spawnSync(process.execPath,['scripts/check.mjs','test'],{cwd:ui,encoding:'utf8',env,timeout:190000});
-    expect(unit.status,unit.stdout+unit.stderr).toBe(0);
-  }finally{
-    for(const modules of [rootModules,uiModules])if(fs.lstatSync(modules,{throwIfNoEntry:false})?.isSymbolicLink())fs.unlinkSync(modules);
+  const ui=path.join(out,'ui');
+  function run(file,args,cwd,timeout,label,extraEnv={}){
+    const start=Date.now();
+    const result=spawnSync(file,args,{cwd,encoding:'utf8',env:{...env,...extraEnv},timeout,maxBuffer:16*1024*1024});
+    console.log(`Exported ${label}: exit ${result.status}, ${((Date.now()-start)/1000).toFixed(1)} s`);
+    expect(result.error,`Exported ${label}`).toBeUndefined();
+    expect(result.status,(result.stdout??'').slice(-4000)+(result.stderr??'').slice(-8000)).toBe(0);
+    return result.stdout;
   }
-},2100000);
+  function npm(args,cwd,timeout,label){
+    const command=nodeCliInvocation('npm',args);
+    return run(command.file,command.args,cwd,timeout,label);
+  }
+  npm(['ci'],out,240000,'root npm ci');
+  npm(['ci'],ui,240000,'UI npm ci');
+  npm(['run','build'],ui,310000,'UI build');
+  const vitest=path.join(out,'node_modules','vitest','vitest.mjs');
+  const report=path.join(parent,'root-tests.json');
+  const reporter=['--reporter=default','--reporter=json',`--outputFile.json=${report}`];
+  // The K5 Windows root run took over 32 minutes. Individual Vitest and CLI deadlines still apply.
+  run(process.execPath,[vitest,'run',...reporter],out,2400000,'root suite',{PITBOX_REQUIRE_BUILT_UI:'1'});
+  const {numPassedTests,numFailedTests,numPendingTests}=JSON.parse(fs.readFileSync(report,'utf8'));
+  console.log(`Exported root tests: ${numPassedTests} passed, ${numFailedTests} failed, ${numPendingTests} skipped.`);
+  expect(Number.isInteger(numPendingTests),'The exported root test report must contain a skip count.').toBe(true);
+  // Four existing platform/source exclusions and the three tests requiring source-only inputs.
+  expect(numPendingTests,'Too many skipped tests in the exported root test suite.').toBeLessThanOrEqual(7);
+  // The UI's subprocess-heavy tests kept their 5 s deadlines with two workers on the Windows bench.
+  const unit=npm(['run','test','--','--maxWorkers=2'],ui,190000,'UI suite');
+  console.log(unit.split(/\r?\n/).slice(-8).join('\n'));
+},3600000);

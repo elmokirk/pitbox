@@ -27,9 +27,9 @@ skills:
     - "~/.agents/skills"
 ```
 
-Keep any existing external directories. Hermes expands the home shortcut in this
-list. Every valid Skill synced to General agents becomes discoverable in Hermes;
-avoid same-name copies in Hermes's own Skills folder, which can take precedence.
+Keep any existing external directories. Pitbox writes Skills for this setup only to General agents (`~/.agents/skills`);
+the list above points Hermes at that folder. How Hermes resolves `~` and same-name
+copies was not checked against a dated source; avoid same-name copies in its own Skills folder.
 
 ## Step 2: Connect the Pitbox MCP server
 

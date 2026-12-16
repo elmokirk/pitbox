@@ -6,25 +6,19 @@ import {installTargets,scanTargetInstallations} from '../scripts/lib/harness-pat
 
 const tool=(f,name,args)=>JSON.parse(f.mcp([{method:'tools/call',params:{name,arguments:args}}])[0].result.content[0].text);
 
-it.each(['activate','deactivate','sync','unsync'])('derives approved %s completion from current state without writing request files',action=>{
+it.each(['activate','deactivate','sync','unsync'])('approving a %s request applies it and reports completion',action=>{
   const f=stressFixture({count:1}),skill='generated-0000',targets=['pi','agents'];
   try{
     if(action==='activate')f.apply(['deactivate',skill]);
     if(action==='unsync')f.apply(['sync',skill,'--target',targets.join(',')]);
     const queued=tool(f,'lifecycle_request',{skill,action,targets}),id=queued.request_id;
     expect(tool(f,'request_status',{id})).toMatchObject({status:'pending',completed:false});
+    // Since plan 0.1.1 the approval applies the change in the same reviewed step.
     f.apply(['requests','approve',id]);
     const file=path.join(f.root,'registry/_requests',id+'.json');
     const requestText=fs.readFileSync(file,'utf8'),mtime=fs.statSync(file).mtimeMs;
+    expect(JSON.parse(requestText)).toMatchObject({status:'approved',completed:true,result:'applied'});
     const listed=()=>f.run(['requests','list']).data.decided.find(r=>r.id===id);
-    expect(tool(f,'request_status',{id})).toMatchObject({status:'approved',completed:false});
-    expect(listed()).toMatchObject({id,status:'approved',completed:false});
-    if(action==='sync'||action==='unsync'){
-      const args=target=>action==='sync'?['sync',skill,'--target',target]:['deactivate',skill,'--harness',target];
-      f.apply(args(targets[0]));
-      expect(tool(f,'request_status',{id}).completed).toBe(false);
-      f.apply(args(targets[1]));
-    }else f.apply([action,skill]);
     const status=tool(f,'request_status',{id});
     expect(status).toMatchObject({status:'approved',completed:true,next_step:expect.stringContaining('Approved and done:')});
     expect(status.next_step).toContain(skill);

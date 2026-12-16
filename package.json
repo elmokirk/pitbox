@@ -1,9 +1,13 @@
 {
   "name": "@pitbox/cli",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Pitbox gives reviewed Skills a home you own and lets you carry them across coding agents.",
   "license": "MIT",
   "author": "Kirk Kleinau (https://github.com/elmokirk)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/elmokirk/pitbox.git"
+  },
   "keywords": [
     "agent-skills",
     "claude-code",
@@ -25,6 +29,8 @@
   },
   "type": "module",
   "files": [
+    "CHANGELOG.md",
+    "SECURITY.md",
     "THIRD-PARTY-NOTICES.md",
     "plugins/pi/",
     "plugins/opencode/",
@@ -39,7 +45,6 @@
     "scripts/lib/",
     "scripts/templates/",
     "registry/harnesses.yaml",
-    "registry/libraries.yaml",
     "examples/skills/pitbox/**",
     "ui/.output"
   ],
@@ -56,6 +61,7 @@
     "registry:build": "node scripts/skillctl.mjs registry build --yes",
     "registry:check": "node scripts/skillctl.mjs registry check",
     "doctor": "node scripts/skillctl.mjs doctor",
+    "plugins:sync": "node scripts/plugins-sync.mjs",
     "test": "vitest run",
     "fixture:scale": "node tests/fixtures/scale.mjs",
     "test:repro:scale": "vitest run --config vitest.repro.config.mjs",
@@ -64,16 +70,17 @@
     "test:stress": "vitest run --config vitest.stress.config.mjs",
     "test:campaign": "vitest run --config tests/stress/campaign.config.mjs tests/stress/mixed-load.campaign.mjs",
     "test:gate": "vitest run",
-    "typecheck": "node -e \"console.log('Root CLI uses JavaScript; run UI typecheck in ui/')\"",
-    "lint": "eslint scripts tests plugins",
-    "lint:fix": "eslint scripts tests --fix",
+    "test:68": "node tests/acceptance/68-gate.mjs",
+    "lint": "eslint --config eslint.config.mjs scripts tests plugins ui/server",
+    "lint:fix": "eslint --config eslint.config.mjs scripts tests plugins ui/server --fix",
     "format": "prettier --write \"scripts/**/*.mjs\" \"tests/**/*.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "ajv": "^6.15.0",
     "eslint": "^10.14.0",
     "prettier": "^3.9.6",
-    "skills": "1.7.4",
+    "skills": "1.11.0",
     "vitest": "^5.0.0"
   },
   "bin": {
@@ -88,7 +95,6 @@
     "url": "https://github.com/elmokirk/pitbox/issues"
   },
   "overrides": {
-    "minimatch": "^11.0.3",
-    "tar": "7.5.21"
+    "minimatch": "^11.0.3"
   }
 }

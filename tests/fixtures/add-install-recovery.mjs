@@ -4,6 +4,7 @@ import {spawnSync} from 'node:child_process';
 import {expect} from 'vitest';
 import {cli,writeSkill} from './isolated-cli.mjs';
 import {hashTree} from '../../scripts/lib/hashing.mjs';
+import {skipNonInstalledEntry} from '../../scripts/lib/copy-set.mjs';
 import {redact} from '../../scripts/lib/redact.mjs';
 
 // A real CLI journey with only the external installer replaced, always in an isolated home.
@@ -45,7 +46,7 @@ const args=process.argv.slice(2),source=args[args.indexOf('add')+1],name=args[ar
 const destination=path.join(process.env.HOME,'.agents/skills',name);
 assert(!fs.existsSync(destination));
 fs.mkdirSync(destination,{recursive:true});
-for(const file of ['SKILL.md','skill.yaml'])fs.copyFileSync(path.join(source,file),path.join(destination,file));
+for(const file of ['SKILL.md'])fs.copyFileSync(path.join(source,file),path.join(destination,file));
 process.stderr.write('Installer authorization failed after partial copy\n');process.exit(1);
 `:"if(process.argv.includes('add')){process.stderr.write('Installer authorization failed\\n');process.exit(1);}");
     const failed=spawnSync(process.execPath,[cli,...args,'--yes','--expect',preview.data.plan_ref],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
@@ -76,41 +77,13 @@ process.stderr.write('Installer authorization failed after partial copy\n');proc
   expect(plan.ok).toBe(true);
   expect(plan.data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
   expect(plan.data.plan_ref).not.toBe(preview.data.plan_ref);
-  let repaired;
-  if(late){
-    expect(fs.readFileSync(path.join(destination,'SKILL.md'))).toEqual(skill);
-    expect(fs.existsSync(path.join(destination,'references/guide.md'))).toBe(false);
-    const partialHash=hashTree(destination);
-    expect(partialHash).not.toBe(activeHash);
-    expect(plan.plan.some(step=>step.type==='skip')).toBe(true);
-    expect(plan.warnings.some(warning=>warning.type==='install-conflict')).toBe(true);
-    const workspaceHash=hashTree(f.root),homeHash=hashTree(f.home);
-    const refused=spawnSync(process.execPath,[cli,...retry,'--yes','--expect',plan.data.plan_ref,'--json'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:30000});
-    expect(refused.status,refused.stdout+refused.stderr).toBe(1);
-    expect(JSON.parse(refused.stdout).errors.some(error=>/conflicting installs/.test(error.message))).toBe(true);
-    expect(hashTree(destination),'normal apply must not change the partial copy').toBe(partialHash);
-    expect(hashTree(f.root),'refused apply must not change workspace files').toBe(workspaceHash);
-    expect(hashTree(f.home),'refused apply must not change home files').toBe(homeHash);
-    preserved();
-    const replace=[...retry,'--replace-divergent'];
-    const replacement=f.run(replace);
-    expect(replacement.data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
-    expect(replacement.data.plan_ref).not.toBe(plan.data.plan_ref);
-    const step=replacement.plan.find(step=>step.type==='replace-divergent');
-    expect(step.diff.added).toEqual(expect.arrayContaining(['references/guide.md','references/data.bin']));
-    expect(step.backup_dir).toContain(`registry/_backups/${name}/`);
-    expect(hashTree(destination),'replacement preview must not write').toBe(partialHash);
-    preserved();
-    repaired=f.run([...replace,'--yes','--expect',replacement.data.plan_ref]);
-    const backup=repaired.data.backups.find(receipt=>receipt.target==='agents');
-    expect(backup.backup_dir).toMatch(new RegExp(`^registry/_backups/${name}/agents-`));
-    expect(hashTree(path.join(f.root,backup.backup_dir)),'backup retains the reviewed partial copy').toBe(partialHash);
-  }else{
-    expect(fs.existsSync(destination)).toBe(false);
-    repaired=f.run([...retry,'--yes','--expect',plan.data.plan_ref]);
-  }
+  // A failed install leaves no partial copy behind (plan 0.1.1 B1: job B discards it), so the early and the late
+  // failure recover the same way: the fresh reviewed plan installs the complete bundle.
+  expect(fs.existsSync(destination)).toBe(false);
+  const repaired=f.run([...retry,'--yes','--expect',plan.data.plan_ref]);
   expect(repaired.ok).toBe(true);
-  expect(hashTree(destination),'installed bundle includes every canonical file').toBe(activeHash);
+  // A global copy holds the shared installed file set: every canonical file except skill.yaml (plan 0.1.1 B2).
+  expect(hashTree(destination),'installed bundle includes every canonical file').toBe(hashTree(active,{skip:skipNonInstalledEntry}));
   preserved();
   expect(fs.readFileSync(path.join(destination,'SKILL.md'))).toEqual(skill);
   expect(fs.readFileSync(path.join(active,'SKILL.md'))).toEqual(skill);

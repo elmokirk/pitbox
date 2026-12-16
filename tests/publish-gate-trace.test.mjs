@@ -17,7 +17,7 @@ it.each([
 });
 
 it.each([
-  'spawn npx --prefix /cache skills@1.7.4 add /fixture --copy -y',
+  'spawn npx --prefix /cache skills@1.11.0 add /fixture --copy -y',
   'spawn npx skills add /fixture',
   'spawn echo skills add /fixture',
   "spawn sh -c echo 'skills' add /fixture",

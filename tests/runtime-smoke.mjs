@@ -13,7 +13,7 @@ const run=args=>{
   return JSON.parse(reply.stdout);
 };
 try{
-  assert.equal(run(['version']).data.version,'0.1.0');
+  assert.equal(run(['version']).data.version,'0.1.1');
   assert.ok(run(['help']).data.sections.length);
   assert.equal(run(['init']).data.path,path.join(root,'pitbox'));
   assert.equal(fs.existsSync(path.join(root,'pitbox')),false);

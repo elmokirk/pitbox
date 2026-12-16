@@ -1,6 +1,6 @@
 {
   "name": "pitbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Search the local Pitbox registry, read Skills and request owner-approved lifecycle changes.",
   "author": {"name": "Kirk Kleinau"},
   "license": "MIT",
@@ -9,6 +9,6 @@
   "interface": {
     "displayName": "Pitbox",
     "shortDescription": "Your local Agent Skills registry",
-    "longDescription": "Search Skills before non-trivial tasks. Installation and lifecycle changes require owner approval."
+    "longDescription": "Find and read active Skills without installing them. Changes go through the pitbox CLI or owner-approved requests."
   }
 }

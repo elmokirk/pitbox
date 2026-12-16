@@ -1,9 +1,11 @@
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import fs from 'node:fs';
+import {copyPath,removePath} from '../lib/fs-safe.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {TextDecoder} from 'node:util';
 import YAML from 'yaml';
+import {upgradeManifest} from '../lib/legacy-manifest.mjs';
 import {stampManifest,writeManifest} from '../lib/manifest.mjs';
 import {actionLock,checkPlanReference,emitFailure,fail,opsAppend,planReference,records,report,root} from '../lib/cli/core.mjs';
 import {bundleRelativePath,skillFile,skillFiles} from '../lib/skill-files.mjs';
@@ -15,10 +17,11 @@ import {mirrorMetadata,parseSkill} from '../lib/workspace.mjs';
 import {replaceDirectoryFromCopy} from '../lib/directory-swap.mjs';
 import {inspectSkill,recordScans,scanHash} from '../lib/scan-state.mjs';
 import {scanHarnessInstallations,isInstallTargetId,installTargets} from '../lib/harness-paths.mjs';
+import {leftoverWarnings,saveBackup} from '../lib/safe-delete.mjs';
 
 export const EDIT_TEXT_LIMIT=256*1024;
 function copyBundle(source,destination){
-  fs.cpSync(source,destination,{recursive:true,filter:file=>{
+  copyPath(source,destination,{recursive:true,filter:file=>{
     const stat=fs.lstatSync(file);
     if(stat.isSymbolicLink()||stat.isFile()&&stat.nlink!==1)fail('Links and junctions are blocked');
     return true;
@@ -66,7 +69,8 @@ async function editLocked(name,opts){
     if(!after||Array.isArray(after)||typeof after!=='object'||after.name!==before.name||after.lifecycle!==before.lifecycle)fail('Manifest name and lifecycle must remain unchanged');
   }
   const newVersion=bumpSemVer(rec.manifest.version,'patch');
-  const manifestDoc=YAML.parseDocument(relative==='skill.yaml'?proposal:fs.readFileSync(path.join(rec.dir,'skill.yaml'),'utf8'));
+  const manifestText=relative==='skill.yaml'?proposal:fs.readFileSync(path.join(rec.dir,'skill.yaml'),'utf8');
+  const manifestDoc=upgradeManifest(YAML.parseDocument(manifestText));
   if(manifestDoc.errors.length||!YAML.isMap(manifestDoc.contents)||manifestDoc.get('name')!==name||manifestDoc.get('lifecycle')!==rec.manifest.lifecycle)fail('Manifest name and lifecycle must remain unchanged');
   manifestDoc.set('version',newVersion);
   const nextManifest=stampManifest(manifestDoc.toJS());
@@ -109,6 +113,8 @@ async function editLocked(name,opts){
     const staging=path.join(root,'registry','_edits');assertUnlinkedPath(staging);
     writeManifest(rec,nextManifest,undefined,{stamp:false,destination:path.join(candidate,'skill.yaml')});
     const stamped=inspectSkill(candidate,name);
+    // The replaced bytes are saved first; if the backup fails, nothing is replaced.
+    const saved=saveBackup(root,{path:rec.dir,name,label:'workspace',replace:true});
     const result=replaceDirectoryFromCopy({readRoot:root,source:candidate,destination:rec.dir,stagingRoot:staging,copy:copyBundle});
     const applied=inspectSkill(rec.dir,name);
     if(applied.hash!==stamped.hash)fail('Saved bytes changed; rescan before continuing');
@@ -117,6 +123,9 @@ async function editLocked(name,opts){
     const installed=scanHarnessInstallations(installTargets().map(target=>[target.id,target.destination])).get(name)?.perHarness||{};
     const targets=Object.entries(installed).filter(([target,entry])=>isInstallTargetId(target)&&!['missing','broken','invalid'].includes(entry.kind)).map(([target])=>target);
     const {warnings}=refreshProjections();
-    report(opts,{command:'edit',actions:[{type:'edit',target:name,result:'updated'}],warnings:[...warnings,...(result.cleanupWarning?[{type:'cleanup',message:result.cleanupWarning}]:[])],data:{...data,installed_targets:targets}},`Updated ${name} to ${newVersion}. Lifecycle unchanged.`);
-  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+    report(opts,{command:'edit',actions:[{type:'edit',target:name,result:'updated'}],warnings:[...warnings,...leftoverWarnings(root,name),...(result.cleanupWarning?[{type:'cleanup',message:result.cleanupWarning}]:[])],
+      data:{...data,installed_targets:targets,restore:saved?[{...saved,origin:rec.relDir}]:[]}},
+    [`Updated ${name} to ${newVersion}. Lifecycle unchanged.`,...(saved?['The previous version was saved first. To put it back, run:',
+      `RESTORE ${rec.relDir}: ${saved.command}`]:[])]);
+  }finally{removePath(temp,{recursive:true,force:true});}
 }

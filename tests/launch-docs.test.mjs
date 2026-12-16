@@ -17,10 +17,10 @@ it('D4 gives the public Pitbox marketplace in the agent connection guide',()=>{
 const PAGES=[
   ['how-to/release-to-npm.md',['First publication','bootstrap=true']],
   ['guide/why-pitbox.md',['npx skills']],
-  ['how-to/install-with-an-agent.md',['--yes','../getting-started/agent-setup.md']],
+  ['how-to/install-with-an-agent.md',['--yes','./agent-setup.md']],
   ['how-to/connect-remote-agents.md',['me@my-pc','host.docker.internal','PITBOX_ROOT']],
   ['how-to/new-machine.md',['npm i -g @pitbox/cli','git clone','sync-all']],
-  ['how-to/uninstall.md',['pitbox deactivate','npm rm -g pitbox']]
+  ['how-to/uninstall.md',['pitbox deactivate','npm rm --global @pitbox/cli']]
 ];
 
 it('ships the launch pages with frontmatter, an index link and three related links',()=>{
@@ -31,8 +31,11 @@ it('ships the launch pages with frontmatter, an index link and three related lin
     const text=read(`docs/site/${page}`);
     expect(text,page).toMatch(/^---\r?\n[\s\S]*?title: .+[\s\S]*?description: .+[\s\S]*?navigation:\r?\n\s*group: .+\r?\n\s*order: \d+/);
     if(page!=='how-to/install-with-an-agent.md')expect(index,`${page} must be linked from the docs index`).toContain(`(${page})`);
-    const entry = page === 'how-to/install-with-an-agent.md' ? 'getting-started/agent-setup.md' : page;
-    expect(read('README.md'),`${entry} must be linked from the README`).toContain(`(docs/site/${entry})`);
+    // The README stays under 700 words (plan 0.1.1 AC-H3): it links the comparison guide and agent setup; the index links the rest.
+    if(['guide/why-pitbox.md','how-to/install-with-an-agent.md'].includes(page)){
+      const entry = page === 'how-to/install-with-an-agent.md' ? 'how-to/agent-setup.md' : page;
+      expect(read('README.md'),`${entry} must be linked from the README`).toContain(`(docs/site/${entry})`);
+    }
     expect([...text.matchAll(/\]\((?:\.\.?\/)?[^)#]+\.md\)/g)].length,`${page} needs three or more page links`).toBeGreaterThanOrEqual(3);
     for(const phrase of phrases)expect(text,`${page}: missing "${phrase}"`).toContain(phrase);
   }
@@ -41,10 +44,10 @@ it('ships the launch pages with frontmatter, an index link and three related lin
 it('keeps the remote agent setup generic and the agent install prompt guarded',()=>{
   const remote=read('docs/site/how-to/connect-remote-agents.md');
   expect(remote).not.toMatch(/[A-Za-z]:[\\/]+Users[\\/]+|\/(?:Users|home)\/[^<]/);
-  const agent=read('docs/site/getting-started/agent-setup.md');
+  const agent=read('docs/site/how-to/agent-setup.md');
   expect(agent).toContain('--yes');
   expect(agent).toContain('approval');
-  expect(read('docs/site/how-to/install-with-an-agent.md')).toContain('(../getting-started/agent-setup.md)');
+  expect(read('docs/site/how-to/install-with-an-agent.md')).toContain('(./agent-setup.md)');
 });
 
 it('points llms.txt only at files that exist',()=>{
@@ -118,7 +121,7 @@ it('keeps launch instructions accurate about SSH, sync resume and uninstall clea
   const readme=read('README.md');
   expect(readme).not.toContain('v0.1 has no remote or team access');
   expect(readme).not.toContain('gives you a way to measure the third');
-  expect(readme).toContain('Remote agents can reach the stdio MCP server over');
+  expect(read('docs/site/index.md')).toContain('(how-to/connect-remote-agents.md)');
   expect(read('docs/site/how-to/connect-remote-agents.md')).toContain('SSH access grants the permissions of that PC user');
   expect(read('docs/site/how-to/new-machine.md')).toContain('sync-all --resume <run_id> --yes');
   expect(read('docs/site/how-to/uninstall.md')).toContain('--require-plan --expect PLAN_REF --yes --json');
@@ -147,12 +150,17 @@ it('R2.16 gives PowerShell equivalents for environment and deletion',()=>{
 it('R2.17 documents the public command, UI scope and pinned installer leftovers',()=>{
   const agents=fs.existsSync(path.join(repo,'docs/product/public/AGENTS.md'))?'docs/product/public/AGENTS.md':'AGENTS.md';
   expect(read(agents)).not.toContain('alias `pitbox`');
-  expect(JSON.parse(read('package.json')).scripts.typecheck).not.toContain('B7');
+  expect(JSON.parse(read('package.json')).scripts.typecheck).toBeUndefined();
   expect(read('SECURITY.md').split('Out of scope:')[0]).toContain('`pitbox ui` loopback server');
-  const source=read('node_modules/skills/dist/cli.mjs'),docs=read('docs/site/how-to/uninstall.md');
-  expect(JSON.parse(read('node_modules/skills/package.json')).version).toBe('1.7.4');
-  for(const phrase of ['const AGENTS_DIR = ".agents"','const LOCK_FILE = ".skill-lock.json"','XDG_STATE_HOME','delete lock.skills[skillName]','await writeSkillLock(lock)'])expect(source).toContain(phrase);
-  for(const phrase of ['skills@1.7.4','~/.agents/.skill-lock.json','XDG_STATE_HOME','Pitbox deactivation does not edit this upstream lockfile','Do not delete ~/.agents wholesale'])expect(docs).toContain(phrase);
+  const source=read('node_modules/skills/dist/_chunks/global.mjs'),docs=read('docs/site/how-to/uninstall.md');
+  const pin=JSON.parse(read('package.json')).devDependencies.skills;
+  expect(JSON.parse(read('node_modules/skills/package.json')).version).toBe(pin);
+  for(const phrase of ['const AGENTS_DIR = ".agents"','const LOCK_FILE = ".skill-lock.json"','XDG_STATE_HOME',
+    'delete lock.skills[skillName]','await writeLockFile(lockPath, lock)'])expect(source).toContain(phrase);
+  expect(read('docs/site/how-to/installer-updates.md')).toContain(`\`skills@${pin}\``);
+  expect(docs).toContain(`pinned \`skills@${pin}\` installer`);
+  for(const phrase of ['~/.agents/.skill-lock.json','XDG_STATE_HOME','Pitbox deactivation does not edit this upstream lockfile',
+    'Do not delete ~/.agents wholesale'])expect(docs).toContain(phrase);
 });
 
 it('R3.3 direct publishing prerequisites',()=>{

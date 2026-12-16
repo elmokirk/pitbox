@@ -3,6 +3,7 @@ import {batchError,batchItem} from '../lib/batch-receipt.mjs';
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
+import {removePath} from '../lib/fs-safe.mjs';
 import {createHash} from 'node:crypto';
 import {adoptionScanDirs,assertUnlinkedSource,directoryIdentity,harnessEntries} from '../lib/harness-paths.mjs';
 import os from 'node:os';
@@ -14,7 +15,7 @@ import {scanHarnessSkills} from '../lib/harness-paths.mjs';
 import {extractSkillName,sanitizeFolder} from '../lib/naming.mjs';
 import {candidateUnit,copyTree,guessCategory,inspectUnit,intakeAcceptance,listSkillDirs,manifestTemplate,normalizedCandidate,registryNames,relPosix,sourceTree,stageUnits,stagingDestination,unitNames,validateUnitFrontmatter} from './ingest.mjs';
 import {activeDestination} from './lifecycle.mjs';
-import {hashTree,lfContent,hashFile,readBoundedFile,walkFiles} from '../lib/hashing.mjs';
+import {hashTree,lfBytes,lfContent,hashFile,readBoundedFile,walkFiles} from '../lib/hashing.mjs';
 import {exactScanHash,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
 import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
 
@@ -23,6 +24,7 @@ import {normalizeInput} from '../lib/input-normalizer.mjs';
 import {sourceIdFor} from '../lib/source-id.mjs';
 import {bundleRelativePath} from '../lib/skill-files.mjs';
 import {compareSides,directorySide} from '../lib/copy-diff.mjs';
+import {installerEntryDigest} from '../lib/install-source.mjs';
 
 // Only paths created by this command reach here. Cleanup must never replace the
 // staging outcome or prevent release of the action lock.
@@ -30,7 +32,7 @@ function cleanupAdoption(paths,lock){
   const warnings=[];
   try{
     for(const dir of paths.filter(Boolean)){
-      try{fs.rmSync(dir,{recursive:true,force:true});}
+      try{removePath(dir,{recursive:true,force:true});}
       catch{
         const warning={type:'adoption-cleanup-failed',message:'Adoption cleanup could not remove an owned temporary copy. Check temporary-folder access; do not repeat a successful adoption.'};
         warnings.push(warning);console.warn(`WARN ${warning.message}`);
@@ -59,6 +61,26 @@ function installedGitTree(dir){
   }
   return gitObject('tree',Buffer.concat(rows));
 }
+
+// Mirrors skills@1.11.0 dist/_chunks/discovery.mjs: collectSkillFolderFiles and hashSkillFiles for ordinary files.
+function framedInstallerHash(dir){
+  const files=[];
+  let linked=false;
+  walkFiles(dir,(file,entry)=>{
+    if(entry.isSymbolicLink())linked=true;
+    if(entry.isFile())files.push([Buffer.from(relativeSourcePath(dir,file).replaceAll('\\','/')),file]);
+  },{skip:entry=>!entry.isSymbolicLink()&&(entry.name==='metadata.json'||
+      (entry.isDirectory()&&['.git','__pycache__','__pypackages__'].includes(entry.name))),
+    maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
+  if(linked)return null;
+  const hash=createHash('sha256');
+  for(const [relative,file] of files.sort(([a],[b])=>Buffer.compare(a,b))){
+    const bytes=lfBytes(readBoundedFile(file,null));
+    hash.update(relative).update(`\0${bytes.length}\0`).update(bytes);
+  }
+  return hash.digest('hex');
+}
+
 function matchingInstallerBytes(dir,expected){
   if(typeof expected!=='string')return false;
   if(/^[a-f0-9]{40}$/i.test(expected))return installedGitTree(dir)?.toString('hex')===expected.toLowerCase();
@@ -67,8 +89,15 @@ function matchingInstallerBytes(dir,expected){
   walkFiles(dir,(file,entry)=>{if(entry.isFile())files.push([relativeSourcePath(dir,file),file]);},
     {skip:entry=>['.git','node_modules'].includes(entry.name),maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
   const hash=createHash('sha256');
-  for(const [relative,file] of files.sort(([a],[b])=>a.localeCompare(b)))hash.update(relative).update(readBoundedFile(file,null));
-  return hash.digest('hex')===expected.toLowerCase();
+  const wanted=expected.toLowerCase();
+  try{
+    for(const [relative,file] of files.sort(([a],[b])=>a.localeCompare(b)))hash.update(relative).update(readBoundedFile(file,null));
+    if(hash.digest('hex')===wanted)return true;
+  }catch(error){
+    // The framed format can exclude a file that exceeds the legacy reader's limit.
+    if(error.code!=='scan-limit')throw error;
+  }
+  return framedInstallerHash(dir)===wanted;
 }
 function installerEvidence(dir,name){
   const lock=process.env.XDG_STATE_HOME?path.join(process.env.XDG_STATE_HOME,'skills','.skill-lock.json')
@@ -81,26 +110,40 @@ function installerEvidence(dir,name){
   if(!entry)return null;
   try{
     walkFiles(dir,()=>{},{maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH});
+    if(!matchingInstallerBytes(dir,entry.skillFolderHash))return {matched:false};
+    const digest=installerEntryDigest(entry);
+    if(!entry.skillPath)return {matched:false,digest};
     const skillPath=bundleRelativePath(entry.skillPath);
     const source=normalizeInput(entry.sourceUrl||entry.source);
-    if(path.posix.basename(skillPath)==='SKILL.md'&&matchingInstallerBytes(dir,entry.skillFolderHash)){
+    if(path.posix.basename(skillPath)==='SKILL.md'){
       const ref=typeof entry.ref==='string'&&/^[a-f0-9]{40}$/i.test(entry.ref)?entry.ref:null;
-      return {matched:true,ref,upstreamPath:path.posix.dirname(skillPath),
+      return {matched:true,digest,ref,upstreamPath:path.posix.dirname(skillPath),
         owner:entry.sourceType==='github'&&source.kind==='github'?source.owner:null};
     }
+    return {matched:false,digest};
   }catch{return {matched:false};}
-  return {matched:false};
 }
 // Adopted copies group by the agent folder they came from; other folders by their own key.
 const installedSourceId=harnesses=>sourceIdFor({kind:'installed',target:[...harnesses].sort()[0]});
-function adoptionUnit(dir,name,sourceRoot=dir,evidence=installerEvidence(dir,name),source_id){
+function adoptionUnit(dir,name,{sourceRoot=dir,evidence=installerEvidence(dir,name),sourceId,harnesses=[]}={}){
   const sources=sourceTree(dir,{upstreamPath:evidence?.upstreamPath||relativeSourcePath(sourceRoot,dir)});
   if(evidence)for(const captured of sources.values()){
     captured.source_owner=evidence.owner??null;
     if(!evidence.matched)captured.source_digest=null;
   }
+  const targets=['claude-code','codex'].filter(target=>harnesses.includes(target)).map(target=>target==='codex'?'agents':target);
+  const installer=evidence?.digest&&targets.length?{digest:evidence.digest,targets}:null;
   return {dir,name,evidence,sources,
-    ...(evidence||source_id?{provenance:{...(evidence?{origin_ref:evidence.ref??null}:{}),...(source_id?{source_id}:{})}}:{})};
+    ...(evidence||sourceId?{provenance:{
+      ...(evidence?{origin_ref:evidence.ref??null}:{}),
+      ...(sourceId?{source_id:sourceId}:{}),
+      ...(installer?{adopted_installer:installer}:{})
+    }}:{})};
+}
+
+function groupedAdoptionUnit(unit,snapshot){
+  const harnesses=unit.sources.flatMap(source=>source.harnesses);
+  return adoptionUnit(snapshot,unit.name,{sourceId:installedSourceId(harnesses),harnesses});
 }
 
 function adoptionActivations(units,opts){
@@ -178,7 +221,11 @@ export async function adoptPathCommand(opts){
       if(!SKILL_NAME_PATTERN.test(n)){collisions.push({type:'invalid-name',name:n,hint:`schema-invalid name; unit '${rootName}' skipped`});continue;}
       if(registryNames(rs).has(n)){collisions.push({type:'collision',name:n,hint:`already governed; unit '${rootName}' skipped entirely`});continue;}
       if(rawName!==rootName)continue;
-      plan.push(adoptionUnit(u,n,archiveRoots.get(u)||sourceSnapshot,pathEvidence(u,n),archiveIds.get(u)||(installedHarnesses(u)?installedSourceId(installedHarnesses(u)):folderSourceId)));
+      const harnesses=installedHarnesses(u);
+      const sourceId=archiveIds.get(u)||(harnesses?installedSourceId(harnesses):folderSourceId);
+      plan.push(adoptionUnit(u,n,{
+        sourceRoot:archiveRoots.get(u)||sourceSnapshot,evidence:pathEvidence(u,n),sourceId,harnesses:harnesses??[]
+      }));
     }
   }
   const skippedWarnings=[...archiveWarnings.map(({code,message})=>({type:code,message})),...collisions];
@@ -260,7 +307,7 @@ export function copiedSourceHash(dir){
 }
 
 const ADOPT_ALL_LIMIT=500;
-const ADOPT_ALL_HINT='Choose one copy: pitbox adopt --path <folder>';
+const ADOPT_ALL_HINT='Compare the listed copies, then pass the chosen folder to adopt with the --path option.';
 // Reuse the harness scanner's directory enumeration and physical-source identity,
 // retaining errors that the legacy name-only scan cannot represent.
 function discoverAdoptionSources(){
@@ -457,7 +504,7 @@ async function adoptAllCommand(opts){
       snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-review-'));
       copyTree(unit.dir,snapshot,{rejectSymlinks:true});
       if(copiedSourceHash(snapshot)!==unit.hash)fail('Adoption source changed; preview again');
-      const candidate=adoptionUnit(snapshot,unit.name,undefined,undefined,installedSourceId(unit.sources.flatMap(source=>source.harnesses)));
+      const candidate=groupedAdoptionUnit(unit,snapshot);
       temp=normalizedCandidate(candidate,{prov:adoptProv,tpl,ingestedAt});
       const scan=inspectUnit(candidateUnit({dir:snapshot,name:unit.name},temp));
       if(copiedSourceHash(unit.dir)!==unit.hash)fail('Adoption source changed; preview again');
@@ -549,7 +596,7 @@ async function adoptAllCommand(opts){
       const snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-adopt-all-'));snapshots.push(snapshot);
       copyTree(unit.dir,snapshot,{rejectSymlinks:true});
       if(copiedSourceHash(snapshot)!==unit.hash)fail('Adoption source changed; preview again');
-      return adoptionUnit(snapshot,unit.name,undefined,undefined,installedSourceId(unit.sources.flatMap(source=>source.harnesses)));
+      return groupedAdoptionUnit(unit,snapshot);
     });
     stagedUnits=stageUnits(units,{
       tpl,
@@ -601,7 +648,11 @@ export async function adoptCommand(name,opts){
   }
   const grouped=planAdoptAll(rs,match);
   if(!grouped.plan.length&&grouped.skipped[0]?.reason!=='divergent-copies')fail(`Cannot adopt "${name}": ${grouped.skipped[0]?.reason||'source inspection failed'}. Review pitbox adopt --all --catalog --json.`);
-  if(!grouped.plan.length)fail(`Multiple independent installations named "${name}" differ: ${match.map(c=>c.dir).join(', ')}. Review each folder and use pitbox adopt --path <specific-folder>.`);
+  if(!grouped.plan.length){
+    const folders=match.map(candidate=>candidate.dir).join(', ');
+    fail(`Multiple independent installations named "${name}" differ: ${folders}. Compare the folders before choosing a path.`
+      +'\nRead the available adoption options:\npitbox help adopt');
+  }
   const first={...grouped.plan[0],harnesses:[...new Set(match.flatMap(copy=>copy.harnesses))].sort()};
   const comparePath=value=>process.platform==='win32'?value.toLowerCase():value;
   if(comparePath(first.dir).startsWith(comparePath(fs.realpathSync(root)+path.sep)))fail('An adoption source inside the workspace must use the governed ingest flow.');
@@ -618,7 +669,8 @@ export async function adoptCommand(name,opts){
     origin_note:`adopted from local harness dir (${first.harness||'harness'}); path withheld from manifest`
   };
   // Scan the normalized candidate: the preview covers the bytes a stage would write.
-  const candidateTemp=normalizedCandidate(adoptionUnit(first.dir,name),{category:cat,prov:provenance,tpl:manifestTemplate(),ingestedAt});
+  const candidateTemp=normalizedCandidate(adoptionUnit(first.dir,name,{harnesses:first.harnesses}),
+    {category:cat,prov:provenance,tpl:manifestTemplate(),ingestedAt});
   let scanned;
   const cleanupWarnings=[];
   try{scanned=inspectUnit(candidateUnit({dir:first.dir,name},candidateTemp));if(opts.acceptFindings)scanned.exactHash=exactScanHash(scanned.dir);}
@@ -648,7 +700,7 @@ export async function adoptCommand(name,opts){
       checkPlanReference({...opts,yes:true,expect:planRef},
         adoptRef(copiedSourceHash(snapshot),rs,[...new Set(candidates.flatMap(copy=>copy.harnesses))].sort(),candidates));
     }
-    [staged]=stageUnits([adoptionUnit(snapshot||first.dir,name)],{
+    [staged]=stageUnits([adoptionUnit(snapshot||first.dir,name,{harnesses:first.harnesses})],{
       category:cat,
       tpl:manifestTemplate(),
       rs,
@@ -690,7 +742,12 @@ function listAdoptCandidates(rs,opts={}){
   for(const r of candidates)console.log(`${r.name.padEnd(40)} ${r.harnesses.padEnd(50)} ${r.governed}`);
   if(remaining)console.log(`${remaining} more installed Skills. Run pitbox adopt --verbose.`);
   const ung=rows.filter(r=>r.governed==='no').length;
-  console.log(`\n${rows.length} skill dir(s) across harnesses; ${ung} ungoverned. ${ung?`Adopt one: pitbox adopt ${rows.find(row=>row.governed==='no').name} --yes`:'All listed Skills are already governed.'}`);
+  console.log(`\n${rows.length} skill dir(s) across harnesses. ${ung} ungoverned.`);
+  const example=rows.find(row=>row.governed==='no'&&SKILL_NAME_PATTERN.test(row.name));
+  if(example){
+    console.log('Adopt one Skill:');
+    console.log(`  pitbox adopt ${example.name} --yes`);
+  }else if(!ung)console.log('All listed Skills are already governed.');
 }
 
 const trackedAdoptAllCommand=trackOperation(adoptAllCommand);

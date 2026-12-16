@@ -55,36 +55,6 @@ describe('CLI mutation consent and JSON output',()=>{
     expect(invoke('provenance','set','sample-skill','--all','--layer','official','--json').status).not.toBe(0);
     expect(fs.readFileSync(file,'utf8')).toBe(after);
   },20000);
-  it('plans a library install across all declared harnesses without installing',()=>{
-    fs.writeFileSync(path.join(workspace,'registry','libraries.yaml'),'libraries:\n  sample-library:\n    description: Synthetic bundle\n');
-    for(const name of ['sample-skill','sample-helper']){
-      const file=path.join(workspace,'skills','active','meta',name,'skill.yaml');
-      fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('library: null','library: sample-library'));
-    }
-    const preview=invoke('library','install','sample-library','--json');
-    expect(preview.status,preview.stdout).toBe(0);
-    expect(JSON.parse(preview.stdout).plan).toHaveLength(2);
-    expect(invoke('library','install','sample-library').status).not.toBe(0);
-    expect(fs.existsSync(path.join(workspace,'.agents','skills'))).toBe(false);
-    const bin=path.join(workspace,'fake-installer');fs.mkdirSync(bin);
-    const npx=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
-    fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='add')process.exit(1);const name=args[args.indexOf('--skill')+1];for(const target of args.slice(args.indexOf('-a')+1).filter(x=>!x.startsWith('-'))){const destination=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(destination),{recursive:true});fs.cpSync(args[2],destination,{recursive:true});}\n");
-    if(process.platform!=='win32')fs.chmodSync(npx,0o755);
-    const runner=process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`};
-    const applied=invokeWithEnv(runner,'library','install','sample-library','--yes','--json');
-    expect(applied.status,applied.stdout+applied.stderr).toBe(0);
-    expect(JSON.parse(applied.stdout).actions).toHaveLength(2);
-    const installed=path.join(workspace,'.agents','skills','sample-skill','SKILL.md');
-    expect(fs.existsSync(installed)).toBe(true);
-    const consistent=invoke('library','install','sample-library','--json');
-    expect(JSON.parse(consistent.stdout).plan.every(entry=>entry.type==='already-installed')).toBe(true);
-    const localAsset=path.join(path.dirname(installed),'local-reference.md');
-    fs.writeFileSync(localAsset,'A local edit outside SKILL.md that must survive library install.');
-    const conflict=invokeWithEnv(runner,'library','install','sample-library','--yes','--json');
-    expect(conflict.status).not.toBe(0);
-    expect(JSON.parse(conflict.stdout).warnings.some(warning=>warning.type==='install-conflict')).toBe(true);
-    expect(fs.readFileSync(localAsset,'utf8')).toContain('A local edit outside SKILL.md');
-  },20000);
   it('previews and applies registry projections without plain non-TTY writes',()=>{
     const registry=path.join(workspace,'registry','skills.yaml'),before=fs.readFileSync(registry,'utf8');
     expect(JSON.parse(invoke('registry','build','--json').stdout).plan).toHaveLength(2);
@@ -114,18 +84,21 @@ describe('CLI mutation consent and JSON output',()=>{
     expect(fs.readFileSync(log,'utf8')).not.toBe('');
     const result=invoke('ops','clear','--yes','--json');
     expect(JSON.parse(result.stdout).actions[0].result).toContain('1 entries removed');
-    expect(fs.readFileSync(log,'utf8')).toBe('');
+    // Clearing leaves one entry that records the clear (plan 0.1.1): the count, when and via which channel.
+    const left=fs.readFileSync(log,'utf8').trim().split('\n').map(line=>JSON.parse(line));
+    expect(left).toHaveLength(1);
+    expect(left[0]).toMatchObject({command:'ops clear',cleared:1,via:'non-interactive'});
   },20000);
   it('previews settings, refuses non-TTY mutation, then applies with --yes',()=>{
     const settings=path.join(workspace,'registry','pitbox.settings.json');
-    expect(JSON.parse(invoke('settings','set','preferences.ingest.prefix_with_library_name','false','--json').stdout).plan).toHaveLength(1);
+    expect(JSON.parse(invoke('settings','set','preferences.ingest.prefix_with_bundle_name','false','--json').stdout).plan).toHaveLength(1);
     expect(fs.existsSync(settings)).toBe(false);
-    expect(invoke('settings','set','preferences.ingest.prefix_with_library_name','false').status).not.toBe(0);
+    expect(invoke('settings','set','preferences.ingest.prefix_with_bundle_name','false').status).not.toBe(0);
     expect(fs.existsSync(settings)).toBe(false);
-    const applied=invoke('settings','set','preferences.ingest.prefix_with_library_name','false','--yes','--json');
+    const applied=invoke('settings','set','preferences.ingest.prefix_with_bundle_name','false','--yes','--json');
     expect(applied.status).toBe(0);
     expect(JSON.parse(applied.stdout).actions).toHaveLength(1);
-    expect(JSON.parse(fs.readFileSync(settings,'utf8')).preferences.ingest.prefix_with_library_name).toBe(false);
+    expect(JSON.parse(fs.readFileSync(settings,'utf8')).preferences.ingest.prefix_with_bundle_name).toBe(false);
   },20000);
   it('rejects reserved and invalid setting values before writing a file',()=>{
     const settings=path.join(workspace,'registry','pitbox.settings.json');
@@ -138,7 +111,7 @@ describe('CLI mutation consent and JSON output',()=>{
       ['preferences.propose.rate_limit_global','1001'],
       ['preferences.propose.rate_limit_global','1.5'],
       ['preferences.sync.link_kind','unknown'],
-      ['preferences.ingest.prefix_with_library_name','maybe'],
+      ['preferences.ingest.prefix_with_bundle_name','maybe'],
       ['__proto__.polluted','true']
     ]){
       const result=invoke('settings','set',key,value,'--yes','--json');

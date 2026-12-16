@@ -12,7 +12,7 @@ navigation:
 
 ## Overview
 
-The MCP server opens no port. A remote agent host (a VPS or a container) starts the server through SSH, and the server keeps running on your PC with your workspace. MCP write tools create requests that you review and approve. SSH access grants the permissions of that PC user, so the request queue is not an access restriction on the SSH account itself.
+The MCP server opens no port. A remote agent host (a VPS or a container) starts the server through SSH, and the server keeps running on your PC with your workspace. MCP write tools create requests; `pitbox requests approve` on the PC applies them. SSH access grants the permissions of that PC user, so the request queue is not an access restriction on the SSH account itself.
 
 Prerequisites on the PC that holds the workspace:
 
@@ -43,13 +43,13 @@ A container on the same PC reaches the PC through `host.docker.internal` instead
 
 ## Step 3: Check what the agent can do
 
-The remote agent gets the same tools as a local one: registry search, Skill details, drift reports, and requests. Requests land in your queue; you review them with `pitbox requests list` and run the change yourself. See the [MCP tools](../reference/mcp-tools.md) reference.
+The remote agent gets the same tools as a local one: registry search, Skill details, drift reports, and requests. Requests land in the queue on the PC; `pitbox requests approve` there shows the plan and applies it. See the [MCP tools](../reference/mcp-tools.md) reference.
 
 ## Safety rules
 
 - The SSH connection runs as your user on the PC. Anyone with the key can read your registry, so use a key you control and a host you trust.
 - The server never opens a port on its own; reachability comes from SSH alone.
-- MCP writes stay request-based. Approvals and `--yes` runs happen on the PC, by you. The [security model](../../../SECURITY.md) applies unchanged.
+- Over MCP alone (request mode) the remote agent can only queue requests. Approvals and `--yes` runs happen on the PC, in a shell there; Pitbox checks the plan, not who approves (see the [trust model](../guide/trust-model.md)). The [security model](../../../SECURITY.md) applies unchanged.
 
 ## Related pages
 

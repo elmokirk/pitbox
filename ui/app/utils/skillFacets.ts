@@ -31,6 +31,6 @@ export function groupAndPage(rows: RegistrySkill[], page: number, size = PAGE_SI
   return { total: rows.length, groups: [...groups].map(([name, skills]) => ({ name, skills })) }
 }
 
-export function isLibraryRoot(skill: RegistrySkill) {
-  return skill.artifact_type === 'library' || skill.artifact_type === 'library-root'
+export function isBundleRoot(skill: RegistrySkill) {
+  return skill.artifact_type === 'bundle' || skill.artifact_type === 'bundle-root'
 }

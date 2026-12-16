@@ -49,6 +49,19 @@ for(const name of names)for(const target of targets){
   return {base,home,root,env,envOverrides,run,apply,mcp,cleanup(){fs.rmSync(root,{recursive:true,force:true});fs.rmSync(base,{recursive:true,force:true});}};
 }
 
+// Simulate the terminal prompt for a single reviewed apply, as in AC-D1.
+export function ownerTerminalEnv(base,env){
+  const preload=path.join(base,'owner-terminal.mjs');
+  fs.writeFileSync(preload,[
+    "import readline from 'node:readline/promises';",
+    "import {syncBuiltinESMExports} from 'node:module';",
+    "Object.defineProperty(process.stdin,'isTTY',{value:true});",
+    "readline.createInterface=()=>({question:async()=>'yes',close(){}});",
+    "syncBuiltinESMExports();"
+  ].join('\n'));
+  return {...env,NODE_OPTIONS:[env.NODE_OPTIONS,`--import=${pathToFileURL(preload).href}`].filter(Boolean).join(' ')};
+}
+
 export function writeSkill(dir,name,{crlf=false}={}){
   fs.mkdirSync(dir,{recursive:true});
   const text=`---\nname: ${name}\ndescription: Generated offline test skill.\n---\n# ${name}\nSafe fixture instructions.\n`;

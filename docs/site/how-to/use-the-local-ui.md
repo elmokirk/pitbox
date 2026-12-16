@@ -28,7 +28,7 @@ Pitbox prints a local URL, binds only to `127.0.0.1`, chooses a free port and op
 pitbox ui --port 3690 --no-open
 ```
 
-Use `--no-open` on a machine without a desktop, or when you want to open the printed URL yourself. Access remains local to that machine. There are no remote-access, account or login options.
+Use `--no-open` on a machine without a desktop, or when you want to open the printed URL yourself. Such a window cannot accept High scan findings; only the window that `pitbox ui` opens can ([trust model](../guide/trust-model.md)). Access remains local to that machine. There are no remote-access, account or login options.
 
 - [Refresh after terminal changes](#refresh-after-terminal-changes)
 - [Find Skills and review plans](#browse-and-act)
@@ -62,7 +62,7 @@ On **Skills**, search and read a Skill's Markdown, text and image files. The tab
 
 Group by Source, Bundle or Status to organize the list. The header checkbox selects every Skill matching the current filters across pages and groups. Clearing it preserves selections outside the filter. The selection bar shows the total selected count; **Actions** opens the reviewed actions for that selection.
 
-Status labels include Active, Inbox, Off and Retired. Inbox means waiting for review. Choose **Activate this Skill** to review activation separately; it does not install the Skill. To turn a Skill off, open **Turn off in all agents**, review the destinations, then choose **Turn off 1 Skill**. Use **Cancel** or Esc to leave before confirming. The source stays in the workspace, and the Skill shows Off after verified removal. Retired is a manual state and does not prove installed copies were removed. To delete a Skill from the workspace instead, choose **Remove from workspace** (row menu, Skill detail or the selection bar's **Actions** menu); the review lists every installed copy, the folder and every Pack that loses a member. See [Remove a Skill](remove-a-skill.md).
+Status labels include Active, Inbox, Off and Retired. Inbox means waiting for review. Choose **Activate this Skill** to review activation separately; it does not install the Skill. To turn a Skill off, open **Turn off in all agents**, review the destinations, then choose **Turn off 1 Skill**. Use **Cancel** or Esc to leave before confirming. The source stays in the workspace, and the Skill shows Off after verified removal. Retired is a manual state and does not prove installed copies were removed. To delete a Skill from the workspace instead, choose **Remove from workspace** (row menu, Skill detail or the selection bar's **Actions** menu); the review lists the managed copies in global agent folders, the folder and every Pack that loses a member; project copies stay (use `pitbox project remove`). See [Remove a Skill](remove-a-skill.md).
 
 ### Compare installations
 
@@ -76,9 +76,9 @@ Open **Installations → Not in workspace → Bring installed Skills…**. Choos
 
 Confirm once to start the import operation. Use the status filter and **Show more Skills** to check each outcome, then choose **View Inbox** to review and activate the Skills that were added. Installed files stay untouched. If a copy changed during review, reload the catalog and review it again.
 
-In **Inbox**, add a supported source or archive, or inspect agent requests. Repeat imports name Skills already in the workspace. Requests name their requester, reason and proposed files. File proposal approval applies reviewed files to the workspace. Lifecycle, sync and remove approval records the decision only; review the follow-up action before changing lifecycle or installations. An install-source request (a Source or published Pack) is different: **Review installation** runs the reviewed add-and-install plan, and High findings need your explicit checkbox first.
+In **Inbox**, add a supported source or archive, or inspect agent requests. Repeat imports name Skills already in the workspace. Requests name their requester, reason and proposed files. File proposal approval applies reviewed files to the workspace. Lifecycle, sync and remove approval shows the plan of the requested change and applies it in one step. An install-source request (a Source or published Pack) is different: **Review installation** runs the reviewed add-and-install plan, and High findings need your explicit checkbox first.
 
-Approved requests awaiting that action stay under **Approved, waiting for you**. Completed approvals and denials appear under **Done today** on their decision date.
+A lifecycle or sync request whose approval did not complete (approved by 0.1.0, which applied nothing, or stopped partway) stays under **Approved, waiting for you** with a button that reviews the rest. Completed approvals and denials appear under **Done today** on their decision date.
 
 ### Read a change plan
 
@@ -141,7 +141,7 @@ Agent requests can be reviewed with unanswered optional questions. Blank answers
 
 ## Installations and Resolve
 
-Installations shows one row per Skill and one status per available target folder: green In sync, yellow Missing / partly installed, blue Not in workspace and red Changed outside Pitbox / conflict. A muted dash means not installed for a Skill in Inbox or Retired. General agents is the shared folder read by Codex, Grok Build, OpenCode and Pi; its header explains those readers.
+Installations shows one row per Skill and one status per available target folder: green In sync, yellow Missing / partly installed, blue Not in workspace and red Changed outside Pitbox / conflict. A copy whose content differs at the same version reads **Diverged from workspace**, the same word as the CLI. A muted dash means not installed for a Skill in Inbox or Retired. General agents is the shared folder read by Codex, Grok Build, OpenCode and Pi; its header explains those readers.
 
 Search by name, select a target, then use the coloured status menu with counts. Counts follow the search and selected target; each Skill counts once under its worst state. Click Skill or target column headings to sort. Only the column headings stick inside the scrollable table. Skill names open their details. Manage in agents links to the Skill's agent management entry. Resolve and Bring into workspace open the copy review.
 
@@ -151,11 +151,11 @@ Keep workspace version previews `sync --replace-divergent`: review the target an
 
 For a governed Skill, choose **Keep this installed version** to preview `update <name> --from <audited-copy> --no-sync`. Review changed files, the SKILL.md diff, scan findings and any workspace-newer warning. Confirmation requires the matching plan reference. Material changes bump the workspace version and record a fresh scan while keeping lifecycle unchanged. Installed copies stay untouched and are now older; the receipt links to **Manage in agents** for a separate installation plan. Identical content keeps its version. Unknown paths, aliases instead of realpaths and another Skill's copy are refused. Copies outside supported target folders cannot be replaced with the workspace version from the UI.
 
-Keeping this edit preserves the Skill's upstream source tracking, including its URL, base revision and path mapping. The [change history](../guide/change-history.md) records `upstream:harness-copy`. GitHub Skills stay included in source update checks. The next source update may show a divergence from your installed edit; review the diff before applying it. See [Update All](../reference/update-all.md#keep-an-installed-copy).
+Keeping this edit preserves the Skill's upstream source tracking, including its URL, base revision and path mapping. The [change history](../guide/change-history.md) records `upstream:harness-copy`. GitHub Skills stay included in source update checks. The next `pitbox update <name>` reports local changes; when the upstream changes too, `update --all` leaves the Skill out and `pitbox update <name>` says that it replaces your local changes before you confirm. See [Update All](../reference/update-all.md#keep-an-installed-copy).
 
 ## Review new Skills in the Inbox
 
-The Inbox has two tabs, **Sources** (Add a source, Uploaded files) and **Agent requests**. New Skills are reviewed in one place: choose **Review N Skills** at the top of the Inbox. The older bookmark `/?lifecycle=inbox&group=library&review=1` opens the same review.
+The Inbox has two tabs, **Sources** (Add a source, Uploaded files) and **Agent requests**. New Skills are reviewed in one place: choose **Review N Skills** at the top of the Inbox. The older bookmark `/?lifecycle=inbox&review=1` opens the same review.
 
 1. Skills are grouped by Source, collapsed. Every Skill waiting in the Inbox starts selected. A group header shows the Source, its Inbox count, **N of M active** when some Skills of that Source are already active, and a **Bundle** badge when it contains a Bundle.
 2. Clear a Source's checkbox to skip it, or expand the Source to change single Skills. The Source checkbox shows a dash when only some of its Skills are selected. Deselections stay after a refresh.
@@ -170,7 +170,7 @@ Skills without a recorded Source get one group each, **Source not recorded · fo
 
 In Inbox, choose Agent requests, then Review. Read who requested the change, why, and any questions. A file proposal shows the shared file diff, followed by scan findings ordered by severity. The scan also remains visible when high findings block approval. High findings require revision or the separately reviewed CLI override; the UI never bypasses the scan gate.
 
-Choose Apply these files, inspect the plan with its exact destination and lifecycle, then confirm. A new Skill goes to Inbox. An existing Skill is updated in place and keeps its lifecycle, as stated in the CLI plan. After success a toast confirms the change. If installed copies exist, a notice links to Installations to review their older contents. Approval of lifecycle and sync requests records the decision and explains the separate next command; it does not execute that command.
+Choose Apply these files, inspect the plan with its exact destination and lifecycle, then confirm. A new Skill goes to Inbox. An existing Skill is updated in place and keeps its lifecycle, as stated in the CLI plan. After success a toast confirms the change. If installed copies exist, a notice links to Installations to review their older contents. Approval of lifecycle and sync requests applies the requested change in the same step.
 
 ### Troubleshooting copy and request reviews
 
@@ -248,7 +248,7 @@ All API routes reject browser requests marked cross-site or same-site before sta
 
 - [Quickstart](../getting-started/quickstart.md)
 - [Sync Skills](sync-skills.md)
-- [Install a Skill library](install-a-skill-library.md)
+- [Install a whole Source](install-a-whole-source.md)
 - [Remove a Skill](remove-a-skill.md)
 - [Publish a Pack](publish-a-pack.md)
 - [Connect agents](connect-agents.md)

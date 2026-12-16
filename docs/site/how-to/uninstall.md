@@ -109,16 +109,16 @@ Remove-Item -LiteralPath $workspace -Recurse
 ## Step 5: Remove the CLI
 
 ```bash
-npm rm -g pitbox
+npm rm --global @pitbox/cli
 ```
 
 Pitbox has no daemon or account to remove. npm may keep its download cache; deleting the package does not clear that cache or backups you made yourself.
 
 ## Upstream installer state
 
-The pinned `skills@1.7.4` installer may leave `~/.agents/.skill-lock.json` and empty Skills folders. If `XDG_STATE_HOME` is set, its global lockfile lives at `$XDG_STATE_HOME/skills/.skill-lock.json` instead. The upstream remove command deletes an unused Skill entry by rewriting the lockfile; it does not delete the lockfile itself.
+The pinned `skills@1.11.0` installer may leave `~/.agents/.skill-lock.json` and empty Skills folders. If `XDG_STATE_HOME` is set, its global lockfile lives at `$XDG_STATE_HOME/skills/.skill-lock.json` instead. The upstream remove command deletes an unused Skill entry by rewriting the lockfile; it does not delete the lockfile itself.
 
-Pitbox deactivation does not edit this upstream lockfile: it removes only the plan's verified installation paths. Old installer metadata can therefore remain after all Pitbox copies are gone. Review individual obsolete entries if you need to clean them, retaining entries used by other tools. Do not delete ~/.agents wholesale; other agents and installers share it. Empty folders alone do not mean a Skill is installed.
+Pitbox deactivation does not edit this upstream lockfile directly. It calls the original installer for installer-owned copies after backing them up. The installer retains entries that still serve another target. Old installer metadata can therefore remain after all Pitbox copies are gone. Review individual obsolete entries if you need to clean them, retaining entries used by other tools. Do not delete ~/.agents wholesale; other agents and installers share it. Empty folders alone do not mean a Skill is installed.
 
 ## Related pages
 

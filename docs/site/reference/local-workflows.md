@@ -8,7 +8,7 @@ navigation:
 
 # Local workflows
 
-Run these commands in your local checkout as the workspace owner. `--json` returns the standard `{schema_version, ok, command, plan, actions, warnings, errors, data}` envelope. Preview first; copy `data.plan_ref` into `--expect` on execution. A changed scope needs a fresh preview. Approval is a separate human action.
+Run these commands in your local checkout. `--json` returns the standard `{schema_version, ok, command, plan, actions, warnings, errors, data}` envelope. Preview first; copy `data.plan_ref` into `--expect` on execution. A changed scope needs a fresh preview. Approval is a separate command; Pitbox checks the plan reference, not who runs it.
 
 - [Confirm a previewed change](#confirm-a-previewed-change)
 - [Upload and archive limits](#upload-and-archive-limits)
@@ -58,9 +58,9 @@ pitbox requests approve req-123 --answers "Reviewed" --require-plan --json
 pitbox requests approve req-123 --answers "Reviewed" --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
 ```
 
-`requests show` returns `data.request`: the complete draft including `files[]`, `questions[]`, `answers[]`, provenance and status. It accepts only a bounded request ID, reads one regular JSON file (at most 1 MiB) and never returns its local `file` path. This is a **local private read**: never expose the raw CLI output through a remote endpoint. Proposal approval applies its files to the workspace. Lifecycle, sync and remove approvals record a decision and return the exact next command; an `install-source` approval runs its reviewed install plan. See [Review requests](../how-to/review-agent-requests.md).
+`requests show` returns `data.request`: the complete draft including `files[]`, `questions[]`, `answers[]`, provenance and status. It accepts only a bounded request ID, reads one regular JSON file (at most 1 MiB) and never returns its local `file` path. This is a **local private read**: never expose the raw CLI output through a remote endpoint. Proposal approval applies its files to the workspace. Lifecycle, sync and remove approvals apply the requested change in one reviewed step; an `install-source` approval runs its reviewed install plan. See [Review requests](../how-to/review-agent-requests.md).
 
-Both `requests approve` and `requests deny` preview `data.plan_ref`. The ref covers **every raw request byte**, decision kind, answers and reason. Execution re-reads the private draft under the local decision lock, rejects a changed or already-decided request, and applies proposal files before recording the decision; other kinds remain record-only. Another process editing request files without this lock can still race it; keep the queue local and do not treat the lock as a distributed transaction.
+Both `requests approve` and `requests deny` preview `data.plan_ref`. The ref covers **every raw request byte**, decision kind, answers and reason. Execution re-reads the private draft under the local decision lock, rejects a changed or already-decided request, and applies proposal files before recording the decision; other kinds apply their reviewed plan in the same step. Another process editing request files without this lock can still race it; keep the queue local and do not treat the lock as a distributed transaction.
 
 ## Activate an Inbox Skill
 
@@ -69,7 +69,12 @@ pitbox activate your-skill --json
 pitbox activate your-skill --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
 ```
 
-`plan[]` shows the governed `inbox` source, the `active` destination, bundle members and a source fingerprint. Only a top-level governed unit can move; nested members travel with their bundle root. A deactivated root already in `skills/active/` can reactivate in place. A successful `actions[]` reports the active members. Activation changes lifecycle without syncing or changing the Skill version or publication. Plan mismatch, collision and validation failure block the move. Plan a separate installation afterward.
+`plan[]` shows the governed `inbox` source, the `active` destination, bundle members and a source fingerprint. Only a top-level governed unit can move; nested members travel with their bundle root. A deactivated root already in `skills/active/` can reactivate in place. A successful `actions[]` reports the active members. Activation changes lifecycle without syncing or changing the Skill version or publication. Plan mismatch, collision and validation failure block the move.
+
+The receipt's `data.note` explains discovery. When one Skill was activated,
+the CLI prints a runnable installation preview for each available, compatible
+agent folder. JSON returns those commands in `suggestions[]` with
+`type: "sync-preview"` and `payload.command`.
 
 ## Curate local Packs
 

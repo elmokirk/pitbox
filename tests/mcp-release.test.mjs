@@ -9,6 +9,12 @@ import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 const repo=fileURLToPath(new URL('..',import.meta.url)),roots=[];
 afterEach(()=>{for(const root of roots.splice(0))fs.rmSync(root,{recursive:true,force:true});});
 function fixture(){const root=createWorkspaceFixture();roots.push(root);return root;}
+// A reviewed state through the product's own scan path; the review gate serves Skill text only after it.
+function review(root){
+  const scan=spawnSync(process.execPath,[path.join(repo,'scripts/skillctl.mjs'),'scan','--all','--json'],
+    {encoding:'utf8',env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root}});
+  expect(scan.status,scan.stdout+scan.stderr).toBe(0);
+}
 function session(root){
   const child=spawn(process.execPath,[path.join(repo,'scripts/mcp-server.mjs')],{env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,CLAUDE_CONFIG_DIR:path.join(root,'.claude'),XDG_CONFIG_HOME:path.join(root,'.config')}});
   let output='',pending=[];
@@ -44,7 +50,10 @@ describe('MCP release blockers',()=>{
       expect((await s.call('initialize',{protocolVersion:'2025-03-26'})).result.protocolVersion).toBe('2025-03-26');
       const reply=await s.call('initialize',{protocolVersion:'1999-01-01'});
       expect(reply.error).toBeUndefined();expect(reply.result.protocolVersion).toBe('2025-11-25');
-      expect((await s.call('ping',{_meta:{'io.modelcontextprotocol/protocolVersion':'1999-01-01'}})).error.code).toBe(-32022);
+      const _meta={'io.modelcontextprotocol/protocolVersion':'1999-01-01','io.modelcontextprotocol/clientCapabilities':{}};
+      expect((await s.call('tools/list',{_meta})).error).toMatchObject({
+        code:-32022,data:{requested:'1999-01-01',supported:['2026-07-28']}
+      });
     }finally{s.close();}
   });
   it('reads pitbox over stdio immediately after init without writing a report',async()=>{
@@ -58,7 +67,9 @@ describe('MCP release blockers',()=>{
     }finally{s.close();}
   });
   it('ignores cache age and always builds live data without changing the cache',async()=>{
-    const root=fixture(),file=path.join(root,'registry/install-status.json'),s=session(root);
+    const root=fixture(),file=path.join(root,'registry/install-status.json');
+    review(root);
+    const s=session(root);
     fs.writeFileSync(file,JSON.stringify({skills:[{name:'cached-only'}]}));
     try{
       const status=await s.tool('registry_status');
@@ -80,7 +91,7 @@ describe('MCP release blockers',()=>{
       expect((await s.tool('propose_skill',draft())).error).toContain('for this agent');
     }finally{s.close();}
   });
-  it.each([['lifecycle_request','activate'],['lifecycle_request','sync'],['propose_skill','propose']])('returns follow-up ID and pending status for %s (%s)',async (name,action)=>{
+  it.each([['lifecycle_request','deactivate'],['lifecycle_request','sync'],['propose_skill','propose']])('returns follow-up ID and pending status for %s (%s)',async (name,action)=>{
     const s=session(fixture());
     try{
       const queued=await s.tool(name,name==='propose_skill'?draft():{skill:'sample-skill',action});
@@ -97,7 +108,8 @@ describe('MCP release blockers',()=>{
       const status=await s.tool('request_status',{id:queued.request_id});
       expect(status).toMatchObject({status:decision==='rejected'?'denied':decision,reason:'Owner decision',decided_at:'2026-01-01'});
       expect(status).not.toHaveProperty('files');
-      if(decision==='approved'){expect(status.next_step).toContain('approved action');expect(status.next_step).not.toContain('is installed');}
+      // Plan 0.1.1 E7: approval applies; an approved request whose change is not in place says so and names requests show.
+      if(decision==='approved'){expect(status.next_step).toContain('not in place');expect(status.next_step).not.toContain('is installed');}
       if(['denied','rejected'].includes(decision))expect(status.next_step).toContain('Do not retry without a new reason.');
     }finally{s.close();}
   });

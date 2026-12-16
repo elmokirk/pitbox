@@ -6,7 +6,8 @@ import {callCli, golden, hex, workspace} from './fixture.mjs';
 const envelope = golden('envelope');
 
 it('preserves the public command syntax and flags advertised by the CLI', () => {
-  const help = callCli(workspace(), ['help']);
+  // help all: the short help lists the stable commands only (plan 0.1.1 E1).
+  const help = callCli(workspace(), ['help', 'all']);
   const syntax = help.data.sections.flatMap(section => section.commands.map(([command]) => command));
   expect(syntax).toEqual(expect.arrayContaining(golden('cli-routes')));
 });

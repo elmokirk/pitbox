@@ -23,7 +23,7 @@ test.describe('whole Inbox activation', () => {
 test('polls a longer activation and shows the shared partial summary and all three outcomes', async ({ page }) => {
   await open(page, '/?review=1')
   await page.getByRole('region', { name: 'Selected skills' }).getByRole('button', { name: 'Clear', exact: true }).click()
-  await page.getByRole('button', { name: 'skills.example/fixture-library-1', exact: true }).click()
+  await page.getByRole('button', { name: 'skills.example/fixture-source-1', exact: true }).click()
   const names = ['fixture-candidate-1-01', 'fixture-candidate-1-02', 'fixture-candidate-1-03']
   for (const name of names) await page.getByRole('checkbox', { name: 'Select ' + name, exact: true }).check()
   await page.getByRole('button', { name: 'Activate 3 Skills', exact: true }).click()

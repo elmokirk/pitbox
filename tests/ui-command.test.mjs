@@ -58,7 +58,7 @@ describe('local UI launcher',()=>{
     fs.mkdirSync(cwd,{recursive:true});
     const cli=args=>spawnSync(process.execPath,[path.join(repo,'scripts','skillctl.mjs'),...args],{cwd,env,encoding:'utf8',timeout:10000});
     expect(cli(['ui','--help']).stdout).toContain('--no-open');
-    const help=cli(['--help']).stdout;
+    const help=cli(['help','all']).stdout;
     expect(help.indexOf('init [path]')).toBeLessThan(help.indexOf('ui [--port'));
     expect(cli(['ui','--no-open']).stderr).toContain('No Pitbox workspace');
     env.PITBOX_ROOT=workspace;

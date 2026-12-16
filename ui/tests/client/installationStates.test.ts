@@ -3,7 +3,31 @@ import { readFileSync } from 'node:fs'
 import { createSSRApp, h } from 'vue'
 import { renderToString } from '@vue/server-renderer'
 import InstallStateLabel from '../../app/components/brand/InstallStateLabel.vue'
-import { INSTALLATION_STATES } from '../../app/utils/installationHealth'
+import { INSTALLATION_STATES, installationState } from '../../app/utils/installationHealth'
+
+it('RISK-F4T-COVERAGE uses audited partial coverage and preserves the missing state and accessible name', () => {
+  const { coverage_cases: [fixture] } = JSON.parse(
+    readFileSync(new URL('../../../tests/fixtures/68-states.json', import.meta.url), 'utf8')
+  )
+  const row = {
+    name: 'demo', status: 'partial', kind: {}, coverage: { installed: fixture.installed, total: fixture.total },
+    targets: { agents: { kind: 'missing', state: 'missing' as const } }
+  }
+  expect(installationState(row, 'agents')).toMatchObject({
+    key: fixture.target_state, label: fixture.label, aria: 'No installed folder serves this declared agent'
+  })
+})
+
+it('RISK-F4U-01 counts the printed folders before storage groups', () => {
+  const { coverage_cases: [, pi] } = JSON.parse(
+    readFileSync(new URL('../../../tests/fixtures/68-states.json', import.meta.url), 'utf8')
+  )
+  const row = {
+    name: 'demo', status: 'partial', kind: {}, coverage: { installed: 0, total: 2 }, folders: { installed: pi.installed, total: pi.total },
+    targets: { 'claude-code': { kind: 'missing', state: 'missing' as const } }
+  }
+  expect(installationState(row, 'claude-code')).toMatchObject({ key: pi.target_state, label: pi.label })
+})
 
 it('renders each shared state with an accessible name and distinct group shape', async () => {
   for (const state of Object.values(INSTALLATION_STATES)) {
@@ -40,4 +64,28 @@ it('shows aliases neutrally and prevents counting or changing them as installati
   const cell = matrixCell(skill, { id: 'pi', label: 'Pi', destination: '/fixture/pi', available: true, visible_to: ['pi'], linked_to: 'claude-code' })
   expect(cell).toMatchObject({ initial: false, checked: false, reason: 'Same folder as Claude Code; manage it there' })
   expect(manageChanges([{ ...cell, checked: true }])).toEqual([])
+})
+
+it('names the CLI word for each drift state of 68-states.json and for a version difference whose copy was also edited', async () => {
+  const { installationState, installationProblemSummary } = await import('../../app/utils/installationHealth')
+  const { snapshotMessage } = await import('../../app/utils/snapshotSummary')
+  const { INSTALL_STATE_LABELS } = await import('../../../scripts/lib/install-state-labels.mjs')
+  const states = JSON.parse(readFileSync(new URL('../../../tests/fixtures/68-states.json', import.meta.url), 'utf8'))
+  type Fixture = { id: string; expect: { state?: string; word: string; drift: Record<string, unknown> | null; content_changed?: boolean } }
+  const row = (state: string, drift: Record<string, unknown> | null) => ({ name: 'demo', status: 'drift', kind: {},
+    registry: { lifecycle: 'active' }, targets: { pi: { kind: 'dir', state, drift } } }) as never
+  const drifted = (states.states as Fixture[]).filter(entry => entry.expect.drift)
+  expect(drifted.map(entry => entry.id).sort()).toEqual(['content-diverged', 'version-ahead', 'version-behind', 'version-behind-edited'])
+  const rows = drifted.map(entry => {
+    const state = entry.expect.state || entry.expect.drift!.direction as string
+    const label = installationState(row(state, entry.expect.drift), 'pi').label
+    expect(label.toLowerCase()).toContain(entry.expect.word.toLowerCase())
+    return row(state, entry.expect.drift)
+  })
+  // The mixed state: an older copy that was also edited in the agent folder.
+  const edited = drifted.find(entry => entry.id === 'version-behind-edited')!.expect
+  const mixed = row(edited.state!, { ...edited.drift, content_changed: edited.content_changed })
+  expect(installationState(mixed, 'pi')).toMatchObject({ key: 'older_copy', label: `${INSTALL_STATE_LABELS.older_copy} + content differs` })
+  expect(installationProblemSummary(rows, ['pi'])).toBe('4 with changed copies')
+  expect(snapshotMessage('ok', [{ targets: { pi: { state: 'diverged' } } }])).toMatch(/^1 Skills have installed copies that differ/)
 })

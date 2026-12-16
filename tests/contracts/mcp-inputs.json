@@ -47,6 +47,13 @@
         "name": {
           "type": "string",
           "maxLength": 100
+        },
+        "full": {
+          "type": "boolean"
+        },
+        "file": {
+          "type": "string",
+          "maxLength": 1024
         }
       },
       "required": [

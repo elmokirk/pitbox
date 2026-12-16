@@ -8,15 +8,15 @@ navigation:
 
 # Pitbox documentation
 
-Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review changes before installing them in your coding agents.
+Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review changes before installing them in your coding agents. Before Pitbox deletes or replaces a Skill folder, it saves it and prints the restore command. Who approves a change, and what an agent with a shell can do, is in the trust model (`guide/trust-model.md`, under Concepts).
 
 ## Start here
 
 - [Installation](getting-started/installation.md): install the CLI and check requirements.
-- [Agent setup: start here](getting-started/agent-setup.md): let a coding agent help with setup while you approve changes.
+- [Agent setup: start here](how-to/agent-setup.md): let a coding agent help with setup; the guide asks it to show each plan before applying.
 - [Create a workspace](getting-started/create-a-workspace.md): choose a folder and bring in existing Skills.
-- [Quickstart](getting-started/quickstart.md): add, review and install your first Skill.
-- [Capabilities](capabilities.md): see what v0.1 can do, including search, audits and agent access.
+- [Quickstart](getting-started/quickstart.md): add one Skill to one agent, compare it and undo the change.
+- [Capabilities](capabilities.md): see what Pitbox can do, including search, audits and agent access.
 - [Roadmap](roadmap.md): see what works now and what remains planned.
 
 ## Everyday tasks
@@ -28,10 +28,13 @@ Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review cha
 - [Choose an import name and find its source](how-to/import-with-a-target-name.md): select one Skill and resolve name conflicts.
 - [Organize Skills with tags](how-to/edit-tags.md): label one Skill or review a bulk tag change from a JSON file in any shell.
 - [Review agent requests](how-to/review-agent-requests.md): inspect proposed files and approve or deny them.
-- [Install a Skill library](how-to/install-a-skill-library.md): bring a whole Source (a Skill library such as `owner/repo`) or a published Pack into your agents in one reviewed step with `pitbox add <owner>/<repo> --install <agent>`, including High findings you accept. Agents ask you once before accepting risks.
+- [Install a whole Source](how-to/install-a-whole-source.md): bring a whole Source (such as `owner/repo`) or a published Pack into your agents in one reviewed step with `pitbox add <owner>/<repo> --install <agent>`, including High findings you accept with an interactive confirmation in a terminal. A non-interactive run gets `owner-confirmation-required` and the command to run.
 - [Publish a Pack](how-to/publish-a-pack.md): publish a reviewed collection as its own private (default) or public GitHub repository with `pitbox pack publish`.
 - [New machine setup](how-to/new-machine.md): clone your source and recreate machine-local state.
-- [Upgrade Pitbox](how-to/upgrade.md): update the CLI and plugins.
+- [Upgrade Pitbox](how-to/upgrade.md): update the CLI and plugins; the upgrade from 0.1.0 is one way.
+- [Restore a backup](how-to/restore-a-backup.md): put a removed or replaced Skill folder back with the `pitbox restore` command Pitbox printed.
+- [Installer updates and Pitbox sync](how-to/installer-updates.md): refresh Pitbox-managed Skills with `pitbox sync`, not with the installer's own update command.
+- [Paths with non-ASCII characters](how-to/non-ascii-paths.md): a user folder named `Jörg`, and what the verified deletes and copies report.
 - [Remove a Skill](how-to/remove-a-skill.md): `pitbox remove <name>` or `--source <owner/repo>` uninstalls managed copies, deletes the folder and updates Packs in one reviewed plan.
 - [Project Skills](how-to/project-skills.md): `pitbox project install <name>` copies a reviewed Skill or a whole Source from the workspace into one project; `project status` checks it and `project remove` deletes the project copy.
 - [Uninstall Pitbox](how-to/uninstall.md): choose what to keep and remove client entries.
@@ -58,16 +61,18 @@ Pitbox keeps your Agent Skills in one local, Git-versioned workspace. Review cha
 - [Skill lifecycle](guide/skill-lifecycle.md): activate clean Inbox Skills, a whole Source or a selection, check the batch receipt, turn active Skills Off, reactivate them or retire them.
 - [Installation states](guide/installation-states.md): understand changed, missing and ungoverned copies.
 - [Security scan](guide/security-scan.md): review findings and see how to accept them for an Inbox import.
+- [Trust model](guide/trust-model.md): who approves a change, the two modes, and what the interactive confirmation for High findings guards.
+- [Workspace history](guide/workspace-history.md): the Git commit after each write, and when Pitbox commits nothing.
 - [Skill change history](guide/change-history.md) explains versions, timestamps, client labels and the legacy metadata migration.
 - [User flows](guide/user-flows.md): follow the app's review and confirmation steps.
-- [Pitbox and Skills Studio](guide/pitbox-and-skills-studio.md): compare their documented approaches and limits.
 
 ## Reference
 
 - [Commands](reference/commands.md): look up commands, flags, search during updates and trigger audits.
+- [Inbox](reference/inbox.md): Inbox Skills grouped by Source and pending agent requests, each with its next command (`pitbox inbox`).
 - [JSON contract](reference/json-contract.md): read structured output, choose output detail and confirm a reviewed plan.
 - [Supported agents and install folders](reference/harnesses.md): Five contract-tested global destinations, shared readers and integration limits.
-- [MCP tools and search scope](reference/mcp-tools.md#search-scope-and-origin): eight tools for registry reads and reviewed agent requests, including source origins in search results and `install-source` and `remove` requests that you approve. MCP is the Model Context Protocol used by agents to call local tools.
+- [MCP tools and search scope](reference/mcp-tools.md#search-scope-and-origin): eight tools for registry reads and reviewed agent requests, including source origins in search results and `install-source` and `remove` requests applied with `pitbox requests approve`. MCP is the Model Context Protocol used by agents to call local tools.
 - [Settings](reference/settings.md): inspect global and project settings and see which layer controls each value.
 - [Turn Pitbox off for one project](how-to/turn-pitbox-off-for-one-project.md): make Pitbox tools refuse calls and keep its reminders silent for a bound project.
 - [Bring existing Skills into Pitbox](reference/adoption-selection.md#review-findings-before-adding-to-inbox): inspect the catalog, choose exact copies to adopt and check each Skill in the import receipt. Content classification ignores line endings and timestamps for conflicts.

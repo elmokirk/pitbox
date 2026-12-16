@@ -59,13 +59,13 @@ it('writes projections without acquiring a helper lock and registry build honour
   const registry=new URL('../scripts/commands/registry.mjs',import.meta.url).href;
   const core=new URL('../scripts/lib/cli/core.mjs',import.meta.url).href;
   const cli=new URL('../scripts/skillctl.mjs',import.meta.url).href;
-  const script=`import fs from 'node:fs';import {fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';import {writeProjections} from ${JSON.stringify(registry)};import {actionLock} from ${JSON.stringify(core)};const lock=actionLock();const open=fs.openSync;try{fs.openSync=(file,...rest)=>{if(String(file).endsWith('.lock'))throw new Error('helper acquired a lock');return open(file,...rest);};writeProjections({withLibraries:true});fs.openSync=open;const child=spawnSync(process.execPath,[fileURLToPath(${JSON.stringify(cli)}),'registry','build','--yes','--json'],{env:process.env,encoding:'utf8'});console.log(JSON.stringify({status:child.status,body:JSON.parse(child.stdout)}));}finally{fs.openSync=open;lock.release();}`;
+  const script=`import fs from 'node:fs';import {fileURLToPath} from 'node:url';import {spawnSync} from 'node:child_process';import {writeProjections} from ${JSON.stringify(registry)};import {actionLock} from ${JSON.stringify(core)};const lock=actionLock();const open=fs.openSync;try{fs.openSync=(file,...rest)=>{if(String(file).endsWith('.lock'))throw new Error('helper acquired a lock');return open(file,...rest);};writeProjections();fs.openSync=open;const child=spawnSync(process.execPath,[fileURLToPath(${JSON.stringify(cli)}),'registry','build','--yes','--json'],{env:process.env,encoding:'utf8'});console.log(JSON.stringify({status:child.status,body:JSON.parse(child.stdout)}));}finally{fs.openSync=open;lock.release();}`;
   const result=spawnSync(process.execPath,['--input-type=module','-e',script],{env:f.env,encoding:'utf8',timeout:30000});
   expect(result.status,result.stderr).toBe(0);
   const child=JSON.parse(result.stdout);
   expect(child.status).not.toBe(0);expect(child.body.ok).toBe(false);
   expect(child.body.errors[0].message).toContain('Another Pitbox action is running');
-  current(f);expect(fs.existsSync(path.join(f.root,'LIBRARIES.md'))).toBe(true);
+  current(f);expect(fs.existsSync(path.join(f.root,'LIBRARIES.md'))).toBe(false);
 },30000);
 
 it.each([

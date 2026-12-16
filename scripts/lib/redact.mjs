@@ -8,11 +8,14 @@ const NETWORK_SHARE=/^\/\/[a-z\d.-]+[/\\][^/\\?#]+\$(?=[/\\?#]|$)/i;
 const NESTED_URL=/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/|(?<=[\s?&#=("'\x60])\/\/(?=[^/])/gi;
 const INPUT_URL=/(?<![a-z\d+.-])[a-z][a-z\d+.-]*:\/\/[^\s"'\x60<>]+/gi;
 const CREDENTIAL_NAMES='(?:[\\w-]+[_-]token|(?:access|refresh|auth|id|session|csrf|private|personalAccess)token|token|api[_-]?key|(?:client[_-]?)?secret|password|passwd|passphrase|(?:proxy[_-]?)?authorization|bearer|(?:set[_-]?)?cookie|credentials?)';
+// A credential name starts a word: not inside a longer name, and not as the last segment of a path (a folder named
+// secret in "skills/x/secret: missing ..." is no assignment).
+const NOT_AFTER_NAME_OR_PATH='(?<![\\w/\\\\-])';
 const CREDENTIAL_FIELD=new RegExp('^'+CREDENTIAL_NAMES+'$','i');
 const URL_SECRET=new RegExp('[?&#]\\s*(?:'+CREDENTIAL_NAMES+'|signature|sig)\\s*=\\s*','gi');
 const QUOTED_VALUE=/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\x60(?:\\.|[^\x60\\])*\x60/s.source;
-const ESCAPED_ASSIGNMENT=new RegExp('(?<![\\w-])'+CREDENTIAL_NAMES+String.raw`(?:\\*["'\x60])?\s*[:=]\s*(\\+(?:["'\x60]|u00(?:22|27|60)|x(?:22|27|60)))([\s\S]*?)(?:(?<!\\)\1|$)`,'dgi');
-const ASSIGNMENT=new RegExp('(?<![\\w-])'+CREDENTIAL_NAMES+String.raw`["'\x60]?\s*[:=]\s*(`+QUOTED_VALUE+String.raw`|\[token redacted\]|(?:(?:bearer|basic)\s+)?[^\s"'\x60<>,;}]+)`,'dgi');
+const ESCAPED_ASSIGNMENT=new RegExp(NOT_AFTER_NAME_OR_PATH+CREDENTIAL_NAMES+String.raw`(?:\\*["'\x60])?\s*[:=]\s*(\\+(?:["'\x60]|u00(?:22|27|60)|x(?:22|27|60)))([\s\S]*?)(?:(?<!\\)\1|$)`,'dgi');
+const ASSIGNMENT=new RegExp(NOT_AFTER_NAME_OR_PATH+CREDENTIAL_NAMES+String.raw`["'\x60]?\s*[:=]\s*(`+QUOTED_VALUE+String.raw`|\[token redacted\]|(?:(?:bearer|basic)\s+)?[^\s"'\x60<>,;}]+)`,'dgi');
 const CREDENTIAL_VALUE=/(?<=\bbearer\s+)[^\s"'\x60<>,;]+|\b(?:gh[pousr]_[a-z0-9]{20,}|github_pat_[a-z0-9_]{20,})\b/gi;
 const COOKIE_HEADER=/(?<![\w-])(?:set-)?cookie[ \t]*:[ \t]*(?![ \t"'\x60])([^\r\n]+)/dgi;
 const PERCENT_CHARACTER=/%(?:f[0-4](?:%[89ab][\da-f]){3}|e[\da-f](?:%[89ab][\da-f]){2}|c[2-9a-f]%[89ab][\da-f]|d[\da-f]%[89ab][\da-f]|[\da-f]{2})/gi;
@@ -214,6 +217,14 @@ function redactText(value,privateRoots,options){
   if(pathStart!==Infinity){
     const before=output+value.slice(originalIndex(cursor),originalIndex(pathStart));
     const rootEnd=Math.max(...rootMatches.filter(root=>root.start===pathStart).map(root=>root.start+root.length));
+    // A path in double quotes ends at its closing quote, so the sentence after it stays readable.
+    // Only a quote followed by whitespace, punctuation or the end closes it (a Linux path may hold a quote).
+    const closing=text[pathStart-1]==='"'?text.slice(pathStart).search(/"(?=[\s.,;:!?)\]]|$)/):-1;
+    if(closing>=0)return finishQuoted(pathStart+closing);
+    function finishQuoted(end){
+      if(end<=pathStart||text.slice(pathStart,end).includes('\n'))return `${before.trimEnd()} [path redacted]`.trimStart();
+      return before+'[path redacted]'+redactText(value.slice(originalIndex(end)),privateRoots,options);
+    }
     if(Number.isFinite(rootEnd)&&/^[;,)][ \t]/.test(text.slice(rootEnd))){
       return before+'[path redacted]'+redactText(value.slice(originalIndex(rootEnd)),privateRoots,options);
     }

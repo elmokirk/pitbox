@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {AsyncLocalStorage} from 'node:async_hooks';
@@ -63,7 +64,7 @@ function recoveryCommand(record){
   }
   const name='[a-z0-9][a-z0-9-]*';
   const previews={
-    activate:new RegExp('^pitbox activate (?:--clean-inbox|--library '+name+'|--source '+SOURCE_ID_PATTERN+'|'+name+'(?: '+name+')*)$'),
+    activate:new RegExp('^pitbox activate (?:--clean-inbox|--source '+SOURCE_ID_PATTERN+'|'+name+'(?: '+name+')*)$'),
     'deactivate-selected':new RegExp('^pitbox deactivate-selected --skills '+name+'(?:,'+name+')*(?: --harness '+name+'(?:,'+name+')*)?$')
   };
   return previews[record.kind]?.test(record.recovery_preview)?record.recovery_preview:recoveryCommands[record.kind]??null;
@@ -221,8 +222,8 @@ function pruneOperations(root,keep){
       if(recent.has(entry.id))continue;
       if(recent.size<10)recent.add(entry.id);
       else{
-        fs.rmSync(path.join(dir,entry.id+'.json'),{force:true});
-        fs.rmSync(cancellationFile(root,entry.id),{force:true});
+        removePath(path.join(dir,entry.id+'.json'),{force:true});
+        removePath(cancellationFile(root,entry.id),{force:true});
       }
     }
   }catch{ /* History cleanup must not prevent a new batch. */ }
@@ -259,7 +260,7 @@ export function requestOperationCancel(root,id){
   if(!validId(id)||loadOperations(root).current_operation?.id!==id)return false;
   const file=cancellationFile(root,id);
   atomicWriteFile(file,'cancel');
-  if(loadOperations(root).current_operation?.id!==id)fs.rmSync(file,{force:true});
+  if(loadOperations(root).current_operation?.id!==id)removePath(file,{force:true});
   return true;
 }
 
@@ -343,7 +344,7 @@ function finishOperation(active,failed){
       phase:'finished',finished_at:new Date().toISOString(),current_item:null,eta_seconds:null});
     save(active,true);
   }finally{
-    try{fs.rmSync(cancellationFile(active.root,record.id),{force:true});}
+    try{removePath(cancellationFile(active.root,record.id),{force:true});}
     finally{release();}
   }
 }

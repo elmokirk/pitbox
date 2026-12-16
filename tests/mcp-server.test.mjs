@@ -6,6 +6,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {setTimeout,clearTimeout} from 'node:timers';
 import {createPackageFixture,createWorkspaceFixture} from './fixtures/workspace.mjs';
+import {recordReviewed} from './fixtures/reviewed.mjs';
 
 const server=fileURLToPath(new URL('../scripts/mcp-server.mjs',import.meta.url));
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
@@ -71,6 +72,19 @@ function strictSchema(schema){
 }
 
 describe('MCP stdio strict-client contract',()=>{
+  it.each([
+    ['RISK-CL2-05 describes an active Skill', 'skill_detail', /\bactive Skill\b/],
+    ['RISK-CL2-10 describes search without prescribing a first action', 'registry_search', /^Find Skills by name or keyword/]
+  ])('%s',async(_title,name,expected)=>{
+    const root=fixture(),s=session(root,{HOME:root,USERPROFILE:root});
+    try{
+      const {result:list}=await s.call('tools/list');
+      expect(list.tools.find(tool=>tool.name===name).description).toMatch(expected);
+      expect(JSON.stringify(list)).not.toMatch(/start here|\breviewed Skill/i);
+      expect(JSON.stringify(list).length).toBeLessThanOrEqual(3500);
+    }finally{s.close();}
+  });
+
   it('registry_status names broken Skills without disclosing parser input',async()=>{
     const root=createWorkspaceFixture();roots.push(root);
     fs.writeFileSync(path.join(root,'skills/active/meta/sample-helper/skill.yaml'),'name: [\nprivate: PRIVATE_BODY\n');
@@ -147,11 +161,8 @@ describe('MCP stdio strict-client contract',()=>{
       expect(queued.queued).toBe(true);
       const file=path.join(root,'registry/_requests',queued.request_id+'.json');
       expect(JSON.parse(fs.readFileSync(file,'utf8')).targets).toEqual(['pi','opencode']);
-      const approved=spawnSync(process.execPath,[cli,'requests','approve',queued.request_id,'--yes','--json'],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root}});
-      expect(approved.status,approved.stdout+approved.stderr).toBe(0);
-      expect(JSON.parse(approved.stdout).data.next_command).toBe('pitbox deactivate public-note --harness pi\npitbox deactivate public-note --harness opencode');
-      for(let i=0;i<4;i++)expect((await call({skill:'public-note',action:'activate'})).queued).toBe(true);
-      expect(await call({skill:'public-note',action:'activate'})).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
+      for(let i=0;i<4;i++)expect((await call({skill:'public-note',action:'deactivate'})).queued).toBe(true);
+      expect(await call({skill:'public-note',action:'deactivate'})).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
       expect(await call({skill:'public-note',action:'sync',targets:['pi']})).toMatchObject({queued:false,error:expect.stringContaining('rate limit')});
     }finally{s.close();}
   });
@@ -160,6 +171,8 @@ describe('MCP stdio strict-client contract',()=>{
     const root=fixture(),home=path.join(root,'home');fs.mkdirSync(home);
     const install=path.join(root,'registry/install-status.json'),audit=path.join(root,'registry/harness-audit.json');
     fs.writeFileSync(audit,JSON.stringify({skills:[],generated:'old'}));
+    // Reviewed state first (plan 0.1.1 review gate), so skill_detail below returns live metadata and text.
+    recordReviewed(root,['public-note']);
     for(const file of [install,audit])fs.utimesSync(file,1,1);
     const snapshot=()=>fs.readdirSync(root,{recursive:true}).filter(file=>fs.lstatSync(path.join(root,file)).isFile()).sort().map(file=>({file,bytes:fs.readFileSync(path.join(root,file)).toString('base64'),mtime:fs.statSync(path.join(root,file)).mtimeMs}));
     const before=snapshot(),s=session(root,{HOME:home,USERPROFILE:home});
@@ -171,6 +184,9 @@ describe('MCP stdio strict-client contract',()=>{
         const reply=await s.call('tools/call',{name,arguments:args});
         if(name==='drift_report')expect(result(reply)).toMatchObject({stale:true,hint:expect.stringContaining('pitbox harness audit --json')});
       }
+      // An unscanned Skill gives name and state only, never text.
+      expect(result(await s.call('tools/call',{name:'skill_detail',arguments:{name:'private-note'}})))
+        .toEqual({name:'private-note',state:'scan-missing',servable:false,note:expect.any(String)});
       expect(snapshot()).toEqual(before);
       fs.rmSync(install);fs.rmSync(audit);const missing=snapshot();
       for(const name of ['registry_status','skill_detail','drift_report']){
@@ -347,6 +363,7 @@ describe('MCP stdio strict-client contract',()=>{
   });
   it.each(['skill_detail','registry_status'])('builds missing data in memory for %s without spawning a report writer',async name=>{
     const root=fixture();
+    recordReviewed(root,['public-note']);
     fs.rmSync(path.join(root,'registry','install-status.json'));
     const probe=path.join(root,'report-probe.mjs');
     fs.writeFileSync(probe,`import cp from 'node:child_process';import {syncBuiltinESMExports} from 'node:module';cp.spawnSync=()=>({status:1,stdout:'',stderr:'report failed'});syncBuiltinESMExports();`);

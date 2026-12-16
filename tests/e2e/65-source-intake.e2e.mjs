@@ -61,7 +61,7 @@ it.each(['text','tty','json','github'])('stages a rootless Source as separate Sk
   expect(staged.map(row=>row.name).sort()).toEqual(names);
   expect(new Set(staged.map(row=>row.source_id)).size).toBe(1);
   const [id,label]=mode==='github'?['github:example/tool-collection','example/tool-collection']:[expect.stringMatching(/^folder:[0-9a-f]{16}$/),'tool-collection'];
-  expect(staged.map(row=>[row.source_id,row.source_label,row.library])).toEqual(names.map(()=>[id,label,null]));
+  expect(staged.map(row=>[row.source_id,row.source_label,row.bundle])).toEqual(names.map(()=>[id,label,null]));
   expect(fs.readdirSync(source).filter(name=>name!=='.git').sort()).toEqual(names);
 });
 

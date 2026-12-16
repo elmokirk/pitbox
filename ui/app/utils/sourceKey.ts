@@ -6,8 +6,8 @@ export const UNRECORDED_SOURCE = 'Source not recorded'
 type SourceFields = Pick<RegistrySkill, 'name' | 'path' | 'origin' | 'origin_url' | 'source_id' | 'source_label'>
 /** Root folder name of a Skill or Bundle member; never the path itself. */
 export const rootName = (row: Pick<RegistrySkill, 'name' | 'path'>) => row.path?.split('/')[3] || row.name
-/** Bundle of a Skill: the recorded Library, else the root folder a nested Skill lives in. */
-export const bundleName = (row: Pick<RegistrySkill, 'name' | 'path' | 'library'>) => row.library || ((row.path?.split('/').length ?? 0) > 4 ? rootName(row) : undefined)
+/** Bundle of a Skill: the recorded Bundle, else the root folder a nested Skill lives in. */
+export const bundleName = (row: Pick<RegistrySkill, 'name' | 'path' | 'bundle'>) => row.bundle || ((row.path?.split('/').length ?? 0) > 4 ? rootName(row) : undefined)
 
 /** Stable Source key. Uses the recorded source_id, else derives one; Skills without a Source get one key per root, never a shared one. */
 export function sourceKey(row: SourceFields): { id: string; label: string } {

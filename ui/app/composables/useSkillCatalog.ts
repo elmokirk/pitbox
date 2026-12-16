@@ -12,7 +12,7 @@ import { isInboxRoot } from '../utils/view/skillPath'
 import { observeWorkspaceReads } from './useOperations'
 import { useFindingsRetry } from './useFindingsRetry'
 
-const grouping = (value: unknown): 'source' | 'library' | 'lifecycle' | 'none' => value === 'source' || value === 'library' || value === 'lifecycle' ? value : 'none'
+const grouping = (value: unknown): 'source' | 'bundle' | 'lifecycle' | 'none' => value === 'source' || value === 'bundle' || value === 'lifecycle' ? value : 'none'
 const param = (value: unknown) => typeof value === 'string' ? value : ''
 const emptyInboxFilters = () => ({ query: '', sourceQuery: '', facets: { areas: [], tags: [], lifecycle: '', installed: '' } as SkillFacets })
 

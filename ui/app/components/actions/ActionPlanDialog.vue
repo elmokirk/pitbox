@@ -23,6 +23,7 @@ import { installedEditTargets } from '../../utils/skillEdit'
 import { useCopy } from '../../composables/view/useCopy'
 import { severityColor } from '../../utils/severity'
 import { findingReason, highRiskSummary } from '../../utils/adoptionResults'
+import { restoreDetail, restoreLabel, restoreSteps, restoreTarget } from '../../utils/restoreSteps'
 import type { SkillScan } from '#shared/types/pitbox'
 import type { ActionIntent } from '#shared/types/pitbox'
 import type { useActionPlan } from '../../composables/useActionPlan'
@@ -52,6 +53,7 @@ const savedEdit = computed(() => {
 function rolloutEdit() { if (savedEdit.value?.targets.length) void props.action.preview({ kind: 'sync', names: [savedEdit.value.name], targets: savedEdit.value.targets }) }
 const previewItems = computed(() => props.action.rejectedItems?.value || plan.value?.items || [])
 const batchItems = computed(() => Array.isArray(receipt.value?.data?.items) ? receipt.value.data.items : null)
+const backups = computed(() => restoreSteps(receipt.value ? receipt.value.data : { restore: props.action.applied?.value?.restore }))
 const receiptWarnings = computed(() => actionWarnings(receipt.value?.warnings || []))
 const receiptErrors = computed(() => receipt.value ? unlistedReceiptErrors(receipt.value) : [])
 const error = computed(() => props.action.error.value)
@@ -125,6 +127,7 @@ const confirmation = computed(() => {
     const count = activationSteps.value.length
     return (acceptedRisks.value.length ? 'Accept risks and activate ' : 'Activate ') + count + (count === 1 ? ' Skill' : ' Skills')
   }
+  if (reviewed?.kind === 'requestDecision') return reviewed.decision === 'approve' ? 'Approve and apply' : 'Deny request'
   if (reviewed?.kind === 'packPublish') return reviewed.visibility === 'public' ? 'Publish as PUBLIC' : 'Publish privately'
   if (reviewed?.kind === 'packExport') return 'Export'
   return deleting.value ? 'Confirm deletion' : 'Confirm changes'
@@ -299,7 +302,7 @@ function members(entry: unknown) {
         </div>
       </div>
       <div v-if="acceptedRisks.length && phase === 'ready'" class="sb-notice risk-accept mb-4" data-testid="risk-accept" role="alert">
-        <p><strong>Are you sure you want to accept these risks?</strong> Pitbox records your approval for exactly these files. Any later change needs a new review.</p>
+        <p><strong>Are you sure you want to accept these risks?</strong> Pitbox records your approval for exactly these files. Any later change needs a new review. The record shows that the approval came through this app; it cannot show who clicked.</p>
         <section v-for="risk in acceptedRisks" :key="risk.name" class="mt-3" :aria-label="`${risk.name}: High findings`">
           <p><NuxtLink :to="`/skills/${encodeURIComponent(risk.name)}`" target="_blank" class="font-semibold underline">{{ risk.name }}</NuxtLink> · {{ highRiskSummary(risk.findings) }}</p>
           <ul class="mt-1 text-sm">
@@ -388,6 +391,25 @@ function members(entry: unknown) {
         <p v-if="action.progress?.value === 'verifying'" role="status" class="text-sm text-muted">Refreshing your Skills list…</p>
         <PackNextSteps v-if="savedPack" @install="!action.blockIfWorkspaceUnavailable?.() && (managing = true)" @export="repo => savedPackAction({ kind: 'packExport', name: savedPack!.name, repo })" @publish="(repo, visibility) => savedPackAction({ kind: 'packPublish', name: savedPack!.name, repo, visibility })" :name="savedPack.name" :members="savedPack.members" :workspace-blocked="workspaceBlocked" />
       </template>
+      <div v-if="action.applied?.value?.partial" class="sb-notice mt-3" role="alert" data-testid="partly-applied">
+        <p><strong>Part of this change was applied.</strong> The steps that finished stay applied; the rest did not run.</p>
+      </div>
+      <div v-if="backups.length" class="sb-notice mt-3" data-testid="restore-steps">
+        <p><strong>Saved before the change.</strong>
+          {{ backups.length === 1 ? 'Put it back' : 'Put each back' }} with its restore command in a terminal.</p>
+        <ul class="restore-list mt-2">
+          <li v-for="(step, i) in backups" :key="step.command" class="sb-action-row">
+            <UTooltip :text="restoreDetail(step)">
+              <span class="text-sm"><AgentTargetLabel v-if="restoreTarget(step)" :target="restoreTarget(step)!" short />
+                <span v-else class="underline decoration-dotted">{{ restoreLabel(step) }}</span></span>
+            </UTooltip>
+            <UTooltip :text="step.command">
+              <UButton color="neutral" variant="outline" size="sm" icon="i-lucide-clipboard-copy"
+                :label="copied === `restore-${i}` ? 'Copied' : 'Copy restore command'" @click="copy(step.command, `restore-${i}`)" />
+            </UTooltip>
+          </li>
+        </ul>
+      </div>
       </div>
     </template>
     <template v-if="!footerInParent" #footer>
@@ -411,6 +433,7 @@ function members(entry: unknown) {
 .review-item strong { font-weight: 600; overflow-wrap: anywhere; }
 .review-list { display: grid; gap: 12px; }
 .risk-accept { border-color: var(--sb-danger); }
+.restore-list { display: grid; gap: 8px; padding: 0; list-style: none; }
 .risk-accept ul { display: grid; gap: 6px; padding: 0; list-style: none; }
 summary { cursor: pointer; }
 </style>

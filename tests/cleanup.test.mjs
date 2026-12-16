@@ -49,7 +49,6 @@ describe('modules are gone',()=>{
     expect(status.data.skills.find(skill=>skill.name==='sample-skill')).toEqual(expect.objectContaining({name:'sample-skill',version:'1.0.0',lifecycle:'active',enabled:true,source_id:expect.stringMatching(/^[a-z]+:/)}));
     const sync=run(dir,['sync','sample-skill','--target','codex','--json']);
     expect(sync.status,sync.stdout).toBe(0);
-    expect(JSON.parse(run(dir,['library','list','--json']).stdout).ok).toBe(true);
   },30000);
 });
 
@@ -69,9 +68,6 @@ describe('dead commands are gone',()=>{
 });
 
 describe('small strands finished',()=>{
-  it('explains an empty library list',()=>{
-    expect(run(workspace(),['library','list']).stdout.trim()).toBe('No libraries yet.');
-  });
   it.each([
     [['search','sample','--typo'],'pitbox search --help'],
     [['provenance','set','sample-skill','--typo'],'pitbox provenance --help'],
@@ -92,23 +88,13 @@ describe('small strands finished',()=>{
     expect(snapshot(dir)).toEqual(before);
   });
   it('help lists the request queue and both audits once each and hides internal routes',()=>{
-    const json=JSON.parse(spawnSync(process.execPath,[cli,'--help','--json'],{encoding:'utf8',timeout:30000}).stdout);
+    const json=JSON.parse(spawnSync(process.execPath,[cli,'help','all','--json'],{encoding:'utf8',timeout:30000}).stdout);
     const syntaxes=json.data.sections.flatMap(section=>section.commands.map(([syntax])=>syntax));
     const heads=syntaxes.map(syntax=>syntax.split(' ').filter((word,index)=>index===0||/^[a-z][a-z|-]*$/.test(word)).slice(0,2).join(' '));
     expect(heads.length).toBe(new Set(heads).size);
     for(const head of ['requests list','requests show','requests approve|deny','trigger-audit','duplicate-audit'])expect(heads).toContain(head);
     for(const hidden of ['export','audit','deps','lab'])expect(heads.filter(head=>head.split(' ')[0]===hidden)).toEqual([]);
   },30000);
-  it('library list shows the library IDs Skills actually use',()=>{
-    const dir=workspace();
-    fs.writeFileSync(manifest(dir),fs.readFileSync(manifest(dir),'utf8').replace('library: null','library: demo-library'));
-    const list=JSON.parse(run(dir,['library','list','--json']).stdout);
-    expect(list.data.libraries).toEqual([{id:'demo-library',active_members:1,description:''}]);
-  },30000);
-  it('ships a package library default without category names',()=>{
-    const defaults=fs.readFileSync(fileURLToPath(new URL('../registry/libraries.yaml',import.meta.url)),'utf8');
-    for(const category of ['pm:','meta:','engineering:'])expect(defaults).not.toContain(category);
-  });
 });
 
 describe('removed commands',()=>{
@@ -144,9 +130,7 @@ describe('removed commands',()=>{
    const read=rel=>fs.readFileSync(fileURLToPath(new URL(`../${rel}`,import.meta.url)),'utf8');
    const skill=read('examples/skills/pitbox/SKILL.md');
    expect(skill).toBe(read('plugins/claude-code/skills/pitbox/SKILL.md'));
-   expect(skill).toContain('~/pitbox');
-   expect(skill).toContain('lifecycle `inbox`');
-   expect(skill).not.toMatch(/pitbox inbox|identical alias/);
+   expect(skill).not.toMatch(/identical alias/);
    for(const rel of ['examples/skills/pitbox/SKILL.md','examples/skills/skill-lifecycle-manager/SKILL.md']){
      expect(read(rel)).not.toMatch(/audit report|publish-audit|export product|`lab`/);
    }

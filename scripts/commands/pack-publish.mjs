@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from '../lib/fs-safe.mjs';
 import path from 'node:path';
 import YAML from 'yaml';
 import {writeManifest} from '../lib/manifest.mjs';
@@ -120,7 +121,7 @@ export async function packPublishCommand(name,args,opts){
   checkPlanReference(opts,planRef);
   assertCachePath(cache,path.join(dir,'.git'));
   fs.mkdirSync(dir,{recursive:true});
-  for(const file of changes.removed){assertCachePath(cache,path.join(dir,file));fs.rmSync(path.join(dir,file));}
+  for(const file of changes.removed){assertCachePath(cache,path.join(dir,file));removePath(path.join(dir,file));}
   for(const [file,bytes] of result.files){const target=path.join(dir,file);assertCachePath(cache,target);fs.mkdirSync(path.dirname(target),{recursive:true});fs.writeFileSync(target,bytes);}
   if(!isRepo(dir))git(['init','-q','-b','main'],dir);
   commitAll(dir,`${first?'Publish':'Update'} Pack ${name}`);

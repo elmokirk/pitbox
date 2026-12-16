@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import AgentConnectDialog from '../components/agents/AgentConnectDialog.vue'
 import HelpCenterDialog from '../components/HelpCenterDialog.vue'
+import StatusBadge from '../components/StatusBadge.vue'
 import { useSidebarState } from '../composables/useSidebarState'
 import { provideOperations } from '../composables/useOperations'
 
@@ -63,6 +64,7 @@ useHead({ title: computed(() => `${pageTitle.value} · Pitbox`) })
       <header class="sb-topbar sb-page-container flex-wrap">
         <UButton :icon="collapsed ? 'i-lucide-panel-left-open' : 'i-lucide-panel-left-close'" color="neutral" variant="ghost" :aria-label="collapsed ? 'Expand sidebar' : 'Collapse sidebar'" :aria-expanded="!collapsed" aria-controls="pitbox-sidebar" @click="toggle" />
         <h1>{{ pageTitle }}</h1>
+        <StatusBadge color="warning" icon="i-lucide-flask-conical" data-testid="app-alpha" title="The local app is an alpha: it may change in any release">Alpha</StatusBadge>
         <div class="sb-topbar-context" :title="chipTitle">
           <UIcon name="i-lucide-hard-drive" class="size-4" />{{ chipText }}
         </div>

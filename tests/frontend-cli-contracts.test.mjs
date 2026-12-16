@@ -89,8 +89,8 @@ describe('local frontend CLI prerequisites',()=>{
     const root=createWorkspaceFixture();
     try{
       const synthetic=[
-        {manifest:{name:'your-library',artifact_type:'library',library:null}},
-        {manifest:{name:'your-member',artifact_type:'skill',library:'your-library'}}
+        {manifest:{name:'your-library',artifact_type:'bundle',bundle:null}},
+        {manifest:{name:'your-member',artifact_type:'skill',bundle:'your-library'}}
       ];
       expect(packPlan(root,'create','your-pack',{members:['your-library'],description:''},synthetic).pack.members).toEqual(['your-library']);
       expect(()=>packPlan(root,'create','your-pack',{members:['your-library','your-member'],description:''},synthetic)).toThrow('overlaps its bundle root');
@@ -157,12 +157,19 @@ describe('local frontend CLI prerequisites',()=>{
     const root=createWorkspaceFixture();
     try{
       const bin=path.join(root,'bin');fs.mkdirSync(bin);
-      const file=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
-      fs.writeFileSync(file,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const a=process.argv.slice(process.argv[2]==='--prefix'?4:2),src=a[2],names=a.slice(a.indexOf('-s')+1,a.indexOf('-a'));for(const n of names){const dest=path.join(process.env.HOME,'.agents','skills',n);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(path.join(src,n),dest,{recursive:true});}\n");
-      if(process.platform!=='win32')fs.chmodSync(file,0o755);
-      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+      const file=path.join(bin,'npx-cli.js');
+      fs.writeFileSync(file,String.raw`#!/usr/bin/env node
+const fs=require('node:fs'),path=require('node:path');
+const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);
+const name=args[args.indexOf('--skill')+1],source=args[2];
+if(name!=='sample-skill'||source!==path.join(process.env.PITBOX_ROOT,'registry','_install-src',name))process.exit(2);
+const destination=path.join(process.env.HOME,'.agents','skills',name);
+fs.mkdirSync(path.dirname(destination),{recursive:true});
+fs.cpSync(source,destination,{recursive:true});
+`);
+      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
       const invoke=(...args)=>{
-        const result=spawnSync(process.execPath,[cli,'sync-all','--skills','sample-skill','--target','agents',...args,'--json'],{encoding:'utf8',env});
+        const result=spawnSync(process.execPath,[cli,'sync-all','--skills','sample-skill','--target','agents',...args,'--json'],{encoding:'utf8',env,timeout:20000});
         return {status:result.status,body:JSON.parse(result.stdout)};
       };
       const preview=invoke();

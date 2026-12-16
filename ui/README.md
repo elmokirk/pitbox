@@ -24,7 +24,7 @@ The launcher supplies `PITBOX_ROOT`. The CLI and MCP scripts come from the insta
 
 ## Development and checks
 
-Source builds require Node 22.19+ or a supported newer Nuxt runtime. The CLI package retains its Node 20 runtime requirement. CI sets `PITBOX_BUILD_NODE` to a Node 22 executable so its Node 20 runtime lane also packs with the supported build runtime.
+Source builds require Node 22.19+ or a supported newer Nuxt runtime. The CLI package requires Node 22.20 or newer (`engines` in the root `package.json`). CI sets `PITBOX_BUILD_NODE` to a Node 22 executable so every runtime lane packs with the supported build runtime.
 
 ```bash
 npm ci

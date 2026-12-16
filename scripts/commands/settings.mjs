@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {root,confirm,nowIso,opsAppend,planReference,report,textPlanLines} from '../lib/cli/core.mjs';
 import {acquireLock,atomicWriteFile} from '../lib/concurrency.mjs';
-import {integrationKeys,projectBinding,readSettingsFile,resolveSettings,settingsError,settingsFiles,settingsStat} from '../lib/settings.mjs';
+import {confirmationChannel,isInteractive} from '../lib/actor.mjs';
+import {askOwner,ownerConfirmationRequired} from '../lib/review-gate.mjs';
+import {workspaceHistoryNeedsFirstCommit} from '../lib/history.mjs';
+import {HIGH_FINDINGS_MODES,integrationKeys,projectBinding,readSettingsFile,resolveSettings,settingsError,settingsFiles,settingsStat}
+  from '../lib/settings.mjs';
 
 export function loadSettings(){return readSettingsFile(root,'global').settings;}
 
@@ -72,17 +76,22 @@ export async function settingsSet(key,value,opts){
   if(!Object.hasOwn(settingsFiles,scope))throw invalidInput('Choose scope global, project or local.');
   if(scope==='global'&&opts.projectDir!==undefined)throw invalidInput('--project-dir requires project or local scope.');
   if(!key||value===undefined)throw invalidInput('Provide a supported setting key and value.');
-  if(scope!=='global'&&!integrationKeys.some(name=>key==='preferences.integration.'+name)){
-    throw invalidInput('Project and local settings support only integration booleans.');
+  const approvalKey='preferences.approval.high_findings';
+  if(scope!=='global'&&!integrationKeys.some(name=>key==='preferences.integration.'+name)&&!(key===approvalKey&&value==='interactive')){
+    throw invalidInput('Project and local settings support only integration booleans and preferences.approval.high_findings interactive.');
   }
-  const booleanKeys=['preferences.ingest.prefix_with_library_name','preferences.ingest.library_ask_on_rootless','preferences.scan.strict',...integrationKeys.map(key=>'preferences.integration.'+key)];
+  const booleanKeys=['preferences.ingest.prefix_with_bundle_name','preferences.scan.strict','preferences.history.auto_commit',
+    ...integrationKeys.map(key=>'preferences.integration.'+key)];
   const numericKeys={'preferences.propose.rate_limit_per_agent':[1,100],'preferences.propose.rate_limit_global':[1,1000],'preferences.propose.ttl_days':[1,365],'preferences.requests.rate_limit_per_agent':[1,100],'preferences.requests.rate_limit_global':[1,1000]};
   const numericRange=Object.hasOwn(numericKeys,key)?numericKeys[key]:null;
-  if(!booleanKeys.includes(key)&&!numericRange){
+  if(!booleanKeys.includes(key)&&!numericRange&&key!==approvalKey){
     throw invalidInput('The setting key is unknown or reserved.');
   }
   let parsed;
-  if(booleanKeys.includes(key)){
+  if(key===approvalKey){
+    if(!HIGH_FINDINGS_MODES.includes(value))throw invalidInput('The setting requires interactive or agent.');
+    parsed=value;
+  }else if(booleanKeys.includes(key)){
     if(!['true','false'].includes(value))throw invalidInput('The setting requires true or false.');
     parsed=value==='true';
   }else{
@@ -93,19 +102,36 @@ export async function settingsSet(key,value,opts){
   const command='settings set';
   const before=writePlan(scope,key,parsed,opts);
   const {plan,plan_ref}=before;
-  const preview={command,plan,data:{plan_ref,key,value:parsed,scope,changed:plan.length>0}};
+  const firstCommit=key==='preferences.history.auto_commit'&&parsed&&before.changed&&workspaceHistoryNeedsFirstCommit(root);
+  const warnings=firstCommit?[{type:'history-first-commit',message:'The workspace has files that are still outside Git history. '+
+    'Commit the workspace once with Git, then Pitbox records each change.'}]:[];
+  const preview={command,plan,warnings,data:{plan_ref,key,value:parsed,scope,changed:plan.length>0}};
+  if(opts.check){
+    if(opts.yes)throw invalidInput('Choose --check or --yes.');
+    report(opts,preview,textPlanLines(preview,!plan.length?['Settings are already up to date.']:[]));
+    return;
+  }
+  // Letting agents decide on High findings is itself such a decision: only the owner, interactively, may loosen the gate.
+  const loosening=key===approvalKey&&parsed==='agent'&&plan.length>0;
+  const loosenMessage='Letting agents decide on High findings needs the owner\'s interactive confirmation. Nothing changed.';
+  if(loosening&&!confirmationChannel()){
+    if(opts.yes)await askOwner('This lets agents accept High scan findings without asking you.',{message:loosenMessage,setting:true});
+    else if(!opts.json&&!isInteractive())throw ownerConfirmationRequired(undefined,undefined,{message:loosenMessage,setting:true});
+  }
   if(!opts.yes){
     if(opts.json){
-      report(opts,preview,textPlanLines({plan},plan.length?['Review this plan, then repeat with --yes --expect '+plan_ref+'.']:['Settings are already up to date.']));
+      report(opts,preview,textPlanLines({plan},!plan.length?['Settings are already up to date.']:loosening
+        ?['Only the owner can apply this change, in a terminal.']
+        :['Review this plan, then repeat with --yes --expect '+plan_ref+'.']));
       return;
     }
     report(opts,preview,textPlanLines({plan}));
     if(!plan.length)return;
-    if(!process.stdin.isTTY){
+    if(!isInteractive()){
       throw settingsError('settings-confirmation-required','The settings change needs confirmation.',
         'Review the plan and repeat with --yes --expect '+plan_ref+'.');
     }
-    if(!await confirm('Apply the reviewed settings change?'))return;
+    if(!await confirm(loosening?'Let agents accept High scan findings without asking you?':'Apply the reviewed settings change?'))return;
   }else if((opts.expect!==undefined||scope!=='global')&&opts.expect!==plan_ref){
     throw stalePlan();
   }
@@ -133,6 +159,6 @@ export async function settingsSet(key,value,opts){
     }catch{throw writeError();}
   }finally{lock.release();}
   if(plan.length&&scope==='global')opsAppend({command,skill:key,harnesses:[],result:0});
-  report(opts,{command,actions:plan.map(step=>({...step,result:'applied'})),data:{key,value:parsed,scope}},
-    plan.length?'PASS settings: '+key+' = '+parsed:'Settings are already up to date.');
+  report(opts,{command,actions:plan.map(step=>({...step,result:'applied'})),warnings,data:{key,value:parsed,scope}},
+    [plan.length?'PASS settings: '+key+' = '+parsed:'Settings are already up to date.',...warnings.map(warning=>warning.message)]);
 }

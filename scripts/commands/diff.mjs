@@ -1,8 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {fail,root,report} from '../lib/cli/core.mjs';
-import {installTargets,unsupportedTarget} from '../lib/harness-paths.mjs';
-import {loadWorkspace} from '../lib/workspace.mjs';
+import {installTargets,isOwnTarget,scanTargetInstallations,unsupportedTarget} from '../lib/harness-paths.mjs';
+import {loadWorkspace,normalizedBundleHash} from '../lib/workspace.mjs';
+import {detectDrift,installationState,probeInstalledCopy} from '../lib/drift.mjs';
+import {skipSkillCopyEntry} from '../lib/hashing.mjs';
+import {INSTALL_STATE_LABELS} from '../lib/install-state-labels.mjs';
+import {backupPlan} from '../lib/target-install.mjs';
+import {assessFolderTarget} from './harness.mjs';
 import {registryNames} from './ingest.mjs';
 import {compareSides,directorySide} from '../lib/copy-diff.mjs';
 
@@ -28,17 +33,43 @@ function comparedDirectory(name,opts){
 export function diffCommand(name,opts){
   if(!name)fail(`Usage: ${USAGE}`);
   const rs=loadWorkspace(root,{withBundleHashes:false,names:[name]});
-  if(!registryNames(rs).has(name))fail(`"${name}" is not in the workspace. Adopt the installed copy first: pitbox adopt ${name} --path <folder>`);
+  if(!registryNames(rs).has(name)){
+    // A named folder that exists can be adopted as printed; otherwise the command reads as usage only.
+    const target=opts.target&&installTargets().find(entry=>entry.id===(opts.target==='codex'?'agents':String(opts.target)));
+    const folder=opts.path?path.resolve(String(opts.path)):target?path.join(target.destination,name):'';
+    // adopt takes an installed name or a folder, not both.
+    fail(`"${name}" is not in the workspace. `+(folder&&fs.existsSync(path.join(folder,'SKILL.md'))
+      ?`Adopt the installed copy first: ${opts.path?`pitbox adopt --path "${folder}"`:`pitbox adopt ${name}`}`
+      :`To adopt an installed copy, the usage is: pitbox adopt <name> or pitbox adopt --path <folder>`));
+  }
   const rec=rs.find(record=>record.manifest?.name===name);
   const {dir,compared}=comparedDirectory(name,opts);
   const result=compareSides(directorySide(rec.dir),directorySide(dir));
-  const data={skill:name,workspace:{path:rec.dir},compared,...result};
-  if(opts.json){report(opts,{command:'diff',data});return;}
+  const id=compared.target==='codex'?'agents':compared.target;
+  const target=id&&installTargets().find(entry=>entry.id===id);
+  const copies=id?scanTargetInstallations(undefined,[name]):null;
+  const copy=copies?.get(name)?.perHarness[target?.linked_to||id]??{realpath:fs.realpathSync(dir)};
+  const hashOptions={skip:id&&!isOwnTarget(id)?skipSkillCopyEntry:undefined};
+  const observed=probeInstalledCopy(copy,{...hashOptions,withHash:true});
+  const drift=observed.reason?null:detectDrift({installedVersion:observed.version,registryVersion:String(rec.manifest.version),
+    installedSkillSha:observed.sha,registrySkillSha:normalizedBundleHash(rec.dir,hashOptions)});
+  const data={skill:name,workspace:{path:rec.dir},compared,...result,drift};
+  const keepInstalled=`pitbox update ${name} --from ${compared.target||`"${dir}"`}`;
+  // The command that keeps the compared copy, for agents that read JSON (preview first, like every update).
+  const differs=result.counts.added+result.counts.changed+result.counts.removed>0;
+  const suggestions=differs?[{type:'keep-installed',target:name,payload:{command:keepInstalled}}]:[];
+  if(opts.json){report(opts,{command:'diff',data,suggestions});return;}
   console.log(`Skill:     ${name}`);
   console.log(`Workspace: ${rec.dir}`);
   console.log(`Compared:  ${compared.target?`${compared.target} `:''}${dir}`);
   const newer=result.newer===null||result.newer===undefined?'unknown':result.newer==='workspace'?'workspace (by newest mtime)':result.newer==='compared'?'compared (by newest mtime)':'same mtime';
   console.log(`Newer:     ${newer}`);
+  const state=installationState({kind:observed.reason?'invalid':'copy',governed:true,drift});
+  const label=!target&&drift?.kind==='version'
+    ? (drift.direction==='behind'?'Compared version is lower':'Compared version is higher')
+    : INSTALL_STATE_LABELS[state];
+  const detail=drift?.content_changed?' + content differs':'';
+  console.log(`Copy:      ${label}${detail}`);
   console.log(`Files:     ${result.counts.added} added, ${result.counts.changed} changed, ${result.counts.removed} removed, ${result.counts.same} same; ${result.total_changed_lines} changed lines`);
   for(const file of result.files){
     if(file.status==='same')continue;
@@ -50,8 +81,19 @@ export function diffCommand(name,opts){
   }
   if(result.truncated)console.log('NOTE partial tree: over 512 files on one side.');
   if(result.hunks_omitted)console.log('NOTE hunk output reached the 512 KiB bound; later files list statuses only.');
-  const keepWorkspace=compared.target
-    ?`pitbox sync ${name} --target ${compared.target} (refuses while this copy diverges; review it first)`
-    :'pitbox sync (refuses while a divergent copy exists; review this copy first)';
-  console.log(`Read-only; nothing was written. Keep the installed version: pitbox adopt ${name} --path "${dir}". Keep the workspace version: ${keepWorkspace}.`);
+  const assessment=target&&!target.linked_to&&target.available&&target.visible_to.some(agent=>rec.manifest.targets?.includes(agent))
+    ? assessFolderTarget(rec,id,copies)
+    : null;
+  let keepWorkspace='preview pitbox sync for the intended target';
+  if(assessment){
+    keepWorkspace=`preview pitbox sync ${name} --target ${id}`;
+    if(assessment.action==='refresh'){
+      keepWorkspace+=' (refresh replaces the compared copy, including any differing content';
+      keepWorkspace+=copy.kind==='copy'?`. Backup: ${backupPlan(name,id)})`:'. Links are not backed up)';
+    }else if(assessment.action==='skip'){
+      keepWorkspace+=' (review the conflict shown in the preview)';
+    }
+  }
+  console.log(`Read-only; nothing was written. Keep the installed version: ${keepInstalled}. `+
+    `Keep the workspace version: ${keepWorkspace}.`);
 }

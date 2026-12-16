@@ -1,6 +1,6 @@
 #!/bin/sh
 # Shared by the tape and seed before any Pitbox or installer command.
-# Paths: workspace-root, harness-env, harness-paths, connect and skills@1.7.4.
+# Paths: workspace-root, harness-env, harness-paths, connect and skills@1.11.0.
 DEMO_HOME=/tmp/pitbox-demo-home
 export HOME="$DEMO_HOME" USERPROFILE="$DEMO_HOME" PITBOX_ROOT=/tmp/pitbox-demo
 export CLAUDE_CONFIG_DIR="$DEMO_HOME/.claude" CODEX_HOME="$DEMO_HOME/.codex"

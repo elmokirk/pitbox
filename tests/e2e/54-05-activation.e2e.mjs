@@ -8,11 +8,10 @@ import {acquireLock} from '../../scripts/lib/concurrency.mjs';
 
 it('J8 reviews multiple names, keeps mixed outcomes and activates remaining library roots', () => {
   const f=workspace();
-  fs.writeFileSync(path.join(f.root,'registry/libraries.yaml'),'schema_version: 1\nlibraries:\n  fixture-library: {description: Synthetic}\n');
   for(const name of ['sample-one','sample-two','sample-three']){
     addDirectory(f,name);
     const file=path.join(f.root,'skills/inbox/meta',name,'skill.yaml');
-    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^library:.*$/m,'library: fixture-library'));
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^bundle:.*$/m,'bundle: fixture-library'));
   }
   const unsafe=['C:/Users/Example/private/notes.txt','ghp_'+'a'.repeat(36)];
   const rejected=[...unsafe,...unsafe.map(value=>encodeURIComponent(value).replaceAll('_','%5F'))];
@@ -39,15 +38,13 @@ it('J8 reviews multiple names, keeps mixed outcomes and activates remaining libr
 
 it.each([
   {scope:'names',args:['activate','sample-one','sample-two']},
-  {scope:'library',args:['activate','--library','fixture-library']},
-  {scope:'library, including bytes outside registry fingerprints',args:['activate','--library','fixture-library'],file:'.gitkeep'}
+  {scope:'names, including bytes outside registry fingerprints',args:['activate','sample-one','sample-two'],file:'.gitkeep'}
 ])('keeps the reviewed $scope item unchanged when its source changes after confirmation', ({args,file='SKILL.md'}) => {
   const f=workspace();
-  fs.writeFileSync(path.join(f.root,'registry/libraries.yaml'),'schema_version: 1\nlibraries:\n  fixture-library: {description: Synthetic}\n');
   for(const name of ['sample-one','sample-two']){
     addDirectory(f,name);
     const file=path.join(f.root,'skills/inbox/meta',name,'skill.yaml');
-    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^library:.*$/m,'library: fixture-library'));
+    fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^bundle:.*$/m,'bundle: fixture-library'));
   }
   const {data}=callCli(f,args);
   const source=path.join(f.root,'skills/inbox/meta/sample-two',file);
@@ -99,17 +96,20 @@ it('activates only clean Inbox roots after one review', () => {
   expect(named.stdout).toContain('sample-blocked: High findings lack approval for these files.');
   expect(named.stdout).toContain('Next: pitbox activate sample-blocked sample-clean --yes --expect '+namedReview.data.plan_ref);
   expect(summary.stdout).not.toContain('Use --json for the full list.');
-  expect(summary.stdout.trim().split(/\r?\n/).at(-1)).toBe('Then run pitbox sync-all to install.');
-  const next='Activation does not install. Next: pitbox sync-all';
+  expect(summary.stdout.trim().split(/\r?\n/).at(-1)).toBe('Next: pitbox activate --clean-inbox --yes --expect '+preview.data.plan_ref);
   const appliedText=text(['--yes','--expect',preview.data.plan_ref]);
   expect(appliedText.status,appliedText.stdout+appliedText.stderr).toBe(0);
-  expect(appliedText.stdout.trim().split(/\r?\n/).at(-1)).toBe(next);
+  expect(appliedText.stdout).toMatch(/^ {2}pitbox sync sample-clean --target agents$/m);
   expect(appliedText.stdout).toContain('Activated 1 Skill, 1 skipped (High findings).');
   expect(appliedText.stdout).not.toContain('0 need attention');
   expect(appliedText.stdout).toContain('sample-blocked: High findings lack approval for these files.');
   expect(appliedText.stdout).toMatch(/See pitbox activate --status [a-f0-9-]+\./);
   const id=callCli(f,['status']).data.last_operation.receipt;
   const applied=callCli(f,['activate','--status',id]);
+  expect(applied.data.note).toContain('findable by connected agents');
+  expect(applied.suggestions).toContainEqual({
+    type:'sync-preview',target:'sample-clean',payload:{command:'pitbox sync sample-clean --target agents'}
+  });
   expect(applied.data.items).toMatchObject([{skill:'sample-blocked',status:'skipped'},{skill:'sample-clean',status:'succeeded'}]);
   expect(fs.existsSync(path.join(f.root,'skills/inbox/meta/sample-blocked'))).toBe(true);
 });
@@ -132,7 +132,7 @@ it('reports mixed selections and all-blocked selections through the UI bridge',(
   const receipt=run(['sample-blocked'],['--yes','--expect',preview.data.plan_ref],1);
   expect(receipt.data.items).toMatchObject([{skill:'sample-blocked',error:{code:'scan-high'}}]);
   expect(receipt.actions).toEqual([]);
-  expect(receipt.data.next).toBeUndefined();
+  expect(receipt.data.note).toBeUndefined();
   const clean=['activate','--clean-inbox'];
   const blocked=callCli(f,clean);
   const text=spawnSync(process.execPath,[cli,...clean,'--yes','--expect',blocked.data.plan_ref],{
@@ -176,7 +176,7 @@ it('suggests a shorter activation scope when the reviewed selection command woul
     cwd:f.base,env:f.env,encoding:'utf8',timeout:20000
   });
   expect(preview.status,preview.stderr).toBe(0);
-  expect(preview.stdout).toContain('Run pitbox activate --source <id>, --clean-inbox or --library <id> instead.');
+  expect(preview.stdout).toContain('Choose a valid Source or the clean Inbox. Usage: pitbox activate --source <id> | --clean-inbox');
   expect(preview.stdout).not.toContain('Next: pitbox activate sample-clean');
 });
 

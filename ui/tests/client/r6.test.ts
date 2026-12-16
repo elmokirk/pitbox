@@ -51,7 +51,7 @@ describe('Round 6 owner feedback', () => {
     const row: AuditSkill = { name: 'a', status: 'drifted', kind: {}, registry: { lifecycle: 'active' }, targets: { pi: { kind: 'copy', drift: { kind: 'content' } } } }
     expect(installChips(row, ['pi'])[0]!.state).toBe('differs')
     expect(installChips({ name: 'b', status: 'ungoverned', kind: {}, targets: { pi: { kind: 'copy' } } }, ['pi'])[0]!.state).toBe('foreign')
-    expect(INSTALL_CHIP_LEGEND.map(item => item.state)).toEqual(['in_sync', 'older_copy', 'differs', 'changed', 'broken', 'invalid', 'foreign', 'missing', 'not_installed'])
+    expect(INSTALL_CHIP_LEGEND.map(item => item.state)).toEqual(['in_sync', 'older_copy', 'differs', 'diverged', 'changed', 'broken', 'invalid', 'foreign', 'missing', 'not_installed'])
     const css = source('app/components/brand/InstallStateLabel.vue')
     expect(css).toContain('[data-shape="ring"] .state-dot { border: 2px solid var(--ui-warning); }')
     expect(css).toContain('[data-shape="square"] .state-dot { background: var(--ui-info); border-radius: 0; }')

@@ -27,14 +27,22 @@ export function writeDefaultPointer(root){
   fs.renameSync(temp,file);
   return file;
 }
-export function resolveWorkspace(cwd=process.cwd()){
+export function workspaceSelectionWarning({root,fromDirectory}){
+  if(!fromDirectory)return null;
+  const preferred=readDefaultPointer();
+  const same=process.platform==='win32'?preferred?.toLowerCase()===root.toLowerCase():preferred===root;
+  return preferred&&!same?{type:'workspace-not-default',
+    message:`Working directory selected "${root}". The default workspace is "${preferred}".`,
+    hint:'Run from the intended workspace or set PITBOX_ROOT to select it explicitly.'}:null;
+}
+export function resolveWorkspace(cwd=process.cwd(),{withSource=false}={}){
   if(process.env.PITBOX_ROOT){
     const given=process.env.PITBOX_ROOT;
     return isWorkspace(given)?{root:path.resolve(given)}:{root:null,error:`PITBOX_ROOT=${given} is not a Pitbox workspace (run pitbox init ${given})`};
   }
   let cur=path.resolve(cwd);
   for(;;){
-    if(isWorkspace(cur))return {root:cur};
+    if(isWorkspace(cur))return {root:cur,...(withSource&&{fromDirectory:true})};
     const up=path.dirname(cur);
     if(up===cur)break;
     cur=up;

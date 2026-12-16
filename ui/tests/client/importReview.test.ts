@@ -31,7 +31,7 @@ const renderer = createRenderer<any, any>({
   parentNode: node => node.parent, nextSibling: node => node.parent?.children[node.parent.children.indexOf(node) + 1] || null
 })
 const intent = { kind: 'ingest', source: 'https://github.com/example/source', skill: 'upstream-tool', rename: 'team-upstream-tool' } as const
-const conflicts = { unit_count: 1, name_count: 1, items: [{ unit_name: 'new-library', name: 'existing-tool', role: 'member', existing_name: 'existing-tool' }], omitted: 0 }
+const conflicts = { unit_count: 1, name_count: 1, items: [{ unit_name: 'new-bundle', name: 'existing-tool', role: 'member', existing_name: 'existing-tool' }], omitted: 0 }
 const settle = async () => { for (let i = 0; i < 6; i++) await nextTick() }
 beforeEach(() => {
   for (const [key, value] of Object.entries({ ref, computed, shallowRef, watch })) vi.stubGlobal(key, value)

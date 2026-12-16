@@ -209,7 +209,8 @@ it('refuses unresolved selected member collisions and strict findings without do
 it.each(['success','error'])('releases the lock and attempts every snapshot cleanup after staging %s',async outcome=>{
   const f=await fixture();f.install('good-one');f.install('good-two');
   const c=await f.catalog(),sources=c.units.map(unit=>unit.sources[0].source_id).join(','),p=await preview(f,sources,{strict:true});
-  const remove=fs.rmSync,attempts=[],snapshots=[];
+  const {fsSafeHooks}=await import('../scripts/lib/fs-safe.mjs');
+  const remove=fsSafeHooks.removePath,attempts=[],snapshots=[];
   const primary=Object.assign(new Error('Synthetic staging failure'),{code:'stage-injected'});
   f.staging.mockImplementation((units,opts)=>{
     snapshots.push(...units.map(unit=>unit.dir));
@@ -217,7 +218,7 @@ it.each(['success','error'])('releases the lock and attempts every snapshot clea
     return f.stage(units,opts);
   });
   const warning=vi.spyOn(console,'warn').mockImplementation(()=>{});
-  const cleanup=vi.spyOn(fs,'rmSync').mockImplementation((file,...args)=>{
+  const cleanup=vi.spyOn(fsSafeHooks,'removePath').mockImplementation((file,...args)=>{
     if(snapshots.includes(file)){
       attempts.push(file);
       if(file===snapshots[0])throw Object.assign(new Error('Synthetic open file'),{code:'EPERM'});
@@ -260,7 +261,8 @@ it.each(['named','path'].flatMap(mode=>['success','error'].map(outcome=>({mode,o
   const f=await fixture(),source=f.install('good-one'),opts={json:true,strict:true};
   const run=options=>mode==='named'?f.adopt.adoptCommand('good-one',options):f.adopt.adoptPathCommand({...options,path:source});
   await run(opts);const p=JSON.parse(f.output.at(-1));
-  const primary=new Error('Original stage failure'),remove=fs.rmSync,temps=[],attempts=[],makeTemp=fs.mkdtempSync;
+  const {fsSafeHooks}=await import('../scripts/lib/fs-safe.mjs');
+  const primary=new Error('Original stage failure'),remove=fsSafeHooks.removePath,temps=[],attempts=[],makeTemp=fs.mkdtempSync;
   vi.spyOn(fs,'mkdtempSync').mockImplementation((...args)=>{const dir=makeTemp(...args);temps.push(dir);return dir;});
   let staged=false;
   f.staging.mockImplementation((units,options)=>{
@@ -269,7 +271,7 @@ it.each(['named','path'].flatMap(mode=>['success','error'].map(outcome=>({mode,o
     return f.stage(units,options);
   });
   vi.spyOn(console,'warn').mockImplementation(()=>{});
-  const cleanup=vi.spyOn(fs,'rmSync').mockImplementation((file,...args)=>{
+  const cleanup=vi.spyOn(fsSafeHooks,'removePath').mockImplementation((file,...args)=>{
     if(staged&&temps.includes(file)){
       attempts.push(file);
       if(attempts.length===1)throw Object.assign(new Error('Open temp'),{code:'EPERM'});

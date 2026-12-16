@@ -1,6 +1,6 @@
 ---
 title: Create a workspace
-description: Run pitbox init to create a Git-versioned Pitbox workspace with one example Skill, then sync it and check status.
+description: Run pitbox init to create a Git-versioned workspace, then preview adding a Skill to one agent.
 navigation:
   group: Getting Started
   order: 30
@@ -16,18 +16,19 @@ A workspace is the folder that holds your Skills, the registry and your settings
 
 ## Create it
 
-```bash
-pitbox init my-skills          # shows the plan and asks y/N in a terminal
-pitbox init my-skills --yes    # creates it without asking
-```
-
-Without `--yes`, `init` prints what it will create and asks for confirmation in a terminal; outside a terminal it stops and asks for `--yes`. With `--json` and no `--yes` it returns the plan as a preview envelope and writes nothing, like every other mutation (see [JSON contract](../reference/json-contract.md)).
-
-Without a path, `init` uses `~/pitbox`. Quoted `~/...` (and `~\...` on Windows) paths expand to your home folder. In a terminal this is the editable initial value of the path prompt. Scripts and agents use the same default directly: `pitbox init --json` previews it without prompting or writing.
+If you followed [Installation](./installation.md), `~/pitbox` exists already and you can skip this step: running `init` again on it reports `already a workspace`, changes nothing and exits with code 0.
 
 ```bash
-pitbox init ./my-skills --yes --json
+pitbox init --yes
 ```
+
+To use another folder, give its path, for example `pitbox init my-skills --yes`. Do this once per machine: a second workspace re-points the default, and one workspace manages the global agent folders.
+
+Without `--yes`, `pitbox init my-skills` prints what it will create and asks for confirmation in a terminal; outside a terminal it prints the plan, writes nothing and exits with code 1, asking for `--yes`. With `--json` and no `--yes` it returns the plan as a preview envelope and writes nothing, like every other mutation (see [JSON contract](../reference/json-contract.md)).
+
+Without a path, `init` uses `PITBOX_ROOT` when it is set, otherwise `~/pitbox`. Quoted `~/...` (and `~\...` on Windows) paths expand to your home folder. In a terminal this is the editable initial value of the path prompt. Scripts and agents use the same default directly: `pitbox init --json` previews it without prompting or writing.
+
+`init` records the new folder as the default workspace. On a machine that already has a default workspace, it says that it re-points the default. One workspace manages the global agent folders of a machine; see [Workspaces](../guide/workspaces.md).
 
 ## Bring installed Skills into the workspace
 
@@ -40,23 +41,9 @@ files, then review the strict scan and confirm the selected batch. See
 
 At the end of interactive init, Pitbox asks: `Found N Skills installed in your agents. Bring them into Inbox now? [y/N]`. No is the default. Yes opens the `adopt --all` preview with scan findings and asks for confirmation again. Installed files stay untouched.
 
-Scripts choose `--adopt all|none` (default `none`). `--json` never prompts:
+Scripts choose `--adopt all|none` (default `none`), for example `pitbox init ./my-skills --adopt none --yes --json`. `--json` never prompts. With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, `--adopt all --json` previews creation and adoption without writing. Review that preview and pass its `data.plan_ref` as `--expect PLAN_REF` on confirmation.
 
-```bash
-pitbox init ./my-skills --adopt none --yes --json
-pitbox init ./another-workspace --adopt all --yes --json
-```
-
-With `--adopt all --yes`, creation is followed by a checked adoption preview and apply. If adoption fails, the workspace still exists; inspect the errors and run adoption again from that workspace. Without `--yes`, `--adopt all --json` previews creation and adoption without writing. Review that preview and pass its `data.plan_ref` as `--expect PLAN_REF` on confirmation.
-
-You can import installed Skills later in one reviewed batch:
-
-```bash
-pitbox adopt --all --require-plan --json
-pitbox adopt --all --require-plan --expect PLAN_REF --yes --json # replace PLAN_REF with the value printed above
-```
-
-Replace `PLAN_REF` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths and `Choose one copy: pitbox adopt --path <folder>`. Each batch imports at most 500 Skills and reports `remaining`. Run it again for the next batch. Review newly imported Skills in Inbox before activation and installation.
+You can import installed Skills later in one reviewed batch: preview with `pitbox adopt --all --require-plan --json`, then apply with `pitbox adopt --all --require-plan --expect <plan_ref> --yes --json`. Replace `<plan_ref>` with the preview's `data.plan_ref`. Byte-identical same-name copies collapse to one. Divergent copies and names already governed in the workspace appear under `data.skipped`; divergent copies include their paths so you can pass the chosen folder to adopt with `--path`. Each batch imports at most 500 Skills and reports `remaining`. Run it again for the next batch. Review newly imported Skills in Inbox before activation and installation.
 
 Start with one to three Skills using `pitbox adopt` to list your installed Skills and `pitbox adopt your-skill --require-plan --json` to preview one. Then use the batch for the rest. Adoption leaves every installed copy intact. Activation and sync are separate steps: choose only the install folders you intend to manage, rather than syncing the whole collection into every agent. General agents is shared by Codex, Grok Build, OpenCode and Pi; see [install targets](../how-to/install-targets.md).
 
@@ -70,8 +57,9 @@ The selection preview runs the content scan; the catalog alone does not.
 
 ```text
 my-skills/
-|-- .git/                          # git init (skipped with a note if Git is missing)
-|-- .gitignore                     # keeps private/, ingest/, local settings and logs out of Git
+|-- .git/                          # git init and a first commit (skipped with a note if Git is missing)
+|-- .gitattributes                 # `* -text`: Git stores every byte as written
+|-- .gitignore                     # keeps private/, ingest/, local settings, logs and install snapshots out of Git
 |-- REPO_MAP.md                    # generated overview
 |-- registry/
 |   |-- skills.yaml                # generated registry; marks the folder as a workspace
@@ -82,22 +70,22 @@ my-skills/
     `-- meta/pitbox/                # example: the pitbox operator Skill
 ```
 
-`registry/skills.yaml` and `REPO_MAP.md` come from the same generator as `pitbox registry build`, so `pitbox registry check` passes right away. Agent target and library definitions come from the package defaults; copy one into `registry/` only when you want to change it.
+With Git installed, the new folder is its own repository with a first commit, and every later Pitbox write makes one commit; see [Workspace history](../guide/workspace-history.md). Without a Git identity, Pitbox commits with a local fallback identity and says so. Without Git, `init` and `doctor` say "no history, backups only".
+
+`registry/skills.yaml` and `REPO_MAP.md` come from the same generator as `pitbox registry build`, so `pitbox registry check` passes right away. Agent target definitions come from the package defaults; copy one into `registry/` only when you want to change it.
 
 The example Skill teaches an agent the current Pitbox commands, with a preview before every change. It is a normal governed Skill: edit it, deactivate it or delete it.
 
 ## Next steps
 
-`init` prints these steps when it finishes:
+`init` prints the first import preview from the [Quickstart](./quickstart.md) (here for `~/pitbox`):
 
 ```bash
-cd my-skills
-pitbox status                                  # lists the example Skill
-pitbox ui                                      # optional local browser view
-pitbox sync pitbox --target claude-code     # preview; add --yes to install
-git add -A
-git commit -m "Initial Pitbox workspace"
+cd ~/pitbox
+pitbox add anthropics/skills/frontend-design --install claude-code
 ```
+
+The preview shows the scan findings and the folder the Skill would be installed into. For a different agent, choose its target from [Install targets](../how-to/install-targets.md). The optional `pitbox status` command lists the example Skill, and `pitbox ui` opens the local browser view.
 
 Then bring in more Skills with `pitbox add <owner>/<repo>` or `pitbox ingest-from <source>` ([Quickstart](./quickstart.md); a whole repository is one Source) and install them as shown in [Sync Skills](../how-to/sync-skills.md).
 

@@ -6,7 +6,8 @@ export const INSTALLATION_HINTS: Record<string, string> = {
   missing: 'An Active Skill is not yet installed for an agent it is meant for.',
   older_copy: 'The installed version is older. Compare, then review installing the workspace version.',
   differs: 'The installed copy has no version and different content. Compare before choosing which copy to keep.',
-  changed: 'Content differs at the same version, or the installed version is newer. Compare before choosing which copy to keep.',
+  diverged: 'The installed copy has the same version but different content. Compare before choosing which copy to keep.',
+  changed: 'The installed version is newer than the workspace version. Compare before choosing which copy to keep.',
   broken: 'The installed link no longer resolves. For managed Skills, review removal or installation through Manage in agents. Otherwise review the external folder manually.',
   invalid: 'The folder is not a valid Skill. Its tooltip explains why. For managed Skills, review removal through Manage in agents. Otherwise repair the external folder before bringing it into the workspace.',
   foreign: 'Found in an agent folder but not in your workspace yet. Bring it in to manage it.',
@@ -71,7 +72,7 @@ export const HELP_TABS: HelpTab[] = [
         ['General agents', 'One shared folder read by Codex, Grok Build, OpenCode and Pi. Removing a Skill there removes it for all of them.'],
         ['Pi, OpenCode, Grok Build', 'Their own folders, offered when the agent is installed on this computer.']
       ] },
-      { id: 'requests', title: 'Agents asking for changes', body: ['Connected agents (Connect agents in the sidebar) can read your Skills and propose new ones or changes. Proposals wait in the Inbox until you approve or deny them; agents never write to your workspace directly. After approving an activation, installation or removal request, choose Review activation, Review installation or Review removal. This opens a second review for that Skill and its requested targets; approval alone does not run it.'] }
+      { id: 'requests', title: 'Agents asking for changes', body: ['Connected agents (Connect agents in the sidebar) can read active Skills and propose new ones or changes. An agent with only the MCP server queues requests; they wait in the Inbox until you approve or deny them, and approving applies the requested change in that step. An agent that also has a shell runs pitbox with your rights; your agent host\'s permission prompt is its gate. If an approved request could not apply, it offers Review activation, Review installation or Review removal.'] }
     ]
   }
 ]

@@ -2,7 +2,7 @@ import {isSyncHarnessId} from '../harness-paths.mjs';
 import {interruptedLockOwner,ownsOperationLock,startOperation} from '../operations.mjs';
 import {scanSectionsFirst} from '../scan-report.mjs';
 import {redact} from '../redact.mjs';
-import {resolveActor} from '../actor.mjs';
+import {inheritedChannel,isInteractive,recordConfirmation,requestApproval,resolveActor,resolveVia} from '../actor.mjs';
 import {assertUnlinkedPath} from '../copy-diff.mjs';
 import fs from 'node:fs';
 import {stdin as input,stdout as output} from 'node:process';
@@ -17,10 +17,20 @@ import {loadWorkspace,parseSkill,readYaml,registryFile,sha256} from '../workspac
 
 export {PACKAGE_DIR} from '../workspace.mjs';
 
-import {resolveWorkspace} from '../workspace-root.mjs';
+import {resolveWorkspace,workspaceSelectionWarning} from '../workspace-root.mjs';
 export {isWorkspace,defaultWorkspace} from '../workspace-root.mjs';
-const workspace=resolveWorkspace();
+const workspace=resolveWorkspace(process.cwd(),{withSource:true});
 export const root=workspace.root;
+export const selectedWorkspaceWarning=()=>workspaceSelectionWarning(workspace);
+let upgradedWorkspace=false;
+export function recordWorkspaceUpgrade(){upgradedWorkspace=true;}
+export function workspaceUpgradeWarning(){
+  return upgradedWorkspace?{type:'workspace-upgraded',
+    message:'Registry converted to Pitbox 0.1.1. Pitbox 0.1.0 cannot read the new format. See the Upgrade page (how-to/upgrade).'}:null;
+}
+export function printWorkspace(workspaceRoot){
+  console.log('Workspace: '+String(workspaceRoot).replace(/[\x00-\x1f\x7f-\x9f]/g,' '));
+}
 export const NO_WORKSPACE_MESSAGE=workspace.error||'No Pitbox workspace found in this directory, its parents, the default workspace or ~/pitbox. Run `pitbox init [path]` to create one or to make an existing workspace the default.';
 export const GIT_BIN='git';
 export const GIT_CLONE_TIMEOUT_MS=2*60*1000;
@@ -92,11 +102,16 @@ export function beginOperation(kind,label,total,opts,heldLock){
 
 export function opsLogFile(workspaceRoot=root){return path.join(workspaceRoot,'registry','operations.jsonl');}
 
-export function opsAppend({command,skill,harnesses=[],result,actor=resolveActor(),reviewed,op,detail,workspaceRoot=root}){
+// via records the channel of the change next to the actor label (terminal, ui, non-interactive, request-approval);
+// inherited: true marks a channel handed over by a parent run; request_id names the approved agent request.
+export function opsAppend({command,skill,harnesses=[],result,actor=resolveActor(),via=resolveVia(),request_id=requestApproval()?.request_id,
+  reviewed,op,detail,cleared,workspaceRoot=root}){
   try{
     const file=opsLogFile(workspaceRoot);
     if(op)assertUnlinkedPath(file);
-    const entry={ts:nowIso(),agent:'pitbox',actor,machine:os.hostname(),command,skill,harnesses,result,...(reviewed?{reviewed}:{}),...(op?{op,detail}:{})};
+    const inherited=Boolean(inheritedChannel());
+    const entry={ts:nowIso(),agent:'pitbox',actor,via,...(inherited?{inherited}:{}),...(request_id?{request_id}:{}),machine:os.hostname(),
+      command,skill,harnesses,result,...(cleared!==undefined?{cleared}:{}),...(reviewed?{reviewed}:{}),...(op?{op,detail}:{})};
     fs.appendFileSync(file,JSON.stringify(entry)+'\n',{encoding:'utf8',mode:0o600});
     return true;
   }catch(error){
@@ -120,9 +135,13 @@ export function defaultTargets(){
 }
 
 export function skill(name,rs=records()){
-  if(!name)fail('Missing skill name. Run pitbox search <query> or pitbox sync in a terminal to choose.');
+  if(!name)fail('Missing skill name. Find it with pitbox search and a word from its name, or run pitbox sync in a terminal to choose.');
   const r=rs.find(x=>x.manifest?.name===name);
-  if(!r){const near=findNearCollisions(name,rs.map(x=>x.manifest?.name).filter(Boolean));fail(`Unknown skill: ${name}${near.length?`. Did you mean ${near.slice(0,5).join(', ')}?`:'. Run pitbox search <query>.'}`);}
+  if(!r){
+    const near=findNearCollisions(name,rs.map(x=>x.manifest?.name).filter(Boolean));
+    const tip=near.length?`. Did you mean ${near.slice(0,5).join(', ')}?`:'. Search for it with pitbox search and a word from its name.';
+    fail(`Unknown skill: ${name}${tip}`);
+  }
   return r;
 }
 
@@ -140,10 +159,13 @@ export function requireValidWorkspace(validation,jsonMode=false){
 
 export async function confirm(q){
   if(yes)return true;
-  if(!process.stdin.isTTY)fail('Nothing changed. Review the plan above, then run the same command with --yes to apply.');
+  if(!isInteractive())fail('Nothing changed. Review the plan above, then run the same command with --yes to apply.');
   const rl=readline.createInterface({input,output});
-  try{return ['y','yes'].includes((await rl.question(`${q} [y/N] `)).trim().toLowerCase());}
-  finally{rl.close();}
+  try{
+    const answer=['y','yes'].includes((await rl.question(`${q} [y/N] `)).trim().toLowerCase());
+    if(answer)recordConfirmation('terminal');
+    return answer;
+  }finally{rl.close();}
 }
 
 const windowsCommandUnavailable='Apply command unavailable on Windows: these arguments cannot be safely quoted for PowerShell, cmd.exe and Git Bash together. Nothing applied. Request the same preview with --json using an argument array (shell: false); review data.plan_ref, then pass the original arguments with --yes --expect <plan_ref> through that array.';
@@ -153,6 +175,9 @@ const shellArgument=value=>{
   // Double quotes work in PowerShell, cmd.exe and Bash for ordinary paths,
   // including spaces and apostrophes. More complex values require POSIX quoting;
   // do not present that as a runnable command on Windows.
+  // Through npm's .cmd shim PowerShell drops the quotes around an argument without whitespace, so a cmd.exe
+  // metacharacter in it would split the line: no runnable command on Windows then.
+  if(process.platform==='win32'&&/[&|<>^]/.test(value)&&!/\s/.test(value))return null;
   if(!/["$`%!\r\n]/.test(value)&&!/\\(?:\\|$)/.test(value))return '"'+value+'"';
   if(process.platform==='win32')return null;
   return "'"+value.replaceAll("'","'\\''")+"'";
@@ -240,7 +265,7 @@ export async function previewOrConfirm(opts,preview,question,lines=[]){
   const reviewLines=textPlanLines(preview,lines,{applied:opts.yes});
   for(const line of scanSectionsFirst(publicOutput(opts,reviewLines)))console.log(line);
   if([windowsCommandUnavailable,unsafeSourceRetry].includes(reviewLines.at(-1)))return 'preview';
-  if(!opts.yes&&!process.stdin.isTTY&&preview.data?.plan_ref)return 'preview';
+  if(!opts.yes&&!isInteractive()&&preview.data?.plan_ref)return 'preview';
   return await confirm(publicOutput(opts,question))?'apply':'cancelled';
 }
 

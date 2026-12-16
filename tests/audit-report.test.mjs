@@ -91,6 +91,20 @@ describe('audit report CLI',()=>{
       expect(html).not.toContain('sample-helper');
     }finally{fs.writeFileSync(fixtures,original);}
   });
+  it('reports legacy content drift without a version order and counts installed Inbox Skills',()=>{
+    setHarnessAudit({schema_version:2,generated:new Date().toISOString(),skills:[
+      {drift:{direction:'behind',kind:'content'},registry:{lifecycle:'inbox'},targets:{agents:{kind:'copy'}}},
+      {drift:{direction:'behind',kind:'version'},registry:{lifecycle:'active'},targets:{agents:{kind:'copy'}}},
+      {registry:{lifecycle:'inbox'},targets:{agents:{kind:'invalid',reason:'missing SKILL.md'}}}
+    ]});
+    const {counts}=auditState().data;
+    expect(counts.drift).toEqual({behind:1,ahead:0,content:1});
+    expect(counts.stale).toBe(1);
+    expect(invoke('audit','report','--out','out/report.html','--yes').status).toBe(0);
+    const html=fs.readFileSync(path.join(workspace,'out','report.html'),'utf8');
+    expect(html).toContain('<td>diverged</td><td>content</td>');
+    expect(html).toContain('<td>install drift findings</td><td>2</td>');
+  });
   it('marks a projection with an old generated timestamp as a coverage gap despite schema_version 2',()=>{
     setHarnessAudit({schema_version:2,generated:new Date(Date.now()-26*60*60*1000).toISOString(),skills:[]});
     const body=auditState();

@@ -6,7 +6,7 @@ if(!process.env.NODE_DISABLE_COMPILE_CACHE)module.enableCompileCache?.();
 import fs from 'node:fs';
 import {resolveActor} from './lib/actor.mjs';
 import {installSourceInput,sourceOf} from './lib/source-id.mjs';
-let initializedClient='',requestActor='mcp:agent';
+let initializedClient,requestActor='mcp:agent',modernFraming=false;
 import path from 'node:path';
 import os from 'node:os';
 import {acquireLock,atomicWriteFile,withWorkspaceRead} from './lib/concurrency.mjs';
@@ -15,11 +15,13 @@ import {proposalPaths,validateProposal} from './lib/proposal-paths.mjs';
 import {readPacks} from './lib/packs.mjs';
 import {parseRequest,staleness,isRequestId,requestCompleted} from './lib/requests.mjs';
 import {readBoundedFile} from './lib/hashing.mjs';
-import {tagVocabulary} from './lib/labels.mjs';
+import {normalizeLabels,tagVocabulary} from './lib/labels.mjs';
 import {assertExternalWorkspace} from './lib/workspace-boundary.mjs';
 import {root as ROOT,NO_WORKSPACE_MESSAGE,PACKAGE_DIR,SKILL_NAME_PATTERN,parseSkillLoose} from './lib/cli/core.mjs';
 import {selectionDiagnostic} from './lib/batch-receipt.mjs';
-import {auditHint,skillDetail,readInstallStatus} from './lib/skill-detail.mjs';
+import {auditHint,gatedOrder,publicScore,skillDetail,readInstallStatus} from './lib/skill-detail.mjs';
+import {servingDecision,servingDecisions} from './lib/review-gate.mjs';
+import {assertAcceptedFindings} from './lib/scan-state.mjs';
 import {auditSnapshotIncompatible,directoryIdentity,HARNESS_PATHS,harnessReadDirs,installTargets,isInstallTargetId,canonicalTargetId,scanHarnessSkills,unsupportedTarget} from './lib/harness-paths.mjs';
 import {envelope} from './lib/json-envelope.mjs';
 import {loadWorkspace,normalizedBundleHash} from './lib/workspace.mjs';
@@ -28,12 +30,28 @@ import {searchMatch} from './lib/search-rank.mjs';
 import {redact} from './lib/redact.mjs';
 import {sanitizeOriginUrl} from './lib/input-normalizer.mjs';
 import YAML from 'yaml';
-// Sent once per session. Short and explicit so small and local models route Skill work through Pitbox too.
-const SERVER_INSTRUCTIONS='Pitbox manages the Agent Skills on this machine. To install, remove, activate, update, tag or create a Skill, use the pitbox CLI, never copy or delete Skill folders by hand. Preview first, then apply with --yes --expect <plan_ref>; add --brief. Install: pitbox add <owner>/<repo>/<skill> --install <agent>. Skill library (a Source such as owner/repo): pitbox add <owner>/<repo> --install <agent> --brief; if High findings appear, show them once and ask the owner; on yes preview again with --accept-findings and apply that plan. New Skill: write it in the agent skills folder, then pitbox adopt <name> --activate. One project only: pitbox project install <name> (or --source <owner>/<repo>) from the project folder; a new Skill or Source first needs pitbox add and pitbox activate (or activate --source). These tools search the registry and request changes that the owner approves.';
+import {upgradeManifest} from './lib/legacy-manifest.mjs';
+import {mcpSessionReminder} from './lib/plugin-tools.mjs';
+// Sent once per session (budget 300 characters): what the tools read, and where changes go.
+const SERVER_INSTRUCTIONS='Pitbox tools read the registry: active Skill text, install state, drift and Packs. '+
+  'Change Skills through the pitbox CLI or lifecycle_request. Approval and trust model: '+
+  'https://github.com/elmokirk/pitbox/blob/main/docs/site/guide/trust-model.md';
 import {projectBinding,resolveSettings,requireIntegration} from './lib/settings.mjs';
 
+function serverInstructions(client){
+  const reminder=mcpSessionReminder(ROOT,client);
+  return reminder?`${SERVER_INSTRUCTIONS}\n\n${reminder}`:SERVER_INSTRUCTIONS;
+}
+
 const REQUESTS_DIR=ROOT&&path.join(ROOT,'registry','_requests');
-const PROTOCOL='2024-11-05';
+const PITBOX_VERSION=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
+const MODERN_VERSIONS=['2026-07-28'];
+const LEGACY_VERSIONS=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
+const PROTOCOL_KEY='io.modelcontextprotocol/protocolVersion';
+const CAPABILITIES_KEY='io.modelcontextprotocol/clientCapabilities';
+const CLIENT_KEY='io.modelcontextprotocol/clientInfo';
+const SERVER_INFO={name:'pitbox-mcp',version:PITBOX_VERSION};
+const RESULT_META={'io.modelcontextprotocol/serverInfo':SERVER_INFO};
 const KEBAB=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const MAX_REQUEST_BYTES=1024*1024;
 const MAX_PROPOSAL_FILE_BYTES=256*1024;
@@ -59,19 +77,20 @@ const originFields={
 const copyFields={
   copy_id:{type:'string',maxLength:24},
   agents:{type:'array',items:{type:'string',maxLength:64}},
-  library:nullableString(128),
+  bundle:nullableString(128),
   ...originFields,
   matches_canonical:{type:'boolean'}
 };
 const searchFields={
-  library:copyFields.library,
+  bundle:copyFields.bundle,
   ...originFields,
   source_id:{type:'string',maxLength:210},
   source_label:{type:'string',maxLength:210},
   scope:{type:'string',maxLength:8,enum:['global','registry']},
   copies:{type:'array',items:{type:'object',properties:copyFields,required:Object.keys(copyFields),additionalProperties:false}}
 };
-const searchResultSchema={type:'array',items:{type:'object',properties:searchFields,required:Object.keys(searchFields)}};
+// A withheld row (review gate) carries name, state and servable: false only.
+const searchResultSchema={type:'array',items:{type:'object',properties:searchFields,required:['name']}};
 const searchReadCodes=new Set(['legacy-layout','stale-bundle','skill-not-found','workspace-swapping']);
 
 const declaredString=value=>typeof value==='string'&&value.trim()?value:null;
@@ -131,12 +150,12 @@ function searchCopies(name,record,roots,limit){
       const manifestPath=path.join(directory,'skill.yaml');
       let manifest;
       try{
-        if(fs.lstatSync(manifestPath).isFile())manifest=YAML.parse(readBoundedFile(manifestPath,'utf8',directory));
+        if(fs.lstatSync(manifestPath).isFile())manifest=upgradeManifest(YAML.parse(readBoundedFile(manifestPath,'utf8',directory)));
       }catch{manifest=null;}
       copies.set(identity,{
         copy_id:copyId(directory),
         agents:[...agents].sort(),
-        library:limit(manifest?.library,copyFields.library.maxLength),
+        bundle:limit(manifest?.bundle,copyFields.bundle.maxLength),
         ...publicOrigin(manifest?.provenance_meta?.origin_url,url=>limit(url,originFields.origin_url.maxLength)),
         matches_canonical:matches
       });
@@ -158,13 +177,22 @@ function search(query,requestedK=5){
       const invalid=loaded.find(record=>record.manifestError&&searchMatch(query,path.basename(record.relDir))>0);
       if(invalid)throw invalidWorkspaceData('YAML',invalid.relDir+'/skill.yaml');
       const records=loaded.filter(record=>record.manifest?.name);
+      // Review gate: an Inbox or Off Skill is ranked by its name only. An Active, enabled Skill is ranked by its text and
+      // judged after ranking, so a search costs about k gate checks, not one per registry Skill. A hit that fails the gate
+      // is kept only when the query matches its name (name and state only); a hit on its hidden text is dropped, so
+      // search is no oracle for hidden words. Residual: BM25 corpus statistics include hidden text, so `score` of a
+      // servable hit can move; it is rounded to one decimal to keep that signal coarse.
       const docs=records.filter(({manifest})=>['active','inbox'].includes(manifest.lifecycle)).map(record=>{
         const {manifest,skillText}=record;
+        if(manifest.lifecycle!=='active'||manifest.enabled===false)
+          return {record,name:manifest.name,desc:'',labels:[],withheld:servingDecision(ROOT,record)};
         const parsed=parseSkillLoose(skillText);
+        // Invalid frontmatter is ranked by its name only, so an error never names a Skill because of a hidden word.
+        if(!parsed&&hasYamlFrontmatter(skillText))return {record,name:manifest.name,desc:'',labels:[],invalidFrontmatter:true};
         const description=parsed?.frontmatter?.description;
         const labels=manifest.provenance_meta?.labels;
         return {
-          record,name:manifest.name,library:manifest.library,invalidFrontmatter:!parsed&&hasYamlFrontmatter(skillText),
+          record,name:manifest.name,bundle:manifest.bundle,
           desc:typeof description==='string'?description:manifest.description||'',
           labels:Array.isArray(labels)?labels:Array.isArray(manifest.labels)?manifest.labels:[]
         };
@@ -178,16 +206,27 @@ function search(query,requestedK=5){
         }
         return declared;
       };
-      const ranked=rankBM25(docs,query,k);
+      // Servable hits keep their rank; withheld hits (query matches the name) follow, sorted by name, so neither their
+      // presence nor their order depends on hidden text. Gate checks stop once k servable hits are found.
+      const servable=[],withheldHits=[];
+      for(const hit of rankBM25(docs,query,docs.length)){
+        if(!hit.withheld&&servable.length>=k)continue;
+        hit.withheld??=servingDecision(ROOT,hit.record);
+        if(hit.withheld.servable)servable.push(hit);
+        else if(searchMatch(query,hit.name,'')>0)withheldHits.push(hit);
+      }
+      const ranked=gatedOrder([...servable.map(hit=>({row:hit,name:hit.name,servable:true})),
+        ...withheldHits.map(hit=>({row:hit,name:hit.name,servable:false}))],k);
       const roots=ranked.length?copyRoots():new Map();
-      const results=ranked.map(({record,name,library,desc,score,invalidFrontmatter})=>{
+      const results=ranked.map(({record,name,bundle,desc,score,invalidFrontmatter,withheld})=>{
+        if(withheld&&!withheld.servable)return {name,state:withheld.state,servable:false};
         const {manifest}=record;
         const {lifecycle,enabled}=manifest;
         if(invalidFrontmatter)throw invalidSkillFrontmatter(record);
         const copies=searchCopies(name,record,roots,limit);
         return {
           name,version:String(manifest.version),lifecycle,...(enabled!==undefined?{enabled}:{}),
-          library:limit(library,copyFields.library.maxLength),description:desc,score:Number(score.toFixed(4)),
+          bundle:limit(bundle,copyFields.bundle.maxLength),description:desc,score:publicScore(score),
           ...publicOrigin(manifest.provenance_meta?.origin_url,url=>limit(url,originFields.origin_url.maxLength)),
           ...sourceOf(record),scope:copies.some(copy=>copy.matches_canonical)?'global':'registry',copies
         };
@@ -196,7 +235,9 @@ function search(query,requestedK=5){
       const installed=scanHarnessSkills().filter(skill=>searchMatch(query,skill.name,'')>0&&!governed.has(skill.name))
         .map(skill=>({name:skill.name,lifecycle:'ungoverned',installed_in:skill.harnesses}));
       const warnings=installed.length?[{type:'installed-ungoverned',message:'Installed skills are not searchable as governed skills. Use adopt to bring them into the registry.'}]:[];
-      return envelope({command:'search',data:{query,k,results,installed_ungoverned:installed,...readOperationState(ROOT),...(truncated?{truncated:true}:{})},warnings});
+      // The query is not echoed: a reply carries only what the gate let through.
+      return envelope({command:'search',
+        data:{k,results,installed_ungoverned:installed,...readOperationState(ROOT),...(truncated?{truncated:true}:{})},warnings});
     });
   }catch(error){
     if(['invalid-manifest','invalid-frontmatter'].includes(error.code)){
@@ -211,6 +252,39 @@ function search(query,requestedK=5){
       hint:(publicMessage&&error.hint)||'Check workspace access, then retry registry_search.'
     }]});
   }
+}
+
+function queuedLifecycleNote(action,name){
+  if(action!=='sync'&&action!=='activate')return '';
+  try{
+    return withWorkspaceRead(ROOT,()=>{
+      const record=loadWorkspace(ROOT,{withBundleHashes:false}).find(entry=>entry.manifest?.name===name);
+      if(!record)return '';
+      const {state}=servingDecision(ROOT,record);
+      if(action==='sync'&&state==='inbox'){
+        return 'Skill is in the Inbox. The owner reviews findings and activates it before approving sync. ';
+      }
+      if(action==='sync'&&state==='off')return 'Skill is Off. The owner reviews activation before approving sync. ';
+      let undecided=state==='high-undecided';
+      if(['scan-stale','scan-missing'].includes(state)||(action==='activate'&&['inbox','off'].includes(state))){
+        try{assertAcceptedFindings(record.dir,name,{workspaceRoot:ROOT});}
+        catch(error){undecided=error.code==='scan-high';}
+      }
+      return undecided?"High findings await the owner's review and decision in a terminal. ":'';
+    });
+  }catch{return '';}
+}
+
+// A request whose state already holds could never be approved; answer instead of queueing it.
+const ALREADY_ACTIVE='Already active: installing it for an agent is action "sync" with targets.';
+function stateHolds(action,name){
+  if(action!=='activate')return false;
+  try{
+    return withWorkspaceRead(ROOT,()=>{
+      const manifest=loadWorkspace(ROOT,{withBundleHashes:false}).find(entry=>entry.manifest?.name===name)?.manifest;
+      return manifest?.lifecycle==='active'&&manifest.enabled!==false;
+    });
+  }catch{return false;}
 }
 
 function lifecycleRequest({skill,action,source,reason='',targets=[],agent='mcp-agent'}={},settings){
@@ -229,9 +303,11 @@ function lifecycleRequest({skill,action,source,reason='',targets=[],agent='mcp-a
   if(unknown.length)throw unsupportedTarget(unknown);
   if(action==='unsync'&&!targets.length)return {error:'unsync requires explicit targets; ask the agent to re-request with targets'};
   if(typeof agent!=='string'||agent.length>64||!KEBAB.test(agent))return {error:'agent must be a kebab-case name (max 64 chars)'};
+  if(stateHolds(action,skill))return {queued:false,note:ALREADY_ACTIVE};
   const lock=acquireLock(path.join(ROOT,'registry','request-queue.lock'));
   if(lock.code==='lock-io')throw Object.assign(new Error(lock.reason),{code:lock.code});
   if(lock.locked)return {queued:false,error:'request queue busy',retry:'retry shortly'};
+  let id;
   try{
     const day=new Date().toISOString().slice(0,10);
     fs.mkdirSync(REQUESTS_DIR,{recursive:true});
@@ -249,15 +325,16 @@ function lifecycleRequest({skill,action,source,reason='',targets=[],agent='mcp-a
     }
     if(today>=global||agentToday>=perAgent)return {queued:false,error:`rate limit: request daily cap reached (${perAgent} per agent, ${global} globally)`,retry:'tomorrow or ask the owner to review preferences.requests'};
     if(pending>=50)return {queued:false,error:'pending request cap (50) reached',retry:'ask the owner to review pending requests'};
-    const id=`req-${day}-${agent}-${randomUUID()}`;
+    id=`req-${day}-${agent}-${randomUUID()}`;
     const req={id,requested_at:new Date().toISOString(),skill,action,...(action==='install-source'?{source:skill}:{}),reason,targets:[...new Set(targets)],requested_by:agent,actor:requestActor,status:'pending',machine:machineName()};
     atomicWriteFile(path.join(REQUESTS_DIR,id+'.json'),JSON.stringify(req,null,2));
-    return {queued:true,request_id:id,note:`Request ${id} queued for human approval - the workspace owner approves via UI or CLI. No mutation performed. Check later with request_status {id: "${id}"}.`};
   }finally{lock.release();}
+  const blocker=queuedLifecycleNote(action,skill);
+  return {queued:true,request_id:id,note:`${blocker}Queued for owner review. Check later with request_status {id: "${id}"}.`};
 }
 
 // ponytail: offset paging keeps large workspaces under agent tool-output limits; add a cursor if lists start changing mid-read.
-const pageArgs={limit:{type:'number',description:'page size, 1-200'},offset:{type:'number',description:'skip this many Skills; use next_offset from the previous page'}};
+const pageArgs={limit:{type:'number'},offset:{type:'number'}};
 function page(list,a,size){
   const offset=Math.max(0,Number(a?.offset)||0),limit=Math.min(200,Math.max(1,Number(a?.limit)||size));
   const next=offset+limit<list.length?offset+limit:undefined;
@@ -286,39 +363,53 @@ function registryStatus(a){
         hint:'Ask the workspace owner to repair the file and run pitbox validate.'}:failure;
     });
     const {hint,...freshness}=status.freshness;
-    const {items:skillPage,paging}=page(skills,a,100);
-    return {generated:j.generated,total:skills.length,skills:skillPage,...(paging.returned<skills.length&&{paging}),tag_vocabulary:j.tag_vocabulary||tagVocabulary(j.skills||[]),load_failures:{...failures,items},...freshness,...operations,
+    const {items:rows,paging}=page(skills,a,100);
+    // Review gate: a row of a non-servable Skill keeps its name and install state, never its description or metadata.
+    const records=new Map(loadWorkspace(ROOT,{withBundleHashes:false}).map(record=>[record.manifest?.name,record]));
+    const rawLabels=name=>{const meta=records.get(name)?.manifest;return meta?.provenance_meta?.labels??meta?.labels??[];};
+    // One batch decision for the page (the scan state is read once); a name the workspace does not hold is judged alone.
+    const known=rows.map(row=>records.get(row.name)).filter(Boolean),decisions=servingDecisions(ROOT,known);
+    const batch=new Map(known.map((record,i)=>[record,decisions[i]]));
+    const skillPage=rows.map(row=>{
+      const decision=records.has(row.name)?batch.get(records.get(row.name)):servingDecision(ROOT,row.name);
+      return decision.servable?{...row,labels:normalizeLabels(rawLabels(row.name))}
+        :{name:row.name,state:decision.state,servable:false,installed_in:row.installed_in};
+    });
+    // Labels are Skill text: the vocabulary and the spelling of each label come only from the servable rows of this
+    // page (install-status normalizes against every Skill; request K-E9).
+    const tag_vocabulary=tagVocabulary(skillPage.filter(row=>row.servable!==false));
+    for(const row of skillPage)if(row.servable!==false)row.labels=normalizeLabels(row.labels,tag_vocabulary);
+    return {generated:j.generated,total:skills.length,skills:skillPage,...(paging.returned<skills.length&&{paging}),tag_vocabulary,
+      load_failures:{...failures,items},...freshness,...operations,
       ...(busy?{notice,operation_running:true,current_operation:redactErrorText(busy.current_operation),
         stale:true,snapshot_age:Math.max(0,Date.now()-Date.parse(j.generated))}:hint?{hint}:{})};
   }catch(e){return {error:e.message};}
 }
 
-function lookupSkill(name){
+function lookupSkill({name,full,file}){
   if(!SKILL_NAME_PATTERN.test(name)){
     const diagnostic=selectionDiagnostic(false);
     return {error:diagnostic.message,...diagnostic};
   }
   try{
     return withWorkspaceRead(ROOT,()=>{
-      const detail=skillDetail(ROOT,name);
+      const records=loadWorkspace(ROOT,{withBundleHashes:false});
+      const detail=skillDetail(ROOT,name,{full,file,records});
       const missing=detail.error==='unknown skill: '+name;
-      const excerpt=detail.skill_md_excerpt||'';
-      if(missing||FRONTMATTER_START.test(excerpt)&&!parseSkillLoose(excerpt)){
-        const records=loadWorkspace(ROOT,{withBundleHashes:false});
-        const invalid=records.find(record=>record.manifestError&&path.basename(record.relDir)===name);
-        if(missing&&invalid)throw invalidWorkspaceData('YAML',invalid.relDir+'/skill.yaml');
-        const record=records.find(record=>record.relDir===detail.path);
-        if(record&&hasYamlFrontmatter(record.skillText)&&!parseSkillLoose(record.skillText))throw invalidSkillFrontmatter(record);
-      }
+      // Broken files are reported by path for every Skill, servable or not; the error never carries Skill text.
+      const invalid=records.find(record=>record.manifestError&&path.basename(record.relDir)===name);
+      if(missing&&invalid)throw invalidWorkspaceData('YAML',invalid.relDir+'/skill.yaml');
+      const record=records.find(record=>record.manifest?.name===name);
+      if(record&&hasYamlFrontmatter(record.skillText)&&!parseSkillLoose(record.skillText))throw invalidSkillFrontmatter(record);
       if(missing)return {
         error:`No Skill named ${name}.`,
-        code:'skill-not-found',
+        code:'skill-not-found',name,state:'unknown',
         hint:'Call registry_search to find the exact name.'
       };
       return {...detail,...readOperationState(ROOT)};
     },name);
   }catch(error){
-    if(['invalid-manifest','invalid-frontmatter','skill-swapping'].includes(error.code))throw error;
+    if(['invalid-manifest','invalid-frontmatter','skill-swapping','legacy-layout'].includes(error.code))throw error;
     return {error:error.message,cause:error,stale:true,source:'live',
       hint:'Check the Skill name and ask the owner to check the workspace files, then retry.'};
   }
@@ -387,7 +478,9 @@ function requestStatus({id}={},settings){
     const ttlDays=request.kind==='propose_skill'?settings['preferences.propose.ttl_days'].value:7;
     if(status==='pending'&&(Number.isFinite(expiry)?expiry<=Date.now():staleness(request,Date.now(),ttlDays).stale))status='expired';
     const reason=String(request.decision_reason||'');
-    const completed=requestCompleted(request,ROOT);
+    // Approving applies the change in one step; the request file records the outcome (completed, result).
+    const result=typeof request.result==='string'?request.result:null;
+    const completed=request.completed===true||requestCompleted(request,ROOT);
     const done=request.action==='install-source'?`${request.installed?.length??0} Skills from ${request.skill} are installed in ${request.targets.join(', ')}.`
       :request.action==='activate'?`${request.skill} is active.`
       :request.action==='deactivate'?`${request.skill} is Off.`
@@ -398,8 +491,10 @@ function requestStatus({id}={},settings){
       :status==='expired'?'Expired; ask the owner whether a new request is needed.'
       :completed?`Approved and done: ${done}`
       :request.action==='propose'?'Approved; proposal files were applied. Ask the owner about activation or installation.'
-      :'Approved; ask the owner to review and run the approved action. Approval alone does not install or remove a Skill.';
-    return {id,kind:request.kind||'lifecycle_request',action:request.action,skill:request.skill,status,completed,decided_at:request.decided_at||null,reason,request_reason:String(request.reason||''),next_step};
+      :`Approved, but the change is not in place now${result?` (result: ${result})`:''}. `
+        +`Ask the owner to check pitbox requests show ${id}.`;
+    return {id,kind:request.kind||'lifecycle_request',action:request.action,skill:request.skill,status,completed,
+      ...(result?{result}:{}),decided_at:request.decided_at||null,reason,request_reason:String(request.reason||''),next_step};
   }catch(error){
     if(error.code==='invalid-manifest')throw error;
     return {error:'The request file for id is unavailable.',cause:error};
@@ -407,16 +502,52 @@ function requestStatus({id}={},settings){
 }
 
 const TOOLS=[
-  {name:'registry_status',description:'Use when you need the workspace overview or want to follow a running operation. Returns Skill lifecycle and installation state, plus current and last operations. During a write, check `notice` and `stale`. Returns up to 100 Skills per page; follow paging.next_offset for more. Next, call skill_detail to inspect one Skill.',inputSchema:{type:'object',additionalProperties:false,properties:{name:{type:'string',maxLength:100,description:'optional skill name or substring filter'},...pageArgs},required:[]},handler:registryStatus},
-  {name:'registry_search',description:'Find Skills by name or keyword. Start here. Use when you need to discover a Skill. Returns ranked matches with their declared sources and verified global copies. Next, pass a matching name to skill_detail.',inputSchema:{type:'object',additionalProperties:false,properties:{query:{type:'string',maxLength:1024},k:{type:'number',default:5}},required:['query']},resultSchema:searchResultSchema,handler:a=>search(a.query,a.k||5)},
-  {name:'skill_detail',description:'Use when you know the name of the Skill you want to inspect. Returns its current metadata and the first 4000 characters of SKILL.md, for files up to 1 MiB. Next, use lifecycle_request if you need to ask the owner for a change.',inputSchema:{type:'object',additionalProperties:false,properties:{name:{type:'string',maxLength:100}},required:['name']},handler:a=>lookupSkill(a.name)},
-  {name:'lifecycle_request',description:'Use when you want to ask the owner to activate, deactivate, sync, unsync or remove a Skill (remove deletes it from the workspace after review), or to install a published Pack or any GitHub Skill library (action install-source with source owner/repo and targets). Supply explicit targets for unsync and install-source. The owner reviews High findings at approval; a request never accepts them. Returns an ID for the queued request. Next, call request_status with that ID to check the decision.',inputSchema:{type:'object',additionalProperties:false,properties:{skill:{type:'string',maxLength:100},action:{type:'string',enum:['activate','deactivate','sync','unsync','remove','install-source']},source:{type:'string',maxLength:200,description:'install-source only: GitHub owner/repo or https://github.com/owner/repo'},targets:{type:'array',items:{type:'string',maxLength:100},description:'Install target IDs: claude-code, agents, pi, opencode, cursor (Grok Build; grok-build is an alias), or codex (alias for agents); required for unsync'},agent:{type:'string',description:'unauthenticated kebab-case label; defaults to mcp-agent'},reason:{type:'string'}},required:['action']},handler:lifecycleRequest},
-  {name:'propose_skill',description:'Use when you want the owner to review a Skill draft. Include SKILL.md in files and an agent label. Returns an ID for the queued draft. Next, call request_status with that ID to check the decision.',inputSchema:{type:'object',additionalProperties:false,properties:{name:{type:'string',maxLength:100,description:'proposed skill name (kebab-case)'},description:{type:'string',description:'SKILL.md description text'},files:{type:'array',items:{type:'object',additionalProperties:false,properties:{path:{type:'string'},content:{type:'string'}},required:['path','content']},description:'[{path,content}] - SKILL.md required'},questions:{type:'array',items:{type:'object',additionalProperties:false,properties:{q:{type:'string'}},required:['q']},description:'[{q}] clarifying questions for the owner'},reason:{type:'string'},agent:{type:'string',description:'an unauthenticated kebab-case label, not proof of identity'}},required:['name','description','agent']},handler:proposeSkill},
-  {name:'drift_report',description:'Use when you want to check installation differences. Returns the last audit, including agent installation state, versions and reasons for invalid entries, up to 50 Skills per page. To list only outdated, differing or invalid installations, pass drifted_only: true; follow paging.next_offset for more. Next, follow the audit hint if you need current results.',inputSchema:{type:'object',additionalProperties:false,properties:{name:{type:'string',maxLength:100,description:'optional skill name or substring filter'},drifted_only:{type:'boolean',description:'only Skills with a version or content difference or an invalid installation'},...pageArgs},required:[]},handler:driftReport},
-  {name:'pack_list',description:'Use when you want to see which Packs are defined. Returns Pack names, members and the store revision. Next, ask the owner to review an export using the Pitbox CLI if you need to share a Pack.',inputSchema:{type:'object',additionalProperties:false,properties:{},required:[]},handler:packList},
-  {name:'request_status',description:'Use when you have an ID from lifecycle_request or propose_skill. Returns the owner decision, whether the requested change is complete and the next step. Next, follow the guidance in next_step.',inputSchema:{type:'object',additionalProperties:false,properties:{id:{type:'string',maxLength:128,description:'Request ID returned by lifecycle_request or propose_skill'}},required:['id']},handler:requestStatus}
+  {name:'registry_status',
+    description:'Lifecycle and install state of every Skill, plus running and last operations. 100 per page; follow '+
+      'paging.next_offset.',
+        inputSchema:{type:'object',additionalProperties:false,properties:{name:{type:'string',maxLength:100},...pageArgs},required:[]},
+          handler:registryStatus},
+  {name:'registry_search',
+    description:'Find Skills by name or keyword. Skills withheld by the scan gate return name and state only.',
+      inputSchema:{type:'object',additionalProperties:false,
+        properties:{query:{type:'string',maxLength:1024},k:{type:'number',default:5}},required:['query']},
+          resultSchema:searchResultSchema,handler:a=>search(a.query,a.k||5)},
+  {name:'skill_detail',description:'Read an active Skill without installing it: an excerpt, full: true for SKILL.md and files, or '+
+    'file for one file. Others: name and state.',
+      inputSchema:{type:'object',additionalProperties:false,
+        properties:{name:{type:'string',maxLength:100},full:{type:'boolean'},
+          file:{type:'string',maxLength:1024,description:'path from files'}},required:['name']},handler:lookupSkill},
+  {name:'lifecycle_request',
+    description:'Ask the owner to activate, deactivate, sync, unsync or remove a Skill, or to install-source a GitHub repo (source, '+
+      'targets). Install for an agent: sync. Approval applies it. Returns a request ID.',
+        inputSchema:{type:'object',additionalProperties:false,
+          properties:{skill:{type:'string',maxLength:100},
+            action:{type:'string',enum:['activate','deactivate','sync','unsync','remove','install-source']},
+              source:{type:'string',maxLength:200,description:'owner/repo'},
+              targets:{type:'array',items:{type:'string',maxLength:100},
+                description:'claude-code, agents (= codex), pi, opencode, cursor (= Grok Build)'},
+              agent:{type:'string',description:'your own label, not a target'},reason:{type:'string'}},required:['action']},
+    handler:lifecycleRequest},
+  {name:'propose_skill',description:'Queue a Skill draft (files with SKILL.md) for the owner to review. Returns a request ID.',
+    inputSchema:{type:'object',additionalProperties:false,
+      properties:{name:{type:'string',maxLength:100},description:{type:'string'},
+        files:{type:'array',items:{type:'object',additionalProperties:false,properties:{path:{type:'string'},content:{type:'string'}},
+          required:['path','content']}},
+        questions:{type:'array',items:{type:'object',additionalProperties:false,properties:{q:{type:'string'}},required:['q']}},
+        reason:{type:'string'},agent:{type:'string',description:'kebab-case label, not verified'}},required:['name','description','agent']},
+    handler:proposeSkill},
+  {name:'drift_report',description:'Last harness audit: install state and drift per agent folder. drifted_only: true filters; 50 per '+
+    'page.',inputSchema:{type:'object',additionalProperties:false,
+      properties:{name:{type:'string',maxLength:100},drifted_only:{type:'boolean'},
+      ...pageArgs},required:[]},handler:driftReport},
+  {name:'pack_list',description:'List the defined Packs with their members and store revision.',
+    inputSchema:{type:'object',additionalProperties:false,properties:{},required:[]},handler:packList},
+  {name:'request_status',description:'Decision, completion and next step of a request ID from lifecycle_request or propose_skill.',
+    inputSchema:{type:'object',additionalProperties:false,properties:{id:{type:'string',maxLength:128}},required:['id']},
+      handler:requestStatus}
 ];
 
+const SKILL_TEXT_FIELDS=['skill_md_excerpt','skill_md','content'];
 const machineName=()=>os.hostname();
 
 // Governance trail shared with pitbox (JSONL); a failed append must never fail the tool call.
@@ -539,7 +670,10 @@ function argumentIssue(value,schema,field='arguments'){
     }
     for(const key of Object.keys(value)){
       if(!Object.hasOwn(schema.properties,key)){
-        if(schema.additionalProperties===false)return `${field} contains an unsupported field`;
+        // The unknown name is client input and is not echoed; the allowed names are.
+        if(schema.additionalProperties===false){
+          return `${field} contains an unsupported field. Allowed: ${Object.keys(schema.properties).join(', ')||'none'}`;
+        }
         continue;
       }
       const issue=argumentIssue(value[key],schema.properties[key],`${field}.${key}`);
@@ -613,29 +747,62 @@ function publicToolError(error,name){
   };
 }
 
+const isObject=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+const isRpcId=value=>typeof value==='string'||Number.isInteger(value);
+
+function frameError(code,message,id){
+  return {jsonrpc:'2.0',id:isRpcId(id)?id:modernFraming?undefined:null,error:{code,message}};
+}
+
 function handle(msg){
-  if(!msg||typeof msg!=='object'||Array.isArray(msg))return {jsonrpc:'2.0',id:null,error:{code:-32600,message:'invalid request'}};
-  const {id}=msg;
-  const reply=(result)=>({jsonrpc:'2.0',id,result});
+  if(!isObject(msg))return frameError(-32600,'invalid request');
+  const {id,method}=msg;
+  if(id===undefined&&typeof method==='string')return null;
+  const meta=msg.params?._meta;
+  const modern=method==='server/discover'||
+    (isObject(meta)&&[PROTOCOL_KEY,CAPABILITIES_KEY,CLIENT_KEY].some(key=>Object.hasOwn(meta,key)));
+  if(modern)modernFraming=true;
+  if(typeof method!=='string')return frameError(-32600,'invalid request',id);
+  // Only legacy traffic can omit per-request metadata. Keep pre-handshake legacy calls
+  // compatible until the client identifies itself as modern.
+  const missingModernMetadata=!modern&&modernFraming&&initializedClient===undefined&&method!=='initialize';
+  if((modern||missingModernMetadata)&&!isRpcId(id))return frameError(-32600,'invalid request');
   const replyErr=(code,message,data)=>({jsonrpc:'2.0',id,error:{code,message:redactErrorText(message),...(data?{data}:{})}});
-  // MODERN era (2026-07-28): stateless, per-request _meta, server/discover mandatory.
-  if(msg.method==='server/discover'){
-    return reply({resultType:'complete',supportedVersions:['2026-07-28'],capabilities:{tools:{}},_meta:{'io.modelcontextprotocol/serverInfo':{name:'pitbox-mcp',version:'0.1.0'}},instructions:SERVER_INSTRUCTIONS,ttlMs:3600000});
+  if(missingModernMetadata)return replyErr(-32602,'Missing or invalid request metadata.');
+  modernFraming=modern;
+  if(modern){
+    const requested=meta?.[PROTOCOL_KEY];
+    if(typeof requested!=='string'||!isObject(meta?.[CAPABILITIES_KEY])){
+      return replyErr(-32602,'Modern requests require a protocol version and client capabilities in _meta.');
+    }
+    if(!MODERN_VERSIONS.includes(requested)){
+      return replyErr(-32022,'Unsupported protocol version',{supported:MODERN_VERSIONS,requested});
+    }
+    const client=meta[CLIENT_KEY];
+    if(client!==undefined&&(!isObject(client)||typeof client.name!=='string'||typeof client.version!=='string')){
+      return replyErr(-32602,'Client information requires a name and version.');
+    }
+    if(['initialize','ping','logging/setLevel','notifications/initialized','notifications/roots/list_changed'].includes(msg.method)){
+      return replyErr(-32601,'The JSON-RPC method is not supported.');
+    }
   }
-  // Modern requests carry per-request version in _meta; unsupported version -> -32022 with supported list.
-  const modernVersion=msg.params?._meta?.['io.modelcontextprotocol/protocolVersion'];
-  if(modernVersion&&modernVersion!=='2026-07-28'){
-    return replyErr(-32022,'Unsupported protocol version',{supported:['2026-07-28']});
+  const reply=(result)=>({jsonrpc:'2.0',id,result:modern?{...result,resultType:'complete',_meta:RESULT_META}:result});
+  if(msg.method==='server/discover'){
+    return reply({supportedVersions:MODERN_VERSIONS,capabilities:{tools:{}},instructions:serverInstructions(meta[CLIENT_KEY]?.name),
+      ttlMs:60000,cacheScope:'private'});
   }
   // LEGACY era (initialize handshake, <= 2025-11-25): echo the client-requested version if supported.
   if(msg.method==='initialize'){
     initializedClient=msg.params?.clientInfo?.name||'';
     const requested=msg.params?.protocolVersion;
-    const supported=['2025-11-25','2025-06-18','2025-03-26','2024-11-05'];
-    return reply({protocolVersion:requested?(supported.includes(requested)?requested:supported[0]):PROTOCOL,capabilities:{tools:{}},serverInfo:{name:'pitbox-mcp',version:'0.1.0'},instructions:SERVER_INSTRUCTIONS});
+    const protocolVersion=requested?(LEGACY_VERSIONS.includes(requested)?requested:LEGACY_VERSIONS[0]):LEGACY_VERSIONS.at(-1);
+    return reply({protocolVersion,capabilities:{tools:{}},serverInfo:SERVER_INFO,instructions:serverInstructions(initializedClient)});
   }
   if(msg.method==='notifications/initialized')return null;
-  if(msg.method==='tools/list')return reply({tools:TOOLS.map(t=>({name:t.name,description:t.description,inputSchema:t.inputSchema}))});
+  if(msg.method==='tools/list'){
+    const tools=TOOLS.map(({name,description,inputSchema})=>({name,description,inputSchema}));
+    return reply(modern?{tools,ttlMs:300000,cacheScope:'public'}:{tools});
+  }
   if(msg.method==='tools/call'){
     const {name,arguments:args={}}=msg.params||{};
     const toolResult=(payload,isError=false)=>reply({
@@ -647,9 +814,13 @@ function handle(msg){
       const {queued,retry,stale,source}=error;
       const legacyMessage=details.code==='workspace-io-error'&&error.cause?.code==='ENOENT'
         ?redactErrorText(error.error):details.message;
-      return toolResult({error:legacyMessage,queued,retry:retry&&redactErrorText(retry),stale,source,...details},true);
+      const subject=typeof error.state==='string'?{name:error.name,state:error.state}:{};
+      return toolResult({error:legacyMessage,queued,retry:retry&&redactErrorText(retry),stale,source,...subject,...details},true);
     };
-    if(name==='sync_request')return toolError({code:'tool-retired',message:'The sync_request tool has been retired.',hint:'Call lifecycle_request with action: "sync".'});
+    if(!modern&&name==='sync_request'){
+      return toolError({code:'tool-retired',message:'The sync_request tool has been retired.',
+        hint:'Call lifecycle_request with action: "sync".'});
+    }
     const tool=TOOLS.find(t=>t.name===name);
     if(!tool)return replyErr(-32602,'The tool name is not advertised.',{hint:'Refresh tools/list and call an advertised tool.'});
     const issue=argumentIssue(args,tool.inputSchema);
@@ -672,8 +843,8 @@ function handle(msg){
       ?'PITBOX_ROOT does not point to a Pitbox workspace. Run pitbox init <workspace path> to make an existing workspace the default, or to create one.'
       :'No Pitbox workspace found. Run pitbox init <workspace path> to make an existing workspace the default, or to create one.',{code:'no-workspace',hint:'Run pitbox init <workspace path> to make an existing workspace the default, or to create one.'});
     try{
-      const meta=msg.params?._meta;
-      requestActor=resolveActor({client:meta?.['io.modelcontextprotocol/clientInfo']?.name??meta?.clientInfo?.name??(modernVersion?'':initializedClient)});
+      const client=modern?meta[CLIENT_KEY]?.name:meta?.clientInfo?.name??initializedClient;
+      requestActor=resolveActor({client:client??''});
       const res=tool.handler(args,settings.effective);
       if(res.error)return toolError(res);
       if(res.ok===false){
@@ -685,9 +856,11 @@ function handle(msg){
         const issue=argumentIssue(res.data?.results,tool.resultSchema,'results');
         if(issue)return toolError({code:'unexpected-envelope',message:`${name} ${issue}.`,hint:`Check the Pitbox version and retry ${name}.`});
       }
-      const {skill_md_excerpt,...fields}=res;
+      // Skill text keeps documented example paths; every other field is redacted as usual.
+      const fields={...res},text={};
+      for(const key of SKILL_TEXT_FIELDS)if(fields[key]!==undefined){text[key]=fields[key];delete fields[key];}
       const safe=redact(fields,{root:ROOT});
-      if(skill_md_excerpt!==undefined)safe.skill_md_excerpt=redact(skill_md_excerpt,{root:ROOT,keepDefaultWorkspaceExample:true});
+      for(const [key,value] of Object.entries(text))safe[key]=redact(value,{root:ROOT,keepDefaultWorkspaceExample:true});
       const payload=()=>({content:[{type:'text',text:JSON.stringify(safe)}]});
       let result=payload();
       if(name==='registry_search'){
@@ -705,7 +878,7 @@ function handle(msg){
     }catch(e){return toolError(e);}
   }
   if(msg.method==='ping')return reply({});
-  if(String(msg.method||'').startsWith('notifications/'))return null;
+  if(!modern&&String(msg.method||'').startsWith('notifications/'))return null;
   return replyErr(-32601,'The JSON-RPC method is not supported.');
 }
 
@@ -719,7 +892,7 @@ process.stdin.on('data',chunk=>{
     if(!draining){
       bytes+=Buffer.byteLength(segment,'utf8');
       if(bytes>MAX_REQUEST_BYTES){
-        process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32600,message:'request too large'}})+'\n');
+        process.stdout.write(JSON.stringify(frameError(-32600,'request too large'))+'\n');
         buf='';draining=true;
       }else buf+=segment;
     }
@@ -728,7 +901,7 @@ process.stdin.on('data',chunk=>{
     const discard=draining;draining=false;start=newline+1;
     if(discard||!line)continue;
     let msg;
-    try{msg=JSON.parse(line);}catch{process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:null,error:{code:-32700,message:'parse error'}})+'\n');continue;}
+    try{msg=JSON.parse(line);}catch{process.stdout.write(JSON.stringify(frameError(-32700,'parse error'))+'\n');continue;}
     const res=handle(msg);
     if(res)process.stdout.write(JSON.stringify(res)+'\n');
   }

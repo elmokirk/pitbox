@@ -37,6 +37,10 @@ delimiters are rejected. Local paths containing URL delimiters are recorded as
 encoded file URLs. See [credential errors](./troubleshooting.md#source-url-contains-credentials-url-credentials)
 and [invalid source URLs](./troubleshooting.md#invalid-source-url-url-other).
 
+## Adopted installer entries
+
+When you adopt a copy that another installer manages and its bytes match the hash that installer recorded, the Skill's provenance gets `adopted_installer`: a fingerprint of the verified installer entry and the agent folders that adoption covered. It records no local path. `sync` then refreshes the copy locally and keeps the other installer's lock entry; see [Installer updates](../how-to/installer-updates.md).
+
 ## Source key
 
 Every intake writes `provenance_meta.source_id`. Skills from one Source share one key, so you can find everything that one import brought in. To look up a key, run `pitbox registry report --json` when the workspace is idle and read the row in `registry/install-status.json`, or use MCP `skill_detail`. Both return the key with a display `source_label`. Neither field ever contains a local path.

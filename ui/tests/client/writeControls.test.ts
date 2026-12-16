@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 
 const app = new URL('../../app/', import.meta.url)
 const writeLabel = /^(Add .+ to Inbox|Apply these files|Activate |Bring (?:installed Skills|this copy)|Check (?:again|for updates|sources)|Confirm|Create pack|Edit (?:file|tags|Description)|Install (?:this Pack|workspace version)|Keep this installed version|Manage in agents|Reject request|Remove through Manage in agents|Restore previous agents|Review (?:activation|all |approval|changes|denial|import|installation|new pack|save|selected Skills)|Turn (?:on|off)|Update & sync Active|Upload and review|Yes, review agent updates)/
-const writeHandler = /\b(?:action\.(?:execute|preview)|activateCleanInbox|activateLibrary|activateSelected|reviewDeletion|openImport|rolloutEdit|restoreAgents)\b/
+const writeHandler = /\b(?:action\.(?:execute|preview)|activateCleanInbox|activateSelected|reviewDeletion|openImport|rolloutEdit|restoreAgents)\b/
 
 it('guards the inventory of workspace write buttons with the shared busy tooltip', () => {
   const controls: string[] = []

@@ -2,7 +2,8 @@ import {loadWorkspace,validateWorkspace} from './workspace.mjs';
 import {withWorkspaceRead} from './concurrency.mjs';
 import {scanHarnessInstallations} from './harness-paths.mjs';
 import {normalizeLabels,tagVocabulary} from './labels.mjs';
-import {isLegacyInstallId,isUnusableInstall,parseSkillLoose} from './cli/core.mjs';
+import {isLegacyInstallId,parseSkillLoose} from './cli/core.mjs';
+import {probeInstalledCopy} from './drift.mjs';
 import {redact} from './redact.mjs';
 import {sourceOf} from './source-id.mjs';
 import path from 'node:path';
@@ -69,14 +70,20 @@ function readInstallStatus(root,includeSkillText){
   const records=loadWorkspace(root,{withBundleHashes:false});
   const validation=validateWorkspace(root,records,{enforceBaseline:false});
   const installed=scanHarnessInstallations();
+  const validity=new Map();
   const skills=records.filter(record=>record.manifest?.name).sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name)).map(record=>{
     const m=record.manifest,meta=m.provenance_meta,installation=installed.get(m.name);
     const targets=Object.keys(installation?.perHarness||{});
-    const usable=id=>!isUnusableInstall(installation.perHarness[id].kind);
+    const usable=id=>{
+      const copy=installation.perHarness[id];
+      if(!copy.realpath||copy.kind==='broken'||copy.kind==='invalid')return false;
+      if(!validity.has(copy.realpath))validity.set(copy.realpath,!probeInstalledCopy(copy).reason);
+      return validity.get(copy.realpath);
+    };
     const description=parseSkillLoose(record.skillText)?.frontmatter?.description;
     return {
       name:m.name,description:typeof description==='string'?description:(m.description||''),version:String(m.version),
-      author:m.author,category:m.category,library:m.library,lifecycle:m.lifecycle,
+      author:m.author,category:m.category,bundle:m.bundle,lifecycle:m.lifecycle,
       ...(m.enabled!==undefined?{enabled:m.enabled}:{}),
       publication:m.publication,artifact_type:m.artifact_type,path:record.relDir,
       installed_in:targets.filter(id=>!isLegacyInstallId(id)&&usable(id)),

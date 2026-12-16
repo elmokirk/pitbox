@@ -43,7 +43,12 @@ function fixture({unsafe=false,library=false}={}){
   fs.writeFileSync(hook,`
 import fs from 'node:fs';import path from 'node:path';import cp from 'node:child_process';
 import readline from 'node:readline/promises';import {createHash} from 'node:crypto';import {syncBuiltinESMExports} from 'node:module';
-const read=fs.readFileSync,remove=fs.rmSync,spawn=cp.spawnSync,clones=new Set();
+import {pathToFileURL} from 'node:url';
+// Inject through the product's fs-safe module, the same instance the CLI loads.
+const main=process.argv[1]&&fs.existsSync(process.argv[1])?fs.realpathSync(process.argv[1]):'';
+const safe=/skillctl\\.mjs$/.test(main)
+  ?(await import(pathToFileURL(path.join(path.dirname(main),'lib','fs-safe.mjs')).href)).fsSafeHooks:null;
+const read=fs.readFileSync,spawn=cp.spawnSync,clones=new Set();
 const log=event=>fs.appendFileSync(process.env.BOUNDARY_TRACE,JSON.stringify(event)+'\\n');
 function fingerprint(dir){
   const rows=[];
@@ -76,10 +81,13 @@ cp.spawnSync=function(command,args,options){
   }
   return result;
 };
-fs.rmSync=function(dir,...args){
-  if(clones.delete(dir))log({type:'clone-after',dir,bytes:fingerprint(dir)});
-  return remove(dir,...args);
-};
+if(safe){
+  const remove=safe.removePath;
+  safe.removePath=function(dir,...args){
+    if(clones.delete(dir))log({type:'clone-after',dir,bytes:fingerprint(dir)});
+    return remove(dir,...args);
+  };
+}
 if(process.env.BOUNDARY_CANCEL){
   Object.defineProperty(process.stdin,'isTTY',{value:true});
   readline.createInterface=()=>({question:async question=>{log({type:'question',question});return question.startsWith('Choice')?'2':question.startsWith('Prefix')?'fixture':'n';},close(){}});

@@ -136,6 +136,18 @@ it('hides paths and URL credentials without decoding benign text', async () => {
   }
 });
 
+// A folder named like a credential is a path segment, not an assignment: the reason stays readable (plan 0.1.1).
+it('keeps a reason that names a folder called secret or token readable and still masks the assignment', async () => {
+  const {redact} = await import('../scripts/lib/redact.mjs');
+  for (const name of ['secret', 'token', 'password']) {
+    for (const reason of [`skills/inbox/knowledge/${name}: missing required dependency x`, String.raw`skills\active\${name}: gone`]) {
+      expect(redact(reason, {keepLocalPaths: true})).toBe(reason);
+    }
+    expect(redact(`${name}: CANARY`)).not.toContain('CANARY');
+    expect(redact(`note ${name}=CANARY`)).not.toContain('CANARY');
+  }
+});
+
 it('covers success and rejected input for all advertised MCP tools over stdio', () => {
   fixture.apply(['pack', 'create', 'mcp-fixture-pack', '--members', 'sample-skill']);
   fixture.run(['harness', 'audit']);
@@ -174,9 +186,9 @@ it('covers success and rejected input for all advertised MCP tools over stdio', 
     "  const result = nextLoad(url, context);",
     "  if (!url.endsWith('/scripts/mcp-server.mjs')) return result;",
     "  const source = String(result.source);",
-    "  const seam = 'const {skill_md_excerpt,...fields}=res;';",
+    "  const seam = 'const fields={...res},text={};';",
     "  if (!source.includes(seam)) throw new Error('MCP output fixture could not seed results');",
-    "  return {...result, source: source.replace(seam, fixtureSource + 'const {skill_md_excerpt,...fields}=seedOutput(res,canary);')};",
+    "  return {...result, source: source.replace(seam, fixtureSource + 'const fields={...seedOutput(res,canary)},text={};')};",
     "}});"
   ].join('\n'));
   const options = fixture.env.NODE_OPTIONS;
@@ -294,13 +306,18 @@ it('keeps the local sync restore path and masks credentials in its cause', () =>
   fs.writeFileSync(path.join(sync.env.PITBOX_NPM_CLI_DIR, 'npx-cli.js'), 'process.exit(1);');
   const fault = path.join(sync.base, 'restore-fault.mjs');
   const quotedCredential = 'password="restore-canary"';
-  fs.writeFileSync(fault, `
-    import fs from 'node:fs';
-    const copy = fs.cpSync;
-    fs.cpSync = (source, ...args) => {
-      if (String(source).includes('_backups')) throw new Error(${JSON.stringify('Restore copy denied: ' + privateRoot + ' with ' + quotedCredential + ' via ' + tokenUrl)});
-      return copy(source, ...args);
-    };
+  fs.writeFileSync(fault, `import fs from 'node:fs';import path from 'node:path';import {pathToFileURL} from 'node:url';
+// Inject through the product's fs-safe module, the same instance the CLI loads.
+const main=process.argv[1]&&fs.existsSync(process.argv[1])?fs.realpathSync(process.argv[1]):'';
+const safe=/skillctl\\.mjs$/.test(main)
+  ?(await import(pathToFileURL(path.join(path.dirname(main),'lib','fs-safe.mjs')).href)).fsSafeHooks:null;
+    if (safe) {
+      const copy = safe.copyPath;
+      safe.copyPath = (source, ...args) => {
+        if (String(source).includes('_backups')) throw new Error(${JSON.stringify('Restore copy denied: ' + privateRoot + ' with ' + quotedCredential + ' via ' + tokenUrl)});
+        return copy(source, ...args);
+      };
+    }
   `);
   const reply = spawnSync(process.execPath, [cli, ...args, '--yes', '--expect', preview.data.plan_ref, '--json'], {
     cwd: sync.base, env: {...sync.env, NODE_OPTIONS: sync.env.NODE_OPTIONS + ' --import=' + pathToFileURL(fault).href},
@@ -453,7 +470,9 @@ it('runs all UI API routes and their registered error handling in-process', asyn
     'diff.get': ['workspace.path', 'compared.path'],
     'adoption/compare.get': ['workspace.path', 'compared.path'],
     'harness-audit.get': ['skills[].realpaths[]', 'skills[].copies[].path', 'install_targets[].destination', 'storage_groups[].destination'],
-    'manage-state.get': ['install_targets[].destination']
+    'manage-state.get': ['install_targets[].destination'],
+    // Restore steps name the local paths the user runs them on (plan 0.1.1 statement 1).
+    'actions/execute.post': ['data.restore[].origin', 'data.restore[].backup', 'data.restore[].command']
   };
   const verifySeed = (value, name, field = '') => {
     if (Array.isArray(value)) return value.forEach(entry => verifySeed(entry, name, field + '[]'));

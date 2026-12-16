@@ -126,8 +126,8 @@ describe('recordsToAuditInput', () => {
     mk('s2', 'two', 'design review websites');
     fs.writeFileSync(path.join(tmp, 's1', 'skill.yaml'), 'name: one\ncategory: meta\n');
     const records = [
-      { dir: path.join(tmp, 's1'), manifest: { name: 'one', library: null, category: 'meta' } },
-      { dir: path.join(tmp, 's2'), manifest: { name: 'two', library: null, category: 'meta' } }
+      { dir: path.join(tmp, 's1'), manifest: { name: 'one', bundle: null, category: 'meta' } },
+      { dir: path.join(tmp, 's2'), manifest: { name: 'two', bundle: null, category: 'meta' } }
     ];
     const input = recordsToAuditInput(records);
     expect(input.length).toBe(2);

@@ -3,18 +3,22 @@ import {addCache} from '../lib/add-cache.mjs';
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import {createHash} from 'node:crypto';
 import fs from 'node:fs';
+import {copyPath,removePath} from '../lib/fs-safe.mjs';
 import {stampManifest} from '../lib/manifest.mjs';
-import {atomicWriteFile} from '../lib/concurrency.mjs';
+import {atomicWriteFile,renameWithRetry} from '../lib/concurrency.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {pathToFileURL} from 'node:url';
 import {spawnSync} from 'node:child_process';
 import YAML from 'yaml';
-import {GIT_BIN,GIT_CLONE_TIMEOUT_MS,PACKAGE_DIR,actionLock,checkPlanReference,emitFailure,fail,nowIso,opsAppend,parseSkillLoose,planReference,previewOrConfirm,records,report,requireValidWorkspace,root} from '../lib/cli/core.mjs';
+import {GIT_BIN,GIT_CLONE_TIMEOUT_MS,PACKAGE_DIR,actionLock,checkPlanReference,emitFailure,fail,nowIso,opsAppend,
+  parseSkillLoose,planReference,previewOrConfirm,records,report,requireValidWorkspace,root,
+  textPlanLines} from '../lib/cli/core.mjs';
 import {countOf,isSkillName,MAX_SKILL_NAME_LENGTH} from '../lib/skill-name.mjs';
 import {HARNESS_PATHS,directoryIdentity,installTargets,targetScopes,scanTargetInstallations,unknownInstallTargetIds,unsupportedTarget} from '../lib/harness-paths.mjs';
 import {captureSource,relativeSourcePath,readIngestLedger,writeIngestLedger} from '../lib/ingest.mjs';
-import {CATEGORIES,parseSkill,syncMirrors,validateSkillDescription,sha256,bundleHash,validateWorkspace} from '../lib/workspace.mjs';
+import {CATEGORIES,parseSkill,syncMirrors,validateSkillDescription,sha256,bundleHash,normalizedBundleHash,validateWorkspace}
+  from '../lib/workspace.mjs';
 import {readPackReferences} from '../lib/pack-export.mjs';
 import {ZipExtractError,extractZipSafe,isZipMagic} from '../lib/zip.mjs';
 import {extractSkillName,normalizeVersion,sanitizeFolder} from '../lib/naming.mjs';
@@ -51,16 +55,8 @@ export function copyTree(src,dest,{rejectSymlinks=false,skillLimits=true}={}){
     if(rejectSymlinks&&entry.isSymbolicLink())fail(`Cannot safely copy a linked file or directory: ${file}`);
   },{skip:skipSkillCopyEntry,...(skillLimits?{maxFiles:MAX_FILES+1,maxDepth:MAX_DEPTH}:{})});}
   catch(error){if(error.code==='scan-limit')error.message=`${path.basename(src)}: ${error.message}`;throw error;}
-  const copy=(from,to)=>{
-    fs.mkdirSync(to,{recursive:true});
-    for(const entry of fs.readdirSync(from,{withFileTypes:true})){
-      if(skipSkillCopyEntry(entry))continue;
-      const source=path.join(from,entry.name),target=path.join(to,entry.name);
-      if(entry.isDirectory())copy(source,target);
-      else if(entry.isFile())fs.copyFileSync(source,target);
-    }
-  };
-  copy(src,dest);
+  // Files and folders only: links are left out, as before, and the copy is verified.
+  copyPath(src,dest,{recursive:true,links:'skip',filter:file=>file===src||!skipSkillCopyEntry({name:path.basename(file)})});
 }
 function extractZipFileSafe(zipFile,destDir){
   try{return extractZipSafe(zipFile,destDir);}
@@ -111,8 +107,8 @@ export function buildManifest({name,fm,cat,prov,tpl}){
     version:normalizeVersion(meta.skill_version||meta.version),
     author:(typeof meta.author==='string'&&meta.author.trim())?meta.author.trim().toLowerCase().replaceAll(/[^a-z0-9._-]+/g,'-'):'external',
     category:cat,
-    // RT1-#8 + CONTEXT.md glossary: library references a real bundle or is null, never the category.
-    library:null,
+    // RT1-#8 + CONTEXT.md glossary: bundle references a real Bundle root or is null, never the category.
+    bundle:null,
     lifecycle:'inbox',
     publication:'private',
     repository:null,
@@ -164,7 +160,13 @@ function stageUnitBytes(srcDir,dest,{name,category,prov,tpl,sources}){
     writeManifest(m,buildManifest({name:memberName,fm:mFm,cat:category,prov:memberProv,tpl}));
     members++;
   }
-  return {manifest:rootManifest,members};
+  // The bytes taken from the source, in workspace form: a later update tells local changes from upstream ones (plan 0.1.1).
+  // Only for a source with a recorded digest; an adoption without that evidence keeps an unknown direction.
+  if(!rootManifest.provenance_meta?.source_digest)return {manifest:rootManifest,members};
+  const taken={...rootManifest,provenance_meta:{...rootManifest.provenance_meta,
+    taken_digest:{algorithm:'sha256-normalized',value:normalizedBundleHash(dest)}}};
+  writeManifest(dest,taken);
+  return {manifest:taken,members};
 }
 function stageUnit({rootDir,name,category,prov,tpl,sources}){
   const {cat,dest}=stagingDestination(name,category);
@@ -172,7 +174,7 @@ function stageUnit({rootDir,name,category,prov,tpl,sources}){
   try{
     const {manifest,members}=stageUnitBytes(rootDir,dest,{name,category:cat,prov,tpl,sources});
     return {dest,manifest,members};
-  }catch(error){fs.rmSync(dest,{recursive:true,force:true});throw error;}
+  }catch(error){removePath(dest,{recursive:true,force:true});throw error;}
 }
 // The exact bytes a stage would write, built in a disposable directory, so previews and
 // prompts show the findings of the normalized Skill rather than of the raw source.
@@ -181,7 +183,7 @@ export function normalizedCandidate(unit,{category,prov,tpl,ingestedAt}){
   prov={...prov,...unit.provenance,...(ingestedAt?{ingested_at:ingestedAt}:{})};
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-scan-candidate-'));
   try{stageUnitBytes(unit.dir,path.join(temp,sanitizeFolder(unit.name)),{name:unit.name,category:cat,prov,tpl,sources:unit.sources});}
-  catch(error){fs.rmSync(temp,{recursive:true,force:true});throw error;}
+  catch(error){removePath(temp,{recursive:true,force:true});throw error;}
   return temp;
 }
 export function candidateUnit(unit,temp){
@@ -367,7 +369,7 @@ export function stageUnits(units,{category,tpl,rs,provenance,ledgerOrigin,idPref
     recordScans(results.map(result=>inspectUnit({dir:result.dest,name:result.name})));
     for(const approval of approvals)opsAppend(approval);
   }catch(error){
-    for(const dir of stagedDirs)fs.rmSync(dir,{recursive:true,force:true});
+    for(const dir of stagedDirs)removePath(dir,{recursive:true,force:true});
     removeLedgerEntries(ledgerIds);
     throw error;
   }
@@ -395,9 +397,9 @@ function stageAcceptedUnit({rootDir,name,category,prov,tpl,sources},acceptance,a
     }
     assertReviewedBytes(candidate,name,preparedHash);
     const activationDigest=activationSourceDigest(candidate);
-    fs.renameSync(candidate,dest);
+    renameWithRetry(candidate,dest);
     return {dest,activationDigest,...result};
-  }finally{fs.rmSync(temp,{recursive:true,force:true});}
+  }finally{removePath(temp,{recursive:true,force:true});}
 }
 
 export function intakeAcceptance(opts,command,plan_ref,units){
@@ -457,7 +459,7 @@ export function cloneGithubSource(normalized,quiet,{cache,expect}={}){
   }
 }
 export function cleanupTempDir(dir){
-  try{fs.rmSync(dir,{recursive:true,force:true});}catch{}
+  try{removePath(dir,{recursive:true,force:true});}catch{}
 }
 export function sourceTree(dir,options){
   return new Map([dir,...listMemberDirs(dir)].map(member=>{
@@ -616,10 +618,11 @@ async function finishAddJourney(stagedUnits,opts,installPlan=null,activations=ne
 export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
   const strict=scanStrict(opts);
   const installing=command==='add'&&opts.install!==undefined;
-  if(installing&&opts.yes&&!opts.expect)fail('--install needs the plan reference of the preview you reviewed.\nTIP: Run the same command without --yes to see the plan, then repeat it with --yes --expect and the printed plan_ref.');
+  // add --yes without --expect: one command when the plan qualifies (oneStepRefusal), otherwise the preview and its reason.
+  const oneStep=command==='add'&&opts.yes&&opts.expect===undefined;
   const src=String(source||'').trim();
   if(!src)fail(`Usage: pitbox ${command} <source> [--skill <name>] [--category X] [--rename newname] [--json]`);
-  if(opts.yes&&opts.requirePlan&&!opts.expect)fail('--expect missing; request a fresh JSON preview');
+  if(!oneStep&&opts.yes&&opts.requirePlan&&!opts.expect)fail('--expect missing; request a fresh JSON preview');
   if(opts.expect&&!/^[0-9a-f]{64}$/.test(String(opts.expect)))fail('--expect requires a 64-character plan_ref');
   let normalized;
   try{normalized=normalizeInput(src);}
@@ -886,6 +889,9 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     const willSkip=new Set(installing&&!opts.acceptFindings?plan.filter((unit,i)=>!blocked.has(unit.name)&&hasHigh(scanned[i])).map(unit=>unit.name):[]);
     const installPlan=installing?addInstallPlan(eligible.filter(unit=>!willSkip.has(unit.name)),tpl,opts):null;
     const planRef=ingestRef(rs,sourceHash,tpl,installPlan);
+    const oneStepReason=oneStep?oneStepRefusal({opts,installing,plan,scanned,collisions,refusedItems,blocked,installPlan}):null;
+    if(oneStep&&!oneStepReason)opts={...opts,expect:planRef};
+    if(oneStepReason)opts={...opts,yes:false};
     checkPlanReference(opts,planRef);
     const stageWarnings=[...review.warnings,...collisionWarnings];
     const preview={
@@ -894,15 +900,26 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
         ...(willSkip.has(p.name)?{will_skip:'scan-high'}:{}),...scanFields(scanned[i],{acceptFindings:opts.acceptFindings,locations:installing&&opts.json||opts.acceptFindings})})),...projectionPlan,...(installPlan?.steps||[])],
       errors:refusalErrors,
       warnings:opts.json?stageWarnings:stageWarnings.filter(warning=>warning.type!=='scan-finding'),
-      data:{...(refusedItems.length||blockedItems.length?{items:[...refusedItems,...blockedItems]}:{}),plan_ref:planRef,source_ref:sourceRef||null,conflicts,...(installing?{workspace_root:root}: {})}
+      data:{...(refusedItems.length||blockedItems.length?{items:[...refusedItems,...blockedItems]}:{}),plan_ref:planRef,
+        source_ref:sourceRef||null,conflicts,...(installing?{workspace_root:root}: {}),
+        ...(oneStepReason?{reason:oneStepReason,applied:false}:{})}
     };
     const lines=[
       `Will stage ${skillCount(plan.length)} in the Inbox (skills/inbox/, private). ${installing?'Activation and the install in agents follow in this plan.':'Nothing is activated or installed in agents.'}`,
       plan.map(r=>`  - ${r.name}`).join('\n'),...review.lines,
-      ...[...willSkip].map(name=>`SKIP ${name}: High findings; it stays in the Inbox and is not activated or installed. Ask the owner, then preview again with --accept-findings.`),
+      ...[...willSkip].map(name=>`SKIP ${name}: High findings; it stays in the Inbox and is not activated or installed. `
+        +'The owner decides on High findings in a terminal.'),
       ...refusalErrors.map(error=>`${error.code}: ${error.message}\nTIP: ${error.hint}`)
     ];
     if((!installing||!eligible.length)&&scanBlocked(command,opts,{...review,errors:review.errors.length?[...review.errors,...refusalErrors]:[]},preview.plan,preview.data))return;
+    if(oneStepReason){
+      // --yes was given and nothing applied: an error, so scripts do not count the run as success.
+      preview.errors=[...preview.errors,{code:'one-step-refused',message:`Nothing applied: ${oneStepReason}`,
+        hint:'Review this plan, then apply it with --yes --expect and its plan_ref.'}];
+      report(opts,preview,[...textPlanLines(preview,lines),`Nothing applied in one step: ${oneStepReason}`]);
+      process.exitCode=1;
+      return;
+    }
     const decision=await previewOrConfirm(opts,preview,`Stage ${skillCount(plan.length)} from ${opts.acceptFindings?'the selected source':sourceLabel}?${review.question}`,lines);
     if(decision!=='apply'){
       if(decision==='preview'&&!opts.yes&&!refusalErrors.length&&eligible.length&&cache?.save(planRef,gitDir))gitCleanup=undefined;
@@ -965,11 +982,11 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     }
     for(const unit of stagedUnits){
       console.log(`PASS staged ${unit.name} -> ${unit.targetRel}${unit.members?` (${unit.members} member(s) governed)`:''}`);
-      if(unit.members>0&&prefs.ingest?.prefix_with_library_name&&!unit.name.endsWith('-library')){
-        console.log(`NOTE Bundle ${unit.name} has ${unit.members} members. Preference 'prefix_with_library_name' is on: consider a prefix on member names (e.g. '${(unit.name.split('-')[0]||unit.name)}-<member>') so agents can tell them apart. Registry names stay unchanged.`);
+      if(unit.members>0&&prefs.ingest?.prefix_with_bundle_name&&!unit.name.endsWith('-library')){
+        console.log(`NOTE Bundle ${unit.name} has ${unit.members} members. Preference 'prefix_with_bundle_name' is on: consider a prefix on member names (e.g. '${(unit.name.split('-')[0]||unit.name)}-<member>') so agents can tell them apart. Registry names stay unchanged.`);
       }
     }
-    console.log(`PASS staged ${skillCount(staged)} in the Inbox (skills/inbox/). Run 'pitbox status' to review staged Skills.`);
+    console.log(`PASS staged ${skillCount(staged)} in the Inbox (skills/inbox/). Run 'pitbox inbox' to review staged Skills.`);
     const rawRoot=path.join(root,'ingest','raw');
     const sourceIsRawDrop=fs.existsSync(rawRoot)&&fs.existsSync(src)&&fs.realpathSync(src).startsWith(fs.realpathSync(rawRoot)+path.sep);
     if(staged>0&&!refusedItems.length&&(origin==='zip'||origin==='directory')&&sourceIsRawDrop){
@@ -977,7 +994,7 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
       fs.mkdirSync(processedRoot,{recursive:true});
       const destSrc=path.join(processedRoot,path.basename(src));
       try{fs.renameSync(src,destSrc);console.log(`PASS source moved: ingest/raw/${path.basename(src)} -> ingest/processed/${path.basename(src)}`);}catch(e){console.log(`WARN could not move source to processed: ${e.message}`);}
-      if(workDir&&fs.existsSync(workDir)&&fs.realpathSync(workDir).startsWith(fs.realpathSync(path.join(root,'ingest','raw')))){try{fs.rmSync(workDir,{recursive:true,force:true});}catch{}}
+      if(workDir&&fs.existsSync(workDir)&&fs.realpathSync(workDir).startsWith(fs.realpathSync(path.join(root,'ingest','raw')))){try{removePath(workDir,{recursive:true,force:true});}catch{}}
     }
     }finally{lock?.release();installLock?.release();}
     if(command==='add'){
@@ -998,6 +1015,21 @@ export async function ingestFromCommand(source,opts,{command='ingest-from'}={}){
     if(cleanupDir)cleanupTempDir(cleanupDir);
     if(gitCleanup)cleanupTempDir(gitCleanup);
   }
+}
+const hasFinding=unit=>unit.scan.summary.high>0||unit.scan.summary.medium>0||(unit.members||[]).some(hasFinding);
+// Exception to preview-then-apply: add <source> --install <target> --yes applies in one command only for exactly one
+// resolved Skill, an explicit target, no name conflict, no High or Medium finding (nested Skills included) and no
+// --require-plan. Returns the reason it does not qualify, or null.
+function oneStepRefusal({opts,installing,plan,scanned,collisions,refusedItems,blocked,installPlan}){
+  if(opts.requirePlan)return '--require-plan asks for a reviewed plan; repeat with --yes --expect <plan_ref>.';
+  if(!installing||opts.install==='default')
+    return 'no explicit target; name the agent with --install <agent>, or review this plan and apply it with --expect.';
+  if(plan.length!==1||refusedItems.length)return `the source resolves to ${plan.length} Skills; one command applies exactly one.`;
+  if(collisions.length||blocked.size)return 'a name conflict or a blocked Skill needs a reviewed plan.';
+  const occupied=(installPlan?.steps||[]).filter(step=>step.type==='install'&&step.existing).map(step=>step.harness);
+  if(occupied.length)return `a folder of the same name already exists in ${occupied.join(', ')}; review the plan before replacing it.`;
+  if(opts.acceptFindings||scanned.some(hasFinding))return 'the scan found High or Medium findings; review them before you apply.';
+  return null;
 }
 const skillCount=count=>`${count} ${count===1?'Skill':'Skills'}`;
 function planHas(plan,name){return plan.some(p=>p.name===name);}

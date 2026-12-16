@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './lib/fs-safe.mjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {spawnSync} from 'node:child_process';
@@ -20,13 +21,13 @@ const denyTerms=readDenyTerms(path.join(root,DEFAULT_DENY_TERMS_FILE));
 requireOwnerTerms(denyTerms);
 if(!fs.existsSync(path.join(root,'ui','node_modules','nuxt','package.json')))run(npm,['ci','--prefix','ui','--no-audit','--no-fund']);
 // Remove the old entry first: a killed build cannot leave a stale runnable server.
-fs.rmSync(path.join(root,'ui','.output'),{recursive:true,force:true});
+removePath(path.join(root,'ui','.output'),{recursive:true,force:true});
 run(path.join(root,'ui','scripts','check.mjs'),['build']);
 assertUiEntry(path.join(root,'ui','.output'));
 const {buildNotices}=await import('./build-third-party-notices.mjs');
 if(fs.readFileSync(path.join(root,'THIRD-PARTY-NOTICES.md'),'utf8')!==await buildNotices())throw new Error('Third-party notices changed; regenerate and review THIRD-PARTY-NOTICES.md before packing.');
 // Nitro's build timestamp is tooling metadata, unnecessary in the runtime package.
-fs.rmSync(path.join(root,'ui','.output','nitro.json'),{force:true});
+removePath(path.join(root,'ui','.output','nitro.json'),{force:true});
 const packed=parsePackManifest(run(npm,['pack','--dry-run','--ignore-scripts','--json'],true));
 if(packed.size>=6000000||packed.unpackedSize>=6000000)throw new Error('Package must stay below 6 MB packed and unpacked.');
 if(!packed.files.some(file=>file.path==='ui/.output/server/index.mjs'))throw new Error('Packed UI entry is missing.');

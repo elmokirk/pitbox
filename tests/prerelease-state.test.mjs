@@ -5,6 +5,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import YAML from 'yaml';
+import {copyPath} from '../scripts/lib/fs-safe.mjs';
 import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
@@ -40,13 +41,24 @@ describe('pre-release guidance',()=>{
     expect(f.run('registry','build','--yes').status).toBe(0);
     f.git('init');f.git('add','.');
     f.git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','Reviewed workspace');
-    const args=['update','sample-skill','--no-sync'];
+    // Plan 0.1.1 (kept edits): an installed copy is taken only when named with --from.
+    const args=['update','sample-skill','--from','agents','--no-sync'];
     const result=f.run(...args,'--json');expect(result.status,output(result)).toBe(0);
     const preview=JSON.parse(result.stdout),ref=preview.data.plan_ref;
-    expect(preview.warnings).toContainEqual({type:'direction-unknown',message:`Pitbox cannot tell whether ${installed} is newer than ${f.skill}. Applying replaces the workspace content with the installed copy.`});
+    // Plan 0.1.1 AC-C1: equal versions with changed content warn as content-diverged,
+    // and the text names no version direction.
+    expect(preview.warnings).toContainEqual({
+      type:'content-diverged',
+      message:`The installed copy and the workspace copy have diverged. Review ${f.skill} against ${installed}. `+
+        'Applying replaces the workspace content with the installed copy.'
+    });
     const before=treeBytes(f.root);
     const refused=f.run(...args,'--yes');expect(refused.status).toBe(1);
-    expect(output(refused)).toContain(`Next: pitbox update sample-skill --no-sync --yes --expect ${ref}`);
+    expect(output(refused)).toContain(`Next: pitbox update sample-skill --from agents --no-sync --yes --expect ${ref}`);
+    // A folder the user typed is printed back as typed, so the line runs as printed (plan 0.1.1, F3T-03).
+    const byPath=JSON.parse(f.run('update','sample-skill','--from',installed,'--no-sync','--json').stdout).data.plan_ref;
+    expect(output(f.run('update','sample-skill','--from',installed,'--no-sync','--yes')))
+      .toContain(`Next: pitbox update sample-skill --from "${installed}" --no-sync --yes --expect ${byPath}`);
     expect(treeBytes(f.root)).toEqual(before);
     expect(f.run(...args,'--expect','0'.repeat(64),'--json').status).toBe(1);
     const text=f.run(...args,'--check');
@@ -61,7 +73,7 @@ describe('pre-release guidance',()=>{
     const f=fixture(),installed=f.install();
     fs.writeFileSync(path.join(installed,'SKILL.md'),fs.readFileSync(path.join(installed,'SKILL.md'),'utf8').replace('1.0.0','0.9.0'));
     fs.appendFileSync(path.join(f.skill,'SKILL.md'),Array.from({length:60},(_,i)=>`Reviewed line ${i}.\n`).join(''));
-    const result=f.run('update','sample-skill','--yes','--no-sync');
+    const result=f.run('update','sample-skill','--from',installed,'--yes','--no-sync');
     expect(result.status).toBe(1);
     const lines=result.stdout.split('\n'),start=lines.indexOf('--- workspace/SKILL.md');
     expect(start).toBeGreaterThanOrEqual(0);
@@ -70,7 +82,7 @@ describe('pre-release guidance',()=>{
     expect(fs.existsSync(path.join(f.root,'private/updates'))).toBe(false);
   });
 
-  it.each([false,true])('D1 preserves upstream tracking when recovering a harness copy (explicit: %s)',explicit=>{
+  it.each(['target id','path'])('D1 preserves upstream tracking when recovering a harness copy (--from %s)',from=>{
     const f=fixture(),file=path.join(f.skill,'skill.yaml');
     const manifest=YAML.parse(fs.readFileSync(file,'utf8'));
     const upstream={origin:'github',origin_url:'https://github.com/example/skills',origin_ref:'reviewed-base',origin_branch:'main',upstream_name:'sample-skill',upstream_path:'skills/sample-skill'};
@@ -81,9 +93,10 @@ describe('pre-release guidance',()=>{
     const installed=f.install(),installedFile=path.join(installed,'SKILL.md');
     fs.appendFileSync(installedFile,'Reviewed installed instruction.\n');
     const installedBefore=fs.readFileSync(installedFile,'utf8');
-    const args=['update','sample-skill',...(explicit?['--from',installed]:[]),'--no-sync'];
+    const args=['update','sample-skill','--from',from==='path'?installed:'agents','--no-sync'];
     const preview=JSON.parse(f.run(...args,'--json').stdout);
-    expect(preview.warnings.some(w=>w.type==='direction-unknown')).toBe(true);
+    // Plan 0.1.1 AC-C1: the equal-version content difference warns as content-diverged.
+    expect(preview.warnings.some(w=>w.type==='content-diverged')).toBe(true);
     expect(preview.warnings.some(w=>w.type==='source-tracking-change')).toBe(false);
     expect(f.run(...args,'--yes','--json').status).toBe(1);
     const applied=f.run(...args,'--yes','--expect',preview.data.plan_ref,'--json');
@@ -110,7 +123,8 @@ describe('pre-release guidance',()=>{
     fs.cpSync(f.skill,snap,{recursive:true});
     const snapshotManifest=fs.readFileSync(path.join(snap,'skill.yaml'),'utf8');
     fs.appendFileSync(path.join(f.skill,'SKILL.md'),'Current instructions.\n');
-    const args=['update','sample-skill','--restore-snapshot','--force'];
+    f.git('init','-q');
+    const args=['update','sample-skill','--restore-snapshot'];
     const result=f.run(...args,'--json');expect(result.status,output(result)).toBe(0);
     const preview=JSON.parse(result.stdout),ref=preview.data.plan_ref;
     expect(ref).toMatch(/^[a-f0-9]{64}$/);
@@ -120,7 +134,7 @@ describe('pre-release guidance',()=>{
       expect(treeBytes(f.root)).toEqual(before);
     }
     const text=f.run(...args);expect(text.status).toBe(0);
-    expect(output(text)).toContain(`Next: pitbox update sample-skill --restore-snapshot --force --yes --expect ${ref}`);
+    expect(output(text)).toContain(`Next: pitbox update sample-skill --restore-snapshot --yes --expect ${ref}`);
     const snapFile=path.join(snap,'reference.txt');fs.writeFileSync(snapFile,'Snapshot reference.');
     const snapshotChanged=JSON.parse(f.run(...args,'--json').stdout).data.plan_ref;
     expect(snapshotChanged).not.toBe(ref);
@@ -144,15 +158,16 @@ describe('pre-release guidance',()=>{
     expect(fs.readFileSync(path.join(snap,'skill.yaml'),'utf8')).toBe(snapshotManifest);
   });
 
-  it('B1 rejects ambiguous sources',()=>{
+  it('B1 rejects ambiguous sources: each divergent copy is named with its folder and keep command',()=>{
     const f=fixture(),first=f.install(),second=f.install('.claude');
     for(const [i,dir] of [first,second].entries())fs.appendFileSync(path.join(dir,'SKILL.md'),`Different instructions ${i}.\n`);
     const before=fs.readFileSync(path.join(f.skill,'SKILL.md'),'utf8');
     const result=f.run('update','sample-skill','--yes','--json');
     expect(result.status).toBe(1);
-    expect(output(result)).toContain('Multiple divergent harness copies');
-    expect(JSON.parse(result.stdout).errors[0].message).toContain(first);
-    expect(JSON.parse(result.stdout).errors[0].message).toContain(second);
+    const {message,hint}=JSON.parse(result.stdout).errors[0],text=message+' '+hint;
+    expect(result.json?.errors?.[0]?.code??JSON.parse(result.stdout).errors[0].code).toBe('divergent-copies');
+    for(const dir of [first,second])expect(message).toContain(dir);
+    for(const id of ['agents','claude-code'])expect(text).toContain(`pitbox update sample-skill --from ${id}`);
     expect(fs.readFileSync(path.join(f.skill,'SKILL.md'),'utf8')).toBe(before);
   });
 
@@ -160,41 +175,72 @@ describe('pre-release guidance',()=>{
     const f=fixture(),installed=f.install();
     fs.writeFileSync(path.join(installed,'SKILL.md'),fs.readFileSync(path.join(installed,'SKILL.md'),'utf8').replace('1.0.0','0.9.0'));
     fs.appendFileSync(path.join(f.skill,'SKILL.md'),'Reviewed workspace addition.\n');
-    const text=f.run('update','sample-skill','--check');
+    const args=['update','sample-skill','--from',installed];
+    const text=f.run(...args,'--check');
     expect(text.status,output(text)).toBe(0);
     expect(text.stdout).toContain(`source: harness-copy ${installed}`);
     expect(text.stdout).toContain('changed: SKILL.md');
-    expect(output(text)).toContain('WARN Workspace copy was changed after the harness copy');
-    const preview=JSON.parse(f.run('update','sample-skill','--json').stdout);
+    expect(output(text)).toContain('WARN The workspace version is higher than the installed version');
+    const preview=JSON.parse(f.run(...args,'--json').stdout);
     expect(preview.plan[0].source).toBe(installed);
     expect(preview.plan[0].files.changed).toEqual(['SKILL.md']);
     expect(preview.data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
-    const applied=f.run('update','sample-skill','--yes','--expect',preview.data.plan_ref,'--no-sync','--json');
+    const applied=f.run(...args,'--yes','--expect',preview.data.plan_ref,'--no-sync','--json');
     // --no-sync changes the plan, so approval for the original plan must be refused.
     expect(applied.status).toBe(1);
-    const fresh=JSON.parse(f.run('update','sample-skill','--no-sync','--json').stdout);
-    const confirmed=f.run('update','sample-skill','--yes','--expect',fresh.data.plan_ref,'--no-sync','--json');
+    const fresh=JSON.parse(f.run(...args,'--no-sync','--json').stdout);
+    const confirmed=f.run(...args,'--yes','--expect',fresh.data.plan_ref,'--no-sync','--json');
     expect(confirmed.status,output(confirmed)).toBe(0);
   });
 
   it('B1 warns on committed-state edits',()=>{
-    const f=fixture();f.install();
+    const f=fixture(),installed=f.install();
     f.git('init');f.git('add','skills');
     f.git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','Fixture baseline');
     fs.appendFileSync(path.join(f.skill,'SKILL.md'),'New reviewed workspace instructions.\n');
-    const preview=f.run('update','sample-skill','--json');
+    const preview=f.run('update','sample-skill','--from',installed,'--json');
     expect(preview.status,output(preview)).toBe(0);
     expect(JSON.parse(preview.stdout).warnings.some(w=>w.type==='workspace-newer')).toBe(true);
     const data=JSON.parse(preview.stdout).data;
     expect(data.plan_ref).toMatch(/^[a-f0-9]{64}$/);
   });
 
+  it('uses the recorded upstream after commit when the installed copy matches the workspace baseline',()=>{
+    const f=fixture(),name='sample-skill';
+    const upstream=path.join(f.home,'upstream',name);
+    copyPath(f.skill,upstream,{recursive:true});
+    const installed=f.install();
+    expect(f.run('registry','build','--yes').status).toBe(0);
+    const ledger=path.join(f.root,'ingest','ledger.yaml');
+    fs.mkdirSync(path.dirname(ledger),{recursive:true});
+    fs.writeFileSync(ledger,YAML.stringify({entries:[
+      {candidate_name:name,source_path:upstream,created_at:'2026-01-01T00:00:00.000Z'},
+      {candidate_name:name,source_path:installed,created_at:'2026-01-02T00:00:00.000Z'}
+    ]}));
+    f.git('init');f.git('add','skills');
+    f.git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','Baseline');
+    const skillFile=path.join(f.skill,'SKILL.md');
+    fs.appendFileSync(skillFile,'Owner workspace edit.\n');
+    fs.appendFileSync(path.join(upstream,'SKILL.md'),'Upstream revision.\n');
+    const refused=f.run('update',name,'--yes','--no-sync','--json');
+    expect(refused.status).toBe(1);
+    expect(output(refused)).toContain('has uncommitted changes');
+    f.git('add','skills');
+    f.git('-c','user.name=Fixture','-c','user.email=fixture@example.test','commit','-m','Owner workspace edit');
+    const preview=f.run('update',name,'--no-sync','--json');
+    expect(preview.status,output(preview)).toBe(0);
+    const plan=JSON.parse(preview.stdout).plan[0];
+    expect(plan.source).toBe(upstream);
+    expect(plan.skill_md_diff).toContain('+Upstream revision.');
+    expect(fs.readFileSync(skillFile,'utf8')).toContain('Owner workspace edit.');
+  });
+
   it('B1 warns on recorded bundle edits',()=>{
     const f=fixture(),reference=path.join(f.skill,'reference.md');
     fs.writeFileSync(reference,'Recorded reference.\n');
     expect(f.run('registry','build','--yes').status).toBe(0);
-    f.install();fs.writeFileSync(reference,'New workspace reference.\n');
-    const preview=f.run('update','sample-skill','--json');
+    const installed=f.install();fs.writeFileSync(reference,'New workspace reference.\n');
+    const preview=f.run('update','sample-skill','--from',installed,'--json');
     expect(preview.status,output(preview)).toBe(0);
     expect(JSON.parse(preview.stdout).warnings).toContainEqual({type:'workspace-newer',message:expect.stringContaining('last recorded workspace state')});
   });
@@ -206,7 +252,9 @@ describe('pre-release guidance',()=>{
     expect(result.status).toBe(1);
     expect(output(result)).toContain(installed);
     expect(output(result)).toContain(f.skill);
-    expect(output(result)).toContain(`keep the workspace version: move ${installed} out of the harness folder after review, then rerun pitbox ${args.join(' ')} --yes`);
+    const retry=`pitbox ${args.join(' ')}${args[0]==='sync'?' --yes':''}`;
+    expect(output(result)).toContain(
+      `keep the workspace version: move ${installed} out of the harness folder after review, then rerun ${retry}`);
     expect(output(result)).toContain('keep the installed version: pitbox update sample-skill');
     expect(fs.readFileSync(path.join(installed,'SKILL.md'),'utf8')).toContain('Installed edits to preserve.');
   });
@@ -241,9 +289,8 @@ describe('pre-release guidance',()=>{
     expect(result.status,output(result)).toBe(0);
     expect(result.stdout).toContain('COVERAGE');
     const row=result.stdout.split('\n').find(line=>line.startsWith('sample-skill '));
-    expect(row).toContain('1/2 targets');
-    expect(row).toContain('In sync');
-    expect(row).toContain('Not installed yet');
+    // Plan 0.1.1 AC-C4: coverage counts folders, not declared targets.
+    expect(row).toMatch(/Not installed yet\s+\| In sync\s+.*In 1 of 2 folders$/);
     expect(result.stdout).toContain('\nHARNESSES\n  claude-code=0\n  agents=1\n\nINSTALLATION STATES\n');
     const json=JSON.parse(f.run('harness','audit','--json').stdout);
     expect(json.data.skills.find(s=>s.name==='sample-skill').coverage).toEqual({installed:1,total:2});

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "pitbox",
-  "version": "0.1.0",
-  "description": "Search the local Pitbox registry before non-trivial tasks and request owner-approved lifecycle changes.",
+  "version": "0.1.1",
+  "description": "Find and read active Skills in Pitbox. Make changes through the CLI or owner-approved requests.",
   "author": {
     "name": "Kirk Kleinau"
   },

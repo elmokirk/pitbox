@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from '../lib/fs-safe.mjs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
@@ -221,7 +222,7 @@ export async function exportProductCommand(sub,opts){
     const produced=walk(temp);
     const scan=leakScan(produced,scanOptions);
     if(scan.errors.length){
-      fs.rmSync(temp,{recursive:true,force:true});
+      removePath(temp,{recursive:true,force:true});
       if(opts.json)return emitFailure('export product',scan.errors,{warnings,data});
       for(const error of scan.errors)console.error(`LEAK ${error.message}`);
       fail(`FAIL leak scan: ${scan.errors.length} finding(s); nothing was written.`);
@@ -231,7 +232,7 @@ export async function exportProductCommand(sub,opts){
     data.files=produced.length;
     warnings.push(...scan.warnings);
   }catch(error){
-    fs.rmSync(temp,{recursive:true,force:true});
+    removePath(temp,{recursive:true,force:true});
     throw error;
   }
   // No ops-log entry: the export never writes into the source repository.

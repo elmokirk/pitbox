@@ -1,0 +1,100 @@
+{
+  "description": "Plan 0.1.1 installation states. One fixture per state, consumed by CLI (AC-C3), MCP (drift_report) and UI (AC-I1) tests. Setup: install the Skill `state-probe` (version 1.0.0) for `target`, then apply `mutate` to the installed copy. `expect` is what every surface must report. `word` is the CLI's state label (lib/install-state-labels.mjs) that the text row, MCP and UI show for that state; content-diverged uses the spec's word.",
+  "skill": "state-probe",
+  "version": "1.0.0",
+  "target": "claude-code",
+  "coverage_cases": [
+    {"installed": 1, "total": 2, "label": "In 1 of 2 folders", "target_state": "missing"},
+    {"installed": 1, "total": 2, "label": "In 1 of 2 folders", "target_state": "missing", "setup": "Pi configured, declared [claude-code, pi], copy only in the Pi folder; General agents is not needed and not counted"}
+  ],
+  "states": [
+    {
+      "id": "in-sync",
+      "mutate": null,
+      "expect": {
+        "state": "in_sync",
+        "drift": null,
+        "word": "In sync"
+      }
+    },
+    {
+      "id": "version-behind",
+      "mutate": {
+        "installed_version": "0.9.0"
+      },
+      "expect": {
+        "drift": {
+          "kind": "version",
+          "direction": "behind"
+        },
+        "word": "Older copy installed",
+        "state": "older_copy"
+      }
+    },
+    {
+      "id": "version-behind-edited",
+      "mutate": {
+        "installed_version": "0.9.0",
+        "append": "Local edit made in the agent folder.\n"
+      },
+      "expect": {
+        "drift": {
+          "kind": "version",
+          "direction": "behind"
+        },
+        "content_changed": true,
+        "word": "Older copy installed",
+        "state": "older_copy"
+      }
+    },
+    {
+      "id": "version-ahead",
+      "mutate": {
+        "installed_version": "2.0.0"
+      },
+      "expect": {
+        "drift": {
+          "kind": "version",
+          "direction": "ahead"
+        },
+        "word": "Changed outside Pitbox",
+        "state": "changed"
+      }
+    },
+    {
+      "id": "content-diverged",
+      "mutate": {
+        "append": "Local edit made in the agent folder.\n"
+      },
+      "expect": {
+        "drift": {
+          "kind": "content",
+          "direction": "diverged"
+        },
+        "word": "diverged"
+      }
+    },
+    {
+      "id": "missing",
+      "mutate": {
+        "delete": true
+      },
+      "expect": {
+        "state": "missing",
+        "drift": null,
+        "word": "Not installed yet"
+      }
+    },
+    {
+      "id": "invalid",
+      "mutate": {
+        "replace_skill_md": "no frontmatter here\n"
+      },
+      "expect": {
+        "state": "invalid",
+        "drift": null,
+        "word": "Invalid Skill folder"
+      }
+    }
+  ]
+}

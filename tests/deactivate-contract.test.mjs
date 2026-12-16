@@ -2,7 +2,7 @@ import {afterEach,beforeEach,describe,it,expect,vi} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {fileURLToPath,pathToFileURL} from 'node:url';
+import {fileURLToPath} from 'node:url';
 import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
 import {homeEnv} from './fixtures/stranger.mjs';
 
@@ -38,10 +38,9 @@ function installed(target='opencode'){
 }
 function fakeInstaller(){
   const bin=path.join(workspace,'fake-bin');fs.mkdirSync(bin);
-  const npx=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  const npx=path.join(bin,'npx-cli.js');
   fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');if(process.env.PITBOX_TEST_REMOVE_FAIL)process.exit(1);const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);if(args[1]!=='remove')process.exit(1);const name=args[args.indexOf('--skill')+1];for(const target of args.slice(args.indexOf('-a')+1).filter(value=>value!=='-y')){const base=target==='claude-code'?'.claude':'.agents';fs.rmSync(path.join(process.env.USERPROFILE||process.env.HOME,base,'skills',name),{recursive:true,force:true});}\n");
-  if(process.platform!=='win32')fs.chmodSync(npx,0o755);
-  return process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`};
+  return {PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
 }
 
 describe('deactivation preserves lifecycle/install consistency',()=>{
@@ -121,8 +120,9 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
       const opts={skills:'sample-skill,sample-helper',harness:'agents',json:true};
       await deactivateSelectedCommand(opts);
       const preview=JSON.parse(output.mock.calls.at(-1)[0]);
-      const original=fs.rmSync;
-      vi.spyOn(fs,'rmSync').mockImplementation((location,options)=>{
+      const {fsSafeHooks}=await import('../scripts/lib/fs-safe.mjs');
+      const original=fsSafeHooks.removePath;
+      vi.spyOn(fsSafeHooks,'removePath').mockImplementation((location,options)=>{
         const result=original(location,options);
         if(path.resolve(location)===path.resolve(first))fs.appendFileSync(path.join(changed==='source'?source:second,'SKILL.md'),'\nConcurrent edit\n');
         return result;
@@ -132,7 +132,7 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
       expect(result.actions.map(a=>a.result)).toEqual(['completed','failed']);
       expect(result.errors).toHaveLength(1);
       expect(result.data.items).toEqual([
-        {skill:'sample-skill',status:'succeeded'},
+        {skill:'sample-skill',status:'succeeded',restore:[expect.objectContaining({command:expect.stringMatching(/^pitbox restore "/)})]},
         {skill:'sample-helper',status:'failed',error:expect.objectContaining({skill:'sample-helper',
           code:expect.stringMatching(/\S/),message:expect.stringMatching(/\S/),hint:expect.stringMatching(/\S/)})}
       ]);
@@ -145,15 +145,17 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
       expect(process.exitCode).toBe(1);
     }finally{process.exitCode=exitCode;vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();}
   });
-  it('exposes the same installer invocation and requested mode in a JSON preview',()=>{
+  it('previews the pinned installer reading the per-Skill snapshot in copy mode',()=>{
     const result=spawnSync(process.execPath,[cli,'sync','sample-skill','--target','codex','--json'],{encoding:'utf8',env:fixtureEnv()});
     expect(result.status,result.stdout).toBe(0);
     const {data}=JSON.parse(result.stdout);
     expect(data.requested_mode).toBe('copy');
-    expect(data.invocation).toContain('skills@1.7.4');
+    expect(data.invocation).toContain('skills@1.11.0');
     expect(data.invocation).toContain('--copy');
     expect(data.invocation.slice(0,3)).toEqual(['npx',expect.stringMatching(/^skills@/),'add']);
-    expect(data.invocation).toContain(path.join(workspace,'skills','active','meta','sample-skill'));
+    const snapshot=path.join(workspace,'registry','_install-src','sample-skill');
+    expect(data.invocation.slice(3)).toEqual([snapshot,'-g','--skill','sample-skill','-a','codex','--copy','-y','--no-config']);
+    expect(fs.existsSync(snapshot)).toBe(false);
   });
   it('reactivates an in-place deactivated Skill with a fresh plan and unchanged source files',()=>{
     const nested=nestHelperInBundle(workspace);
@@ -198,13 +200,14 @@ describe('deactivation preserves lifecycle/install consistency',()=>{
     const copy=installed();
     vi.stubEnv('PITBOX_ROOT',workspace);vi.stubEnv('HOME',workspace);vi.stubEnv('USERPROFILE',workspace);
     vi.resetModules();
-    const original=fs.rmSync;
-    const mock=vi.spyOn(fs,'rmSync').mockImplementation((location,options)=>{
+    const {fsSafeHooks}=await import('../scripts/lib/fs-safe.mjs');
+    const original=fsSafeHooks.removePath;
+    const mock=vi.spyOn(fsSafeHooks,'removePath').mockImplementation((location,options)=>{
       if(path.resolve(location)===path.resolve(copy))throw new Error('Synthetic access denial');
       return original(location,options);
     });
     try{
-      const {deactivateCommand}=await import(pathToFileURL(path.resolve('scripts/commands/lifecycle.mjs')).href);
+      const {deactivateCommand}=await import('../scripts/commands/lifecycle.mjs');
       await expect(deactivateCommand('sample-skill',[],{yes:true,json:true})).rejects.toThrow('lifecycle unchanged');
       expect(manifest()).toContain('lifecycle: active');
       expect(fs.existsSync(path.join(copy,'SKILL.md'))).toBe(true);

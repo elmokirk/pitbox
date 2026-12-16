@@ -2,20 +2,31 @@ import {operationCancelledExit,operationErrors,operationReceipt,operationShouldS
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import path from 'node:path';
 import fs from 'node:fs';
+import {removePath} from '../lib/fs-safe.mjs';
+import {renameWithRetry} from '../lib/concurrency.mjs';
+import {saveBackup} from '../lib/safe-delete.mjs';
 import {setImmediate} from 'node:timers/promises';
 import YAML from 'yaml';
+import {upgradeManifest} from '../lib/legacy-manifest.mjs';
 import {assertManifestCurrent,writeManifest} from '../lib/manifest.mjs';
 import {beginOperation,nowIso,DISABLED_PREFIX,SKILL_NAME_PATTERN,actionLock,checkPlanReference,confirm,fail,isLegacyInstallId,isUnusableInstall,opsAppend,planReference,previewOrConfirm,records,report,requireValidWorkspace,root,skill,textPlanLines} from '../lib/cli/core.mjs';
-import {bundleHash,loadWorkspace,readYaml,recordForDir,sha256,validateWorkspace} from '../lib/workspace.mjs';
+import {
+  bundleHash,loadWorkspace,readYaml,recordForDir,sha256,validateWorkspace
+} from '../lib/workspace.mjs';
 import {unsupportedTarget,targetScopes as installationScopes,installTargets,assertWritableTarget,directoryIdentity,harnessReadDirs,legacyHarnessDirs,scanTargetInstallations as scanHarnessInstallations,visibleHarnesses} from '../lib/harness-paths.mjs';
-import {activationReceiptResult,activationSyncNext,batchError,batchItem,formatActivationReceipt,newBatchReceipt,notRunActivation,publicBatchReceipt,readBatchReceipt,rejectedSkillItem,saveBatchReceipt,splitSkillSelection} from '../lib/batch-receipt.mjs';
+import {
+  activationReceiptResult,activationInstallNote,activationSuggestions as sharedActivationSuggestions,batchError,batchItem,formatActivationReceipt,newBatchReceipt,
+  notRunActivation,publicBatchReceipt,readBatchReceipt,rejectedSkillItem,saveBatchReceipt,splitSkillSelection
+} from '../lib/batch-receipt.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {parseMaxBatches,runReceiptBatches} from './batch-run.mjs';
-import {doubleVisibilityWarnings} from '../lib/target-install.mjs';
+import {uninstallTarget} from '../lib/install-source.mjs';
+import {doubleVisibilityWarnings,installRestoreStep} from '../lib/target-install.mjs';
 import {hashFile,readBoundedFile,walkFiles} from '../lib/hashing.mjs';
 import {MAX_DEPTH,MAX_FILES} from '../lib/skill-scan.mjs';
 import {assertUnlinkedPath} from '../lib/copy-diff.mjs';
 import {assertAcceptedFindings,exactScanHash,inspectSkill,scanFields,preserveScanReceipts} from '../lib/scan-state.mjs';
+import {isWithheldFinding,withheldFindingLocation,withheldFindingNote} from '../lib/scan-report.mjs';
 import {sanitizeOriginUrl} from '../lib/input-normalizer.mjs';
 import {sourceOf,sourceSelector} from '../lib/source-id.mjs';
 import {pathToFileURL} from 'node:url';
@@ -116,7 +127,7 @@ function applyActivation(reviewed,warnings,intakeReview,workspaceRecords){
           manifest.set('enabled',true);
           next=String(manifest);
         }
-        writes.set(member.manifestPath,next);
+        writes.set(member.manifestPath,upgradeManifest(next));
       }
       const approvals=fresh.unit.toReversed().map(member=>({
         skill:member.manifest.name,dir:path.join(destination,path.relative(candidate.dir,member.dir)),
@@ -125,7 +136,7 @@ function applyActivation(reviewed,warnings,intakeReview,workspaceRecords){
       fs.mkdirSync(path.dirname(destination),{recursive:true});
       if((!inPlace&&fs.lstatSync(destination,{throwIfNoEntry:false}))||directoryIdentity(destination)!==fresh.destinationIdentity||
         activationSourceDigest(candidate.dir)!==fresh.plan.source_sha256)throw staleActivation();
-      if(!inPlace)fs.renameSync(candidate.dir,destination);
+      if(!inPlace)renameWithRetry(candidate.dir,destination);
       const written=[];
       try{
         for(const member of fresh.unit){
@@ -144,9 +155,10 @@ function applyActivation(reviewed,warnings,intakeReview,workspaceRecords){
         }
       }catch(error){
         for(const {member,file} of written){
-          if(fs.existsSync(file))writeManifest(recordForDir(root,path.dirname(file)),member.manifestText,undefined,{stamp:false});
+          if(fs.existsSync(file))
+            writeManifest(recordForDir(root,path.dirname(file)),member.manifestText,undefined,{stamp:false,restore:true});
         }
-        if(!inPlace)fs.renameSync(destination,candidate.dir);
+        if(!inPlace)renameWithRetry(destination,candidate.dir);
         if(error.code==='ENOSPC'||workspaceRecords&&!error.hint)throw error;
         throw activationError('failed','Activation was rolled back.','Check workspace validation and preview activation again.');
       }
@@ -174,7 +186,8 @@ function activationItemLine({skill,source,error}){
 
 function highActivationDiagnostic(name,error){
   return batchError('scan-high','High findings lack approval for these files.',
-    `Review with pitbox scan ${error.skill??name}. Resolve the findings, or accept them with pitbox activate ${name} --accept-findings.`,{skill:name});
+    `Review with pitbox scan ${error.skill??name}. Resolve the findings, or ask the owner. `
+      +`On yes, run pitbox activate ${name} --accept-findings and preview again.`,{skill:name});
 }
 
 function reviewActivationFindings(reviewed){
@@ -182,6 +195,17 @@ function reviewActivationFindings(reviewed){
     assertAcceptedFindings(member.dir,member.manifest.name);
   }
   if(activationSourceDigest(reviewed.candidate.dir)!==reviewed.plan.source_sha256)throw staleActivation();
+}
+
+function activationInjectionFindings(skill,findings=[]){
+  return findings.filter(isWithheldFinding)
+    .map(({file,line,rule,severity})=>({type:'scan-finding',skill,file,line,rule,severity,
+      note:withheldFindingNote,message:withheldFindingLocation({file,line,rule})}));
+}
+
+function activationSuggestions(result){
+  const commands=sharedActivationSuggestions(root,result);
+  return commands.length?['Preview installing this Skill in one folder:',...commands.map(command=>'  '+command)]:[];
 }
 
 export async function activateCommand(name,opts,intakeReview=null){
@@ -200,10 +224,17 @@ export async function activateCommand(name,opts,intakeReview=null){
     catch(error){
       if(error.code!=='scan-high')throw error;
       const item=batchItem({skill:name},'skipped',highActivationDiagnostic(name,error));
-      report(opts,{command:'activate',data:{plan_ref:planRef,items:[item]}},[activationItemLine(item)]);
+      const warnings=activationInjectionFindings(error.skill??name,error.findings);
+      report(opts,{command:'activate',warnings,data:{plan_ref:planRef,items:[item]}},
+        [...warnings.map(warning=>warning.message),activationItemLine(item)]);
       return;
     }
-    report(opts,{command:'activate',plan:[{...plan,...scanFields(inspectSkill(reviewed.candidate.dir,name),{locations:true})},...projectionPlan],data:{plan_ref:planRef}},[`PLAN activate: ${name}: ${plan.source} -> ${plan.destination}`,`Members: ${plan.members.join(', ')}`,...projectionPlan.map(item=>`PLAN projection: ${item.target}`),`Next: pitbox activate ${name} --yes --expect ${planRef}`]);
+    const scan=scanFields(inspectSkill(reviewed.candidate.dir,name),{locations:true});
+    const warnings=activationInjectionFindings(name,scan.scan.findings);
+    report(opts,{command:'activate',warnings,plan:[{...plan,...scan},...projectionPlan],data:{plan_ref:planRef}},
+      [`PLAN activate: ${name}: ${plan.source} -> ${plan.destination}`,`Members: ${plan.members.join(', ')}`,
+        ...warnings.map(warning=>warning.message),...projectionPlan.map(item=>`PLAN projection: ${item.target}`),
+        `Next: pitbox activate ${name} --yes --expect ${planRef}`]);
     return;
   }
   if(!intakeReview&&opts.expect!==planRef)throw staleActivation();
@@ -218,29 +249,30 @@ export async function activateCommand(name,opts,intakeReview=null){
     if(intakeReview||error.code!=='scan-high')throw error;
     const diagnostic=highActivationDiagnostic(name,error);
     const item=batchItem({skill:name},'failed',diagnostic);
-    report(opts,{command:'activate',errors:[diagnostic],data:{plan_ref:planRef,items:[item]}},[activationItemLine(item)]);
+    warnings.push(...activationInjectionFindings(error.skill??name,error.findings));
+    report(opts,{command:'activate',warnings,errors:[diagnostic],data:{plan_ref:planRef,items:[item]}},
+      [...warnings.map(warning=>warning.message),activationItemLine(item)]);
     process.exitCode=1;
     return;
   }finally{lock.release();}
   const result={command:'activate',warnings,actions:[action],data:{plan_ref:planRef,items:[batchItem({skill:name},'succeeded')]}};
   if(intakeReview)return result;
-  report(opts,{...result,data:{...result.data,next:activationSyncNext}},[`PASS activated ${name}.`,activationSyncNext]);
+  result.data.note=activationInstallNote(result.actions);
+  const suggestions=activationSuggestions(result);
+  report(opts,result,[`PASS activated ${name}.`,result.data.note,...suggestions]);
 }
 
 async function activateBatchCommand(names,opts){
-  const library=opts.library;
   if(opts.source!==undefined){
-    if(names.length||library!==undefined||opts.cleanInbox)throw activationError('invalid-arguments',
-      'Choose one activation scope: names, --library, --source or --clean-inbox.','Preview with pitbox activate --source <id>.');
+    if(names.length||opts.cleanInbox)throw activationError('invalid-arguments',
+      'Choose one activation scope: names, --source or --clean-inbox.','Usage: pitbox activate <name...> | --source <id> | --clean-inbox');
     opts={...opts,source:sourceSelector(opts.source)};
   }
-  if(library!==undefined&&(names.length||!SKILL_NAME_PATTERN.test(library)))throw activationError('invalid-arguments',
-    'Choose Skill names or one valid library ID.','Preview with pitbox activate <name...> or pitbox activate --library <id>.');
-  if(opts.cleanInbox&&(library!==undefined||names.length))throw activationError('invalid-arguments',
-    'Use --clean-inbox without names or a library.');
-  if(opts.acceptFindings&&(opts.cleanInbox||library!==undefined||opts.source!==undefined))throw activationError('invalid-arguments',
-    'Accept findings only for Skills you name and review.','Preview with pitbox activate <name...> --accept-findings.');
-  if(!opts.cleanInbox&&!opts['selection-stdin']&&library===undefined&&opts.source===undefined&&names.length<=1&&!opts.acceptFindings)return activateCommand(names[0],opts);
+  if(opts.cleanInbox&&names.length)throw activationError('invalid-arguments',
+    'Use --clean-inbox without names.');
+  if(opts.acceptFindings&&(opts.cleanInbox||opts.source!==undefined))throw activationError('invalid-arguments',
+    'Accept findings only for Skills you name and review.','Usage: pitbox activate <name...> --accept-findings');
+  if(!opts.cleanInbox&&!opts['selection-stdin']&&opts.source===undefined&&names.length<=1&&!opts.acceptFindings)return activateCommand(names[0],opts);
   if(!opts.yes)return reviewActivationBatch(names,opts);
   return applyActivationBatch(names,opts);
 }
@@ -260,16 +292,18 @@ async function applyActivationBatch(names,opts,{single=false}={}){
     lock?.release();
   }
   const result=formatActivationReceipt(receipt);
+  const suggestions=activationSuggestions(result);
   const {actions,errors}=result;
   const items=result.data.items.filter(item=>item.error);
   const skipped=items.filter(item=>item.status==='skipped').length;
   const highSkipped=items.filter(item=>item.status==='skipped'&&item.error.code==='scan-high').length;
   const failed=items.length-skipped;
   const failures=errors.filter(error=>error.code!=='not-run');
+  const refused=!actions.length&&skipped>0;
   operationErrors(failures);
   operationSkipped(result.data.items.filter(item=>item.status==='skipped'&&item.error?.code!=='not-run').map(item=>item.skill));
   if(receipt.cancelled)operationCancelledExit();
-  else if(errors.length||(!actions.length&&skipped))process.exitCode=1;
+  else if(errors.length||refused)process.exitCode=1;
   const headline=[
     `Activated ${actions.length} ${actions.length===1?'Skill':'Skills'}`,
     ...(highSkipped?[`${highSkipped} skipped (High findings)`]:[]),
@@ -279,16 +313,17 @@ async function applyActivationBatch(names,opts,{single=false}={}){
   const lines=single
     ?[actions.length?`PASS activated ${names[0]}.`:headline,`Activation receipt ${receipt.id}`]
     :[headline];
-  report(opts,{...result,command:'activate',ok:!receipt.cancelled},[...lines,...items.map(activationItemLine),
+  report(opts,{...result,command:'activate',ok:!receipt.cancelled&&!refused},[...lines,...items.map(activationItemLine),
     ...(opts.cleanInbox&&highSkipped?[`See pitbox activate --status ${receipt.id}.`]:[]),
-    ...result.warnings.map(warning=>warning.message),...(result.data.next?[result.data.next]:[])]);
+    ...result.warnings.map(warning=>warning.message),...(result.data.note?[result.data.note]:[]),...suggestions]);
 }
 
 export function activationStatus(opts){
   const result=activationReceiptResult(root,opts.status);
+  const suggestions=activationSuggestions(result);
   report(opts,{...result,command:'activate status',errors:[]},[`Activation receipt ${result.data.run_id}${result.data.pending?' (applying)':''}`,
     ...result.data.items.map(item=>item.error?activationItemLine(item):`${item.skill}: ${item.status}`),
-    ...(result.data.next?[result.data.next]:[])]);
+    ...(result.data.note?[result.data.note]:[]),...suggestions]);
 }
 
 function* activationChunks(items){
@@ -297,15 +332,18 @@ function* activationChunks(items){
 }
 
 async function reviewActivationBatch(names,opts,{shouldStop,single=false,lock}={}){
-  const {library,source}=opts,rs=loadWorkspace(root,{withBundleHashes:false});
+  const {source}=opts,rs=loadWorkspace(root,{withBundleHashes:false});
   const validation=validateWorkspace(root,rs,{enforceBaseline:false});
   requireValidWorkspace(validation,opts.json);
-  const inScope=record=>opts.cleanInbox||(source!==undefined?sourceOf(record).source_id===source:record.manifest.library===library);
-  const selected=!opts.cleanInbox&&library===undefined&&source===undefined?[...new Set(names)]:rs.filter(record=>isInboxRoot(record)&&inScope(record))
+  const inScope=record=>opts.cleanInbox||sourceOf(record).source_id===source;
+  const selected=!opts.cleanInbox&&source===undefined?[...new Set(names)]:rs.filter(record=>isInboxRoot(record)&&inScope(record))
     .map(record=>record.manifest.name).sort();
   if(!selected.length&&opts.cleanInbox)throw activationError('not-found','Inbox is empty','Add a Skill to Inbox and preview activation again.');
-  if(!selected.length&&source!==undefined)throw activationError('not-found','This Source has no Skills in the Inbox.','Check the source_id in pitbox status --json, or add the Source with pitbox add <source> first.');
-  if(!selected.length)throw activationError('not-found','This library has no Skills to activate.','Check the library ID and choose a library with Skills in Inbox.');
+  if(!selected.length&&source!==undefined)throw activationError('not-found','This Source has no Skills in the Inbox.',
+    'Check the source_id in pitbox inbox --json, or add the Source first. Usage: pitbox add <source>');
+  if(!selected.length)throw activationError('not-found','Name at least one Skill.',
+    'Usage: pitbox activate <name...> | --source <id> | --clean-inbox');
+  const injectionWarnings=[];
   const reviewName=name=>{
     if(!SKILL_NAME_PATTERN.test(name))return {item:rejectedSkillItem(name,value=>SKILL_NAME_PATTERN.test(value))};
     const candidate=validation.byName.get(name);
@@ -318,7 +356,11 @@ async function reviewActivationBatch(names,opts,{shouldStop,single=false,lock}={
       if(!single){
         try{reviewActivationFindings(reviewed);}
         catch(error){
-          if(error.code!=='scan-high'||!opts.acceptFindings)throw error;
+          if(error.code!=='scan-high')throw error;
+          if(!opts.acceptFindings){
+            injectionWarnings.push(...activationInjectionFindings(error.skill??name,error.findings));
+            throw error;
+          }
           // The owner accepts exactly these findings; plan_ref binds them through the reviewed source digest.
           const {scan}=scanFields(inspectSkill(reviewed.candidate.dir,name),{locations:true});
           return {reviewed:{...reviewed,accept:true,plan:{...reviewed.plan,accept_findings:true,
@@ -332,7 +374,7 @@ async function reviewActivationBatch(names,opts,{shouldStop,single=false,lock}={
       if(error.code==='scan-high')return {item:batchItem({skill:name},'skipped',highActivationDiagnostic(name,error))};
       const bundle=error.bundle_root?{bundle_root:error.bundle_root,bundle_size:error.bundle_size}:{};
       return {item:batchItem({skill:name},'failed',batchError(error.hint?error.code:'failed',
-        error.hint?error.message:'The Skill cannot be reviewed for activation.',error.hint||activationHint,{skill:name,...bundle}))};
+        error.hint?error.message:'Pitbox could not prepare the activation plan.',error.hint||activationHint,{skill:name,...bundle}))};
     }
   };
   const entries=[];
@@ -350,25 +392,31 @@ async function reviewActivationBatch(names,opts,{shouldStop,single=false,lock}={
   const sources=[...bySource.values()].sort((a,b)=>a.source_label.localeCompare(b.source_label)||a.source_id.localeCompare(b.source_id));
   const receiptPlan=entries.map(({reviewed,item})=>reviewed?.plan||item);
   const planRef=single?entries[0].reviewed?.planRef:
-    planReference('activate',{library,...(source!==undefined?{source}:{}),...(opts.cleanInbox?{cleanInbox:true,sources}:{}),...(opts.acceptFindings?{acceptFindings:true}:{}),selection:selected,entries:entries.map(({reviewed,item})=>reviewed?.planRef||item)});
-  const scope=opts.cleanInbox?'--clean-inbox':library!==undefined?'--library '+library:source!==undefined?'--source '+source:
+    planReference('activate',{...(source!==undefined?{source}:{}),...(opts.cleanInbox?{cleanInbox:true,sources}:{}),...(opts.acceptFindings?{acceptFindings:true}:{}),selection:selected,entries:entries.map(({reviewed,item})=>reviewed?.planRef||item)});
+  const scope=opts.cleanInbox?'--clean-inbox':source!==undefined?'--source '+source:
     selected.every(name=>SKILL_NAME_PATTERN.test(name))?selected.join(' ')+(opts.acceptFindings?' --accept-findings':''):null;
   // Leave room for the review reference and wrapper on Windows command lines.
   const usableScope=scope&&scope.length<=7000?scope:null;
   if(!opts.yes){
     const items=entries.flatMap(({item})=>item?[item]:[]);
     const blockedLines=(opts.cleanInbox?items.slice(0,10):items).map(activationItemLine);
-    report(opts,{command:'activate',plan:[...plan,...(plan.length?projectionPlan:[])],data:{plan_ref:planRef,items,...(opts.cleanInbox?{eligible:plan.length,blocked:items.length,sources}:{})}},
-      [...(opts.cleanInbox?[`${plan.length} eligible, ${items.length} blocked.`,...sources.map(row=>`SOURCE ${row.source_label}: ${row.eligible} eligible, ${row.blocked} blocked`)]:plan.flatMap(step=>[`PLAN activate: ${step.target}`,
-        ...(step.accept_findings?[`ACCEPT ${countOf(step.scan.summary.high,'High finding')} for these bytes:`,...step.scan.findings.map(finding=>`  ${finding.rule} ${finding.file}:${finding.line}`)]:[])])),...blockedLines,
+    const data={plan_ref:planRef,items,...(opts.cleanInbox?{eligible:plan.length,blocked:items.length,sources}:{})};
+    const lines=opts.cleanInbox?[`${plan.length} eligible, ${items.length} blocked.`,
+      ...sources.map(row=>`SOURCE ${row.source_label}: ${row.eligible} eligible, ${row.blocked} blocked`)]
+      :plan.flatMap(step=>[`PLAN activate: ${step.target}`,...(step.accept_findings?
+        [`ACCEPT ${countOf(step.scan.summary.high,'High finding')} for these bytes:`,...step.scan.findings.map(finding=>
+          '  '+(isWithheldFinding(finding)?withheldFindingLocation(finding):`${finding.rule} ${finding.file}:${finding.line}`))]:[])]);
+    report(opts,{command:'activate',warnings:injectionWarnings,plan:[...plan,...(plan.length?projectionPlan:[])],data},
+      [...lines,...blockedLines,
+        ...injectionWarnings.map(warning=>warning.message),
         ...(opts.cleanInbox&&items.length>10?[`Showing 10 of ${items.length} blocked. Use --json for the full list.`]:[]),
         ...(plan.length?[usableScope?`Next: pitbox activate ${usableScope} --yes --expect ${planRef}`:
-          scope?'Run pitbox activate --source <id>, --clean-inbox or --library <id> instead.':'Remove invalid Skill names and preview again.']:[]),
-        ...(opts.cleanInbox&&plan.length?['Then run pitbox sync-all to install.']:[])]);
+          scope?'Choose a valid Source or the clean Inbox. Usage: pitbox activate --source <id> | --clean-inbox'
+            :'Remove invalid Skill names and preview again.']:[])]);
     return;
   }
   if(opts.expect!==planRef)throw staleActivation();
-  const warnings=[],acceptAt=nowIso();
+  const warnings=injectionWarnings,acceptAt=nowIso();
   if(!single){
     beginOperation('activate','Activate Skills',plan.length,{...opts,operationItems:plan.map(step=>step.target),recoveryPreview:usableScope?'pitbox activate '+usableScope:undefined},lock);
   }
@@ -398,6 +446,7 @@ async function reviewActivationBatch(names,opts,{shouldStop,single=false,lock}={
           receipt.outcomes[index]=batchItem(identity,'succeeded');
         }catch(error){
           diskFull=error.code==='ENOSPC';
+          if(error.code==='scan-high')warnings.push(...activationInjectionFindings(error.skill??identity.skill,error.findings));
           const diagnostic=diskFull
             ?batchError('failed','There is not enough disk space to activate this Skill.','Free disk space and retry',identity)
             :error.code==='scan-high'?highActivationDiagnostic(identity.skill,error)
@@ -487,7 +536,11 @@ function deactivate(name,rest,opts,planning){
     if(!info.visible_to.some(id=>record.manifest.targets?.includes(id)))fail(`${target} is not a declared target for ${name}`);
   }
   const divergent=installedTargets.filter(id=>targets.includes(id)&&assessInstallTarget(record,id,installs).action!=='already-installed');
-  if(divergent.length)fail(`${name} has unverifiable or divergent same-name installs.\n${installConflictGuidance(record,divergent,installs,`pitbox deactivate ${name}${requestedHarness?` --harness ${requestedHarness}`:''} --yes`)}`);
+  if(divergent.length){
+    const retry=`pitbox deactivate ${name}${requestedHarness?` --harness ${requestedHarness}`:''}`;
+    const guidance=installConflictGuidance(record,divergent,installs,retry);
+    fail(`${name} has unverifiable or divergent same-name installs.\n${guidance}`);
+  }
   const allScopes=installationScopes(targets);
   if(requestedHarness){
     const omitted=installTargets().filter(t=>!t.linked_to&&!targets.includes(t.id)&&allScopes.some(s=>s.real_destination===directoryIdentity(t.destination)));
@@ -522,20 +575,31 @@ function deactivate(name,rest,opts,planning){
   let lock=null,workspaceLock=null;
   try{
     if(!opts.batch)lock=actionLock('sync-runs/install.lock');
-    if(!requestedHarness||opts.batch)workspaceLock=actionLock();
+    workspaceLock=actionLock();
     const fresh=deactivate(name,rest,{json:true,planOnly:true,harness:requestedHarness});
     if(fresh.plan_ref!==planRef)throw Object.assign(new Error(`${name}: the deactivation plan changed.`),{
       code:'failed',hint:`Run pitbox deactivate ${name} again to review the current plan.`
     });
-  const installedBefore=new Set(scopes.filter(scope=>fs.existsSync(path.join(scope.destination,name))).map(scope=>scope.real_destination));
-  // The upstream remover also cleans legacy/canonical paths outside the selected
-  // destination. Remove only the reviewed entries; rm unlinks a junction itself.
+  const restore=[],removed=new Set();
   for(const scope of scopes){
-    assertWritableTarget(scope.target);
-    const location=path.join(scope.destination,name);
     if(directoryIdentity(scope.destination)!==scope.real_destination)fail('Removal destination changed; preview again');
-    try{fs.rmSync(location,{recursive:true,force:true});}
-    catch(error){fail(`Removal failed at ${location}; lifecycle unchanged: ${error.message}`);}
+    try{
+      const receipt=uninstallTarget(root,name,scope.target);
+      if(receipt.removed){
+        removed.add(scope.real_destination);
+        restore.push(installRestoreStep(receipt.origin,receipt.backup_dir,{root}));
+      }
+    }catch(error){
+      const diagnostic=batchError('deactivation-failed',
+        `Removal failed, lifecycle unchanged: ${error.message}`,
+        'Review the affected target and retry deactivation.',{skill:name});
+      if(opts.batch)return {actions:[],warnings,data:{restore},error:diagnostic};
+      if(!restore.length)fail(diagnostic.message);
+      process.exitCode=1;
+      report(opts,{command:'deactivate',errors:[diagnostic],warnings,data:{restore}},
+        [diagnostic.message,...restore.map(step=>step.command)]);
+      return;
+    }
   }
   const remaining=targets.filter(target=>observedInstall(target,name)!=='missing');
   if(remaining.length)fail(`${name} remains in ${remaining.join(', ')}. Lifecycle unchanged.`);
@@ -546,25 +610,30 @@ function deactivate(name,rest,opts,planning){
   });
   if(enabledChanged)refreshProjections(warnings);
   opsAppend({command:requestedHarness?'unsync':'deactivate',skill:name,harnesses:targets,result:0});
-  const actions=[...scopes.map(scope=>({type:requestedHarness?'unsync':'deinstall',target:`${name} -> ${scope.target}`,result:installedBefore.has(scope.real_destination)?'removed':'already-absent'})),...(enabledChanged?[{type:'lifecycle',target:name,result:'off',enabled:false}]:[])];
-  const data={skill:name,affectedHarnesses:targets,lifecycleChanged:false,...(!requestedHarness?{enabled:false,enabledChanged}:{})};
+  const actions=scopes.map(scope=>({
+    type:requestedHarness?'unsync':'deinstall',target:`${name} -> ${scope.target}`,
+    result:removed.has(scope.real_destination)?'removed':'already-absent'
+  }));
+  if(enabledChanged)actions.push({type:'lifecycle',target:name,result:'off',enabled:false});
+  const data={skill:name,affectedHarnesses:targets,lifecycleChanged:false,restore,...(!requestedHarness?{enabled:false,enabledChanged}:{})};
   if(opts.batch)return {actions,warnings,data};
   report(opts,
     {command:'deactivate',actions,warnings,data},
-    `PASS ${requestedHarness?'unsynced':'deactivated'} ${name}: ${actions.length} action(s).`
+    [`PASS ${requestedHarness?'unsynced':'deactivated'} ${name}: ${actions.length} action(s).`,...restore.map(step=>step.command)]
   );
   }finally{lock?.release();workspaceLock?.release();}
   })();
 }
 function deactivationItems(results){
-  return results.map(({name,result,diagnostic})=>{
-    if(result==='completed')return batchItem({skill:name},'succeeded');
+  return results.map(({name,result,diagnostic,restore})=>{
+    const item={skill:name,...(restore?.length?{restore}:{})};
+    if(result==='completed')return batchItem(item,'succeeded');
     const failed=result==='failed';
     const error=diagnostic||batchError('deactivation-failed',
       failed?'Pitbox could not finish removing this Skill.':
         result==='not-attempted'?'This Skill has not been attempted.':'This Skill needs review before removal.',
       'Preview removal again and review the current copy and target.',{skill:name});
-    return batchItem({skill:name},failed?'failed':'skipped',error);
+    return batchItem(item,failed?'failed':'skipped',error);
   });
 }
 async function deactivateSelectedCommand(opts){
@@ -629,7 +698,9 @@ async function deactivateSelectedCommand(opts){
     if(plans[i].skip_reason)return {name,result:'skipped',reason:plans[i].skip_reason};
     try{
       const result=await deactivateCommand(name,[],{yes:true,json:true,batch:true,harness,expect:plans[i].plan_ref});
-      return {name,result:'completed',actions:result.actions,warnings:result.warnings};
+      const restore=result.data.restore;
+      if(result.error)return {name,result:'failed',error:result.error.message,diagnostic:result.error,restore};
+      return {name,result:'completed',actions:result.actions,warnings:result.warnings,restore};
     }catch(error){
       if(error.code==='nested-copies-present')throw error;
       const stale=error.code==='plan-stale'||String(error.message).startsWith('Plan changed');
@@ -655,7 +726,10 @@ async function deactivateSelectedCommand(opts){
   if(opts.json){
     const data={run_id:receipt.id,pending:receipt.plan.length-outcomes.length,selection:names,skill_results:skillResults,items};
     emit(envelope({command:'deactivate-selected',actions:outcomes,errors,warnings,data}));
-  }else console.log(`Deactivation ${receipt.id}: ${outcomes.length} attempted, ${errors.length} failed.`);
+  }else{
+    console.log(`Deactivation ${receipt.id}: ${outcomes.length} attempted, ${errors.length} failed.`);
+    for(const outcome of outcomes)for(const step of outcome.restore??[])console.log(step.command);
+  }
   if(errors.length||run.interrupted)process.exitCode=1;
 }
 export function provenanceList(opts){
@@ -715,14 +789,13 @@ export async function provenanceSet(argsRest,opts){
   const vocabulary=tagVocabulary(allRecords.filter(record=>record.manifest?.name).sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name)).map(record=>({labels:record.manifest.provenance_meta?.labels||[]})));
   const labelsMap=input?parseLabelsMap(input.text,vocabulary,input.byteOffset):null;
   if(labelsMap&&opts.labels!==undefined)fail('Choose either --labels or a labels map.');
-  const scopeCount=[Boolean(argsRest[0]),Boolean(opts.all),Boolean(opts.library),Boolean(opts.group),Boolean(labelsMap)].filter(Boolean).length;
-  if(scopeCount!==1)fail('Choose exactly one provenance scope: a name, --all, --library, --group or a labels map.');
-  const selected=argsRest[0]|| (opts.all?'--all':opts.library?'--library':opts.group?'--group':labelsMap?'--labels-map':null);
-  if(!selected)fail('Usage: pitbox provenance set <name|--all|--library L|--group P> [--layer L] [--labels a,b]');
+  const scopeCount=[Boolean(argsRest[0]),Boolean(opts.all),Boolean(opts.group),Boolean(labelsMap)].filter(Boolean).length;
+  if(scopeCount!==1)fail('Choose exactly one provenance scope: a name, --all, --group or a labels map.');
+  const selected=argsRest[0]|| (opts.all?'--all':opts.group?'--group':labelsMap?'--labels-map':null);
+  if(!selected)fail('Usage: pitbox provenance set <name|--all|--group P> [--layer L] [--labels a,b]');
   requireValidWorkspace(validateWorkspace(root,allRecords,{enforceBaseline:false}),opts.json);
   const chosen=labelsMap?[...labelsMap.keys()].map(name=>skill(name,allRecords))
     :selected==='--all'?allRecords.filter(record=>record.manifest?.name)
-    :opts.library?allRecords.filter(record=>record.manifest?.library===opts.library)
       :opts.group?allRecords.filter(record=>record.manifest?.name?.startsWith(opts.group))
         :[skill(selected,allRecords)];
   if(!chosen.length)fail('no matching skills');
@@ -776,6 +849,11 @@ export async function provenanceSet(argsRest,opts){
   let preserveBackup=false;
   try{
     for(const [index,entry] of prepared.entries())fs.writeFileSync(path.join(backupDirectory,`${index}.yaml`),entry.original);
+    // Each Skill folder is saved before its manifest changes (plan 0.1.1 statement 1); no backup, no write.
+    const restore=prepared.map(({record})=>{
+      const step=saveBackup(root,{path:record.dir,name:record.manifest.name,label:'workspace'});
+      return step&&{...step,origin:record.relDir,command:`${step.command} --replace`};
+    });
     const applied=[];
     try{
       preserveScanReceipts(chosen,()=>{
@@ -786,17 +864,19 @@ export async function provenanceSet(argsRest,opts){
       });
     }catch(error){
       const failed=[];
-      for(const entry of applied.reverse())try{writeManifest(recordForDir(root,entry.record.dir),entry.original,undefined,{stamp:false});}catch(restoreError){failed.push(`${entry.record.manifest.name}: ${restoreError.message}`);}
+      for(const entry of applied.reverse())try{writeManifest(recordForDir(root,entry.record.dir),entry.original,undefined,{stamp:false,restore:true});}catch(restoreError){failed.push(`${entry.record.manifest.name}: ${restoreError.message}`);}
       if(failed.length){preserveBackup=true;throw new Error(`Provenance update failed; backups preserved at ${backupDirectory}: ${failed.join('; ')}`,{cause:error});}
       throw error;
     }
     const projections=refreshProjections(warnings);
     opsAppend({command:'provenance set',skill:selected,harnesses:[],result:0});
     report(opts,
-      {command:'provenance set',actions:[...plan.filter(entry=>entry.type!=='projection').map(entry=>({...entry,result:'updated'})),...projections.actions],warnings,data:{updated:prepared.length}},
-      `PASS updated ${prepared.length} manifest(s).`
+      {command:'provenance set',actions:[...plan.filter(entry=>entry.type!=='projection').map(entry=>({...entry,result:'updated'})),...projections.actions],warnings,
+        data:{updated:prepared.length,...(prepared.length===1?{restore:restore.filter(Boolean)}
+          :{items:prepared.map(({record},index)=>({skill:record.manifest.name,status:'succeeded',restore:restore[index]?[restore[index]]:[]}))})}},
+      [`PASS updated ${prepared.length} manifest(s).`,...restore.filter(Boolean).map(step=>`RESTORE ${step.origin}: ${step.command}`)]
     );
-  }finally{lock.release();if(!preserveBackup)fs.rmSync(backupDirectory,{recursive:true,force:true});}
+  }finally{lock.release();if(!preserveBackup)removePath(backupDirectory,{recursive:true,force:true});}
 }
 
 const trackedActivateBatchCommand=trackOperation(activateBatchCommand);

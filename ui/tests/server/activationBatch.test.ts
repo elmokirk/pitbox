@@ -171,5 +171,5 @@ it('passes a reviewed findings acceptance only for named Skills', async () => {
   vi.resetModules()
   const { actionArgs } = await import('../../server/utils/pitbox')
   expect((await actionArgs({ kind: 'activateBatch', names: ['sample-skill'], acceptFindings: true })).args).toEqual(['activate', '--selection-stdin', '--accept-findings'])
-  await expect(actionArgs({ kind: 'activateBatch', library: 'sample-library', acceptFindings: true })).rejects.toMatchObject({ statusCode: 400 })
+  await expect(actionArgs({ kind: 'activateBatch', inbox: 'all', acceptFindings: true })).rejects.toMatchObject({ statusCode: 400 })
 })

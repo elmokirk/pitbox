@@ -26,6 +26,7 @@ function scenario(name,options,action){
     const budget=budgets[name]?(budgets[name]*(process.env.CI?4:1)):null;
     try{
       fixture=stressFixture(options);
+      if(name==='mcp-registry')expect(fixture.run(['scan','--all']).data.recorded).toBe(options.count);
       const start=performance.now();
       try{metrics=await action(fixture)||{};}finally{duration=Math.ceil(performance.now()-start);}
       if(budget&&duration>budget){
@@ -42,6 +43,20 @@ function scenario(name,options,action){
   // The wall limit includes fixture creation/cleanup; the command budget above does not.
   },name==='scale-1500x5'||name==='audit-1500x5'?300000:120000);
 }
+
+scenario('history-opt-in-100',{count:100},f=>{
+  const git=(...args)=>spawnSync('git',['-C',f.root,...args],{env:f.env,encoding:'utf8',timeout:15000});
+  expect(git('init','-q').status).toBe(0);
+  const key='preferences.history.auto_commit',args=['settings','set',key,'true'];
+  const preview=f.run([...args,'--check']);
+  expect(preview.data).toMatchObject({key,value:true,changed:true,plan_ref:expect.any(String)});
+  expect(f.run(['settings','show']).data.settings.preferences.history).toBeUndefined();
+  const applied=f.run([...args,'--yes','--expect',preview.data.plan_ref]);
+  expect(applied.warnings.some(warning=>warning.type==='history-first-commit')).toBe(true);
+  expect(f.run(['settings','show']).data.settings.preferences.history.auto_commit).toBe(true);
+  expect(git('rev-parse','--verify','HEAD').status).not.toBe(0);
+  return {skills:100};
+});
 
 scenario('reads-during-swap-5',{count:25},f=>{
   const live=path.join(f.root,'skills/active/meta/generated-0000');
@@ -100,17 +115,16 @@ scenario('add-install-recovery-5',{count:25,installed:true},f=>{
   for(const [dir,hash] of neighbors)expect(hashTree(dir)).toBe(hash);
   return {recovery_cycles:5,early_failures:2,partial_failures:3};
 });
-scenario('activate-library-20',{count:20},f=>{
-  fs.writeFileSync(path.join(f.root,'registry/libraries.yaml'),'schema_version: 1\nlibraries:\n  fixture-library: {description: Synthetic}\n');
+scenario('activate-names-20',{count:20},f=>{
   const active=path.join(f.root,'skills/active/meta'),inbox=path.join(f.root,'skills/inbox/meta');
   fs.mkdirSync(inbox,{recursive:true});
   for(const name of fs.readdirSync(active)){
     const file=path.join(active,name,'skill.yaml');
     const manifest=YAML.parse(fs.readFileSync(file,'utf8'));
-    fs.writeFileSync(file,YAML.stringify({...manifest,lifecycle:'inbox',library:'fixture-library'}));
+    fs.writeFileSync(file,YAML.stringify({...manifest,lifecycle:'inbox'}));
     fs.renameSync(path.join(active,name),path.join(inbox,name));
   }
-  const result=f.apply(['activate','--library','fixture-library']);
+  const result=f.apply(['activate',...fs.readdirSync(inbox)]);
   expect(result.data.items).toHaveLength(20);
   expect(result.data.items.every(item=>item.status==='succeeded')).toBe(true);
   expect(fs.readdirSync(inbox)).toHaveLength(0);

@@ -13,7 +13,6 @@ function isolatedWorkspace(){
   fs.mkdirSync(path.join(workspace,'registry'),{recursive:true});
   fs.writeFileSync(path.join(workspace,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
   fs.writeFileSync(path.join(workspace,'registry','harnesses.yaml'),'harnesses:\n  opencode: {enabled: true}\n');
-  fs.writeFileSync(path.join(workspace,'registry','libraries.yaml'),'libraries: {}\n');
   fs.mkdirSync(path.join(source,'sample-skill'));
   fs.writeFileSync(path.join(source,'sample-skill','SKILL.md'),'---\nname: sample-skill\ndescription: A test skill.\nmetadata:\n  author: example\n---\n# Sample\n');
   return {workspace,source};
@@ -29,7 +28,7 @@ describe('approved JSON mutation output',()=>{
     try{
       const draft=path.join(workspace,'skills','inbox','meta','draft-skill');
       fs.mkdirSync(draft,{recursive:true});
-      fs.writeFileSync(path.join(draft,'skill.yaml'),'schema_version: 1\nname: draft-skill\nversion: 0.1.0\nauthor: example\ncategory: meta\nlibrary: null\nlifecycle: inbox\npublication: private\nrepository: null\nartifact_type: skill\nruntime_scope: portable\nprivacy:\n  personal_context: false\n  personal_workflow: false\n  personal_dependencies: false\ncustomization:\n  supported: false\ndependencies: []\ntargets: [opencode]\nmodule: null\n');
+      fs.writeFileSync(path.join(draft,'skill.yaml'),'schema_version: 1\nname: draft-skill\nversion: 0.1.0\nauthor: example\ncategory: meta\nbundle: null\nlifecycle: inbox\npublication: private\nrepository: null\nartifact_type: skill\nruntime_scope: portable\nprivacy:\n  personal_context: false\n  personal_workflow: false\n  personal_dependencies: false\ncustomization:\n  supported: false\ndependencies: []\ntargets: [opencode]\nmodule: null\n');
       fs.writeFileSync(path.join(draft,'SKILL.md'),'---\nname: draft-skill\nmetadata:\n  author: example\n  version: 0.1.0\n  pitbox_schema_version: "1"\n---\n# Draft\n');
       const result=run(workspace,'sync','draft-skill','--target','opencode','--json');
       expect(result.status).not.toBe(0);

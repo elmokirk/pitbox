@@ -1,5 +1,5 @@
 import type { RegistrySkill } from '#shared/types/pitbox'
-import { isLibraryRoot } from '../utils/skillFacets'
+import { isBundleRoot } from '../utils/skillFacets'
 
 export function useSkillSelection(scope: 'skills' | 'inbox' = 'skills') {
   const names = useState<string[]>(scope === 'inbox' ? 'selected-inbox-skills' : 'selected-skills', () => [])
@@ -8,8 +8,8 @@ export function useSkillSelection(scope: 'skills' | 'inbox' = 'skills') {
       names.value = names.value.filter(n => n !== skill.name)
       return
     }
-    const incompatible = rows.filter(row => row.library && row.library === (isLibraryRoot(skill) ? skill.name : skill.library) &&
-      (isLibraryRoot(skill) ? !isLibraryRoot(row) : isLibraryRoot(row))).map(row => row.name)
+    const incompatible = rows.filter(row => row.bundle && row.bundle === (isBundleRoot(skill) ? skill.name : skill.bundle) &&
+      (isBundleRoot(skill) ? !isBundleRoot(row) : isBundleRoot(row))).map(row => row.name)
     names.value = [...names.value.filter(n => !incompatible.includes(n)), skill.name]
   }
   function toggleAll(rows: RegistrySkill[]) {

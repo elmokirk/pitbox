@@ -8,6 +8,8 @@ import {replaceDirectoryFromCopy} from '../scripts/lib/directory-swap.mjs';
 import {acquireLock} from '../scripts/lib/concurrency.mjs';
 import {hashTree} from '../scripts/lib/hashing.mjs';
 import {loadWorkspace} from '../scripts/lib/workspace.mjs';
+import {skipNonInstalledEntry} from '../scripts/lib/copy-set.mjs';
+import {recordReviewed} from './fixtures/reviewed.mjs';
 
 const fixtures=[];
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllEnvs();vi.resetModules();for(const f of fixtures.splice(0))f.cleanup();});
@@ -15,6 +17,8 @@ function fixture(){
   const f=isolatedCli(),seed=createWorkspaceFixture();fixtures.push(f);
   try{fs.cpSync(seed,f.root,{recursive:true});}finally{fs.rmSync(seed,{recursive:true,force:true});}
   fs.mkdirSync(path.join(f.home,'.agents/skills'),{recursive:true});
+  // MCP serves Skill text and metadata only for reviewed Skills (plan 0.1.1 E5).
+  recordReviewed(f.root);
   return f;
 }
 function raw(f,args){
@@ -65,9 +69,13 @@ it('blocks competing writes and reads the complete published bundle while the lo
   }
   expect(gap).toBe(true);
   expect(replies[0]).toMatchObject({ok:true,data:expect.not.objectContaining({operation_running:true})});
-  expect(replies[1]).toMatchObject({name:'sample-skill',stale:false});
+  // The swapped-in bytes were never scanned, so the review gate shows name and state only (plan 0.1.1 E5);
+  // the read still answers while the lock is held.
+  expect(replies[1]).toMatchObject({name:'sample-skill',state:'scan-stale',servable:false});
+  expect(replies[1]).not.toHaveProperty('error');
   expect(replies[2]).toMatchObject({total:1,stale:false,skills:[{name:'sample-skill'}]});
   for(const outcome of outcomes){expect(outcome.ok).toBe(false);expect(JSON.stringify(outcome.errors)).toMatch(/busy|running/i);}
+  recordReviewed(f.root,['sample-skill']);
   const [reply]=f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'sample-skill'}}}]);
   expect(JSON.parse(reply.result.content[0].text)).toMatchObject({name:'sample-skill',stale:false});
   f.apply(commands[3]);
@@ -119,7 +127,8 @@ it('holds the canonical lock from sync revalidation through the last installed b
   try{await syncCommand('sample-skill',{target:'pi',json:true,yes:true,expect:preview.data.plan_ref});}
   finally{
     expect.soft(hashTree(bundle)).toBe(before);
-    expect.soft(hashTree(path.join(f.home,'.pi/agent/skills/sample-skill'))).toBe(before);
+    // A global copy holds the installed file set, without skill.yaml (plan 0.1.1 B2).
+    expect.soft(hashTree(path.join(f.home,'.pi/agent/skills/sample-skill'))).toBe(hashTree(bundle,{skip:skipNonInstalledEntry}));
     expect.soft(fs.existsSync(path.join(f.root,'private/local/ui-actions.lock'))).toBe(false);
     expect.soft(fs.existsSync(path.join(f.root,'private/local/sync-runs/install.lock'))).toBe(false);
     expect.soft(f.run(['validate']).ok).toBe(true);
@@ -218,6 +227,7 @@ it('keeps synthetic Pack integrity during a confirmed writer and fresh CLI/MCP r
     expect(reply.error).toBeUndefined();
     return JSON.parse(reply.result.content[0].text);
   });
+  recordReviewed(f.root);
   const initial=readMcp();
   expect(initial[0]).toMatchObject({version:'1.0.0',source:'live',stale:false});
   expect(initial[3]).toMatchObject({ok:true,data:pack});
@@ -303,11 +313,13 @@ it('keeps explicit sync apply locked across its initial read and checked plan',a
   for(const key of ['PITBOX_ROOT','HOME','USERPROFILE','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME','PITBOX_DEBUG','PITBOX_NPM_CLI_DIR'])vi.stubEnv(key,f.env[key]);
   vi.resetModules();
   const {syncCommand}=await import('../scripts/commands/sync.mjs');
-  const remove=fs.rmSync;let intervened=false;
+  const {fsSafeHooks}=await import('../scripts/lib/fs-safe.mjs');
+  const remove=fsSafeHooks.removePath;let intervened=false,released=0;
   // Deterministic competing reader at the observed release/reacquire boundary.
   // Its fresh lock must refuse reacquisition; no scheduling or timeout assumptions.
-  vi.spyOn(fs,'rmSync').mockImplementation((file,...rest)=>{
+  vi.spyOn(fsSafeHooks,'removePath').mockImplementation((file,...rest)=>{
     const result=remove(file,...rest);
+    if(String(file)===lockFile)released++;
     if(String(file)===lockFile&&!fs.existsSync(destination)&&!intervened){
       intervened=true;fs.writeFileSync(lockFile,JSON.stringify({pid:process.pid,token:'competing-reader'}));
     }
@@ -317,7 +329,9 @@ it('keeps explicit sync apply locked across its initial read and checked plan',a
   try{
     await syncCommand('sample-skill',{target:'agents',json:true,yes:true,expect:preview.data.plan_ref});
     expect(intervened).toBe(false);
-    expect(hashTree(destination)).toBe(before);
+    // The seam is wired: the hook saw the lock release (a negative result alone would prove nothing).
+    expect(released).toBeGreaterThan(0);
+    expect(hashTree(destination)).toBe(hashTree(bundle,{skip:skipNonInstalledEntry}));
   }finally{
     if(intervened)remove(lockFile,{force:true});
     expect(hashTree(bundle)).toBe(before);

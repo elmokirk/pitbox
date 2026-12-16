@@ -52,3 +52,13 @@ export function tool(fixture, name, args = {}) {
   const [reply] = fixture.mcp([{method: 'tools/call', params: {name, arguments: args}}]);
   return reply.error ?? JSON.parse(reply.result.content[0].text);
 }
+
+// Plan 0.1.1 D1: a non-interactive decision on High findings is refused by default. Tests that exercise the 0.1.0
+// acceptance flow first see the refusal, then play the owner's hand edit of the workspace settings (the setting
+// itself can only be changed in a terminal).
+export function ownerAllowsAgentFindings(fixture) {
+  const file = path.join(fixture.root, 'registry', 'pitbox.settings.json');
+  const current = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {schema_version: 1};
+  fs.writeFileSync(file, JSON.stringify({...current, preferences: {...current.preferences, approval: {high_findings: 'agent'}}}));
+  return fixture;
+}

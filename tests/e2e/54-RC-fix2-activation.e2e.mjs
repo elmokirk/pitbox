@@ -138,8 +138,9 @@ it('honors cancellation before writing a single named Inbox Skill and returns it
     cwd:f.base,env:f.env,encoding:'utf8',timeout:20000
   });
   expect(retry.status,retry.stdout+retry.stderr).toBe(0);
-  const [success,receiptLine]=retry.stdout.trim().split(/\r?\n/);
+  const [workspaceLine,success,receiptLine]=retry.stdout.trim().split(/\r?\n/);
+  expect(workspaceLine).toBe('Workspace: '+f.root);
   expect(success).toBe('PASS activated sample-one.');
-  expect(retry.stdout.trim().split(/\r?\n/).at(-1)).toBe('Activation does not install. Next: pitbox sync-all');
+  expect(retry.stdout).toMatch(/^ {2}pitbox sync sample-one --target agents$/m);
   expect(receiptLine).toMatch(/^Activation receipt [0-9a-f-]{36}$/);
 });

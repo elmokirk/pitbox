@@ -1,0 +1,193 @@
+{
+  "description": "Plan 0.1.1 acceptance ids. wave: the wave in which the id must turn green (plan 0.1.1 section 3). The gate (node tests/acceptance/68-gate.mjs --wave N) compares the runner's passed ids with this file. AC-I1 runs under the UI's own Vitest; the gate merges its ids. AC-R* and AC-P* are written by jobs R and P (wave 0); the gate runs their files with the root Vitest config; a missing file fails the gate.",
+  "ids": {
+    "AC-R1": {
+      "wave": 0,
+      "file": "tests/r-legacy-rename.test.mjs",
+      "owner": "R"
+    },
+    "AC-R2": {
+      "wave": 0,
+      "file": "tests/r-legacy-rename.test.mjs",
+      "owner": "R"
+    },
+    "AC-R3": {
+      "wave": 0,
+      "file": "tests/r-legacy-rename.test.mjs",
+      "owner": "R"
+    },
+    "AC-R4": {
+      "wave": 0,
+      "file": "tests/r-legacy-rename.test.mjs",
+      "owner": "R"
+    },
+    "AC-P1": {
+      "wave": 0,
+      "file": "tests/p-nonascii-paths.test.mjs",
+      "owner": "P"
+    },
+    "AC-P2": {
+      "wave": 0,
+      "file": "tests/p-nonascii-paths.test.mjs",
+      "owner": "P"
+    },
+    "AC-A1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A3": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A4": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A5": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A6": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A7": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-A8": {
+      "wave": 1,
+      "file": "tests/acceptance/68-a-nothing-lost.test.mjs"
+    },
+    "AC-B1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-b-install.test.mjs"
+    },
+    "AC-B2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-b-install.test.mjs"
+    },
+    "AC-C1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-c-drift.test.mjs"
+    },
+    "AC-C2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-c-drift.test.mjs"
+    },
+    "AC-C3": {
+      "wave": 1,
+      "file": "tests/acceptance/68-c-drift.test.mjs"
+    },
+    "AC-C4": {
+      "wave": 1,
+      "file": "tests/acceptance/68-c-drift.test.mjs"
+    },
+    "AC-C5": {
+      "wave": 1,
+      "file": "tests/acceptance/68-c-drift.test.mjs"
+    },
+    "AC-D1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-d-approval.test.mjs"
+    },
+    "AC-D2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-d-approval.test.mjs"
+    },
+    "AC-D3": {
+      "wave": 1,
+      "file": "tests/acceptance/68-d-approval.test.mjs"
+    },
+    "AC-D4": {
+      "wave": 1,
+      "file": "tests/acceptance/68-d-approval.test.mjs"
+    },
+    "AC-E1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E3": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E4": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E5": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E6": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "AC-E7": {
+      "wave": 1,
+      "file": "tests/acceptance/68-e-agent.test.mjs"
+    },
+    "J-1": {
+      "wave": 1,
+      "file": "tests/acceptance/68-journeys.test.mjs"
+    },
+    "J-2": {
+      "wave": 1,
+      "file": "tests/acceptance/68-journeys.test.mjs"
+    },
+    "J-3": {
+      "wave": 1,
+      "file": "tests/acceptance/68-journeys.test.mjs"
+    },
+    "J-4": {
+      "wave": 1,
+      "file": "tests/acceptance/68-journeys.test.mjs"
+    },
+    "J-5": {
+      "wave": 1,
+      "file": "tests/acceptance/68-journeys.test.mjs"
+    },
+    "AC-G1": {
+      "wave": 2,
+      "file": "tests/acceptance/68-g-inbox.test.mjs"
+    },
+    "AC-G2": {
+      "wave": 2,
+      "file": "tests/acceptance/68-g-inbox.test.mjs"
+    },
+    "AC-H1": {
+      "wave": 2,
+      "file": "tests/acceptance/68-h-docs.test.mjs"
+    },
+    "AC-H2": {
+      "wave": 2,
+      "file": "tests/acceptance/68-h-docs.test.mjs"
+    },
+    "AC-H3": {
+      "wave": 2,
+      "file": "tests/acceptance/68-h-docs.test.mjs"
+    },
+    "AC-H4": {
+      "wave": 2,
+      "file": "tests/acceptance/68-h-docs.test.mjs"
+    },
+    "AC-H5": {
+      "wave": 2,
+      "file": "tests/acceptance/68-h-docs.test.mjs"
+    },
+    "AC-I1": {
+      "wave": 2,
+      "file": "ui/tests/client/68-ui-alignment.test.ts"
+    }
+  },
+  "green_at_baseline": {},
+  "missing": {}
+}

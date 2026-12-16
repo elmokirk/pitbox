@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
@@ -12,6 +13,12 @@ function homeDir(env){
   const home=env.USERPROFILE||env.HOME;
   if(!home||!path.isAbsolute(home))throw new Error('Connecting this client requires an absolute USERPROFILE or HOME path.');
   return home;
+}
+
+function openCodeConfigDir(env){
+  const configHome=env.XDG_CONFIG_HOME||path.join(homeDir(env),'.config');
+  if(!path.isAbsolute(configHome))throw new Error('XDG_CONFIG_HOME must be absolute.');
+  return path.join(configHome,'opencode');
 }
 
 function assertSafePath(file){
@@ -56,11 +63,15 @@ function codexEntry(root){
 
 function jsonPlan(client,configFile,entry,keys){
   const snapshot=readSnapshot(configFile);
-  let current=jsonDocument(configFile,snapshot,keys);
+  const doc=jsonDocument(configFile,snapshot,keys);
+  const nativeServers=client==='opencode'?doc.mcp?.servers:undefined;
+  let current=doc;
   for(const key of keys)current=current!==undefined&&Object.hasOwn(current,key)?current[key]:undefined;
-  const already=isDeepStrictEqual(current,entry);
+  const nativeEntry=plainObject(nativeServers)&&Object.hasOwn(nativeServers,'pitbox');
+  const already=!nativeEntry&&isDeepStrictEqual(current,entry);
+  const conflictKey=nativeEntry?'mcp.servers.pitbox':current!==undefined&&!already?keys.join('.'):null;
   return {client,mode:'file',kind:'json',keys,configFile,entry,snapshot,detail:JSON.stringify(entry,null,2),already,
-    conflict:current!==undefined&&!already?`${configFile} already has a different ${keys.join('.')} entry; review it manually before connecting.`:null};
+    conflict:conflictKey?`${configFile} already has a different ${conflictKey} entry; review it manually before connecting.`:null};
 }
 
 // Run Node-based Windows command shims through Node, without cmd.exe argument parsing.
@@ -118,14 +129,16 @@ export function buildConnectPlan(root,client,{cwd=process.cwd(),env=process.env,
   if(!CONNECT_CLIENTS.includes(client))throw new Error(`Unknown connect client: ${client}. Use one of ${CONNECT_CLIENTS.join(', ')}.`);
   if(plugin){
     if(client!=='opencode'||project)throw new Error('--plugin is supported only for OpenCode without --project.');
-    const configHome=env.XDG_CONFIG_HOME||path.join(homeDir(env),'.config');
-    if(!path.isAbsolute(configHome))throw new Error('XDG_CONFIG_HOME must be absolute.');
-    const configFile=path.join(configHome,'opencode','plugins','pitbox.js');
+    const configFile=path.join(openCodeConfigDir(env),'plugins','pitbox.js');
     const source=pathToFileURL(path.join(PACKAGE_DIR,'plugins','opencode','pitbox.js')).href;
-    const entry=`// Managed by pitbox connect opencode --plugin. Keep the Pitbox package installed here.\nexport {PitboxPlugin} from ${JSON.stringify(source)};\n`;
-    const snapshot=readSnapshot(configFile),already=snapshot?.toString('utf8')===entry;
-    return {client,mode:'file',kind:'plugin',configFile,entry,snapshot,detail:entry,already,
-      conflict:snapshot!==null&&!already?'A different OpenCode pitbox.js already exists; review it manually.':null};
+    const wrapper=name=>'// Managed by pitbox connect opencode --plugin. Keep the Pitbox package installed here.\n'+
+      `export {${name}} from ${JSON.stringify(source)};\n`;
+    const entry=wrapper('default'),snapshot=readSnapshot(configFile);
+    const already=snapshot?.equals(Buffer.from(entry))===true;
+    const upgrade=snapshot?.equals(Buffer.from(wrapper('PitboxPlugin')))===true;
+    return {client,mode:'file',kind:upgrade?'plugin-upgrade':'plugin',configFile,entry,snapshot,already,
+      detail:upgrade?`Back up and replace the Pitbox 0.1.0 wrapper.\n${entry}`:entry,
+      conflict:snapshot!==null&&!already&&!upgrade?'A different OpenCode pitbox.js already exists; review it manually.':null};
   }
   if(client==='claude-code'&&!project)return claudePlan(root,{cwd,env});
   if(client==='codex'){
@@ -147,10 +160,11 @@ export function buildConnectPlan(root,client,{cwd=process.cwd(),env=process.env,
     assertSafePath(projectFile);
     let configFile=projectFile;
     if(!fs.existsSync(projectFile)){
-      const globalFile=path.join(homeDir(env),'.config','opencode','opencode.json');
+      const globalFile=path.join(openCodeConfigDir(env),'opencode.json');
       assertSafePath(globalFile);
       if(fs.existsSync(globalFile))configFile=globalFile;
     }
+    // Both OpenCode generations read a typed V1 entry.
     const entry={type:'local',command:['node',scriptPath(root)],environment:{PITBOX_ROOT:path.resolve(root)},enabled:true};
     return jsonPlan(client,configFile,entry,['mcp','pitbox']);
   }
@@ -164,6 +178,7 @@ function recheckSnapshot(plan){
 }
 
 function configContent(plan){
+  if(plan.kind==='plugin-upgrade')return plan.entry;
   if(plan.kind==='toml'){
     const existing=plan.snapshot?.toString('utf8')||'';
     const separated=existing?`${existing}${existing.endsWith('\n\n')?'':existing.endsWith('\n')?'\n':'\n\n'}`:'';
@@ -173,7 +188,10 @@ function configContent(plan){
   let node=doc;
   for(const key of plan.keys.slice(0,-1)){if(!Object.hasOwn(node,key))node[key]={};node=node[key];}
   node[plan.keys.at(-1)]=plan.entry;
-  return `${JSON.stringify(doc,null,2)}\n`;
+  // Keep the file's indentation and line endings (comments are still refused by jsonDocument).
+  const text=plan.snapshot?.toString('utf8')||'',eol=text.includes('\r\n')?'\r\n':'\n';
+  const indent=text.match(/^[{[][^\n]*\n([ \t]+)\S/)?.[1]||2;
+  return `${JSON.stringify(doc,null,indent)}\n`.replaceAll('\n',eol);
 }
 
 // Local helper: the shared atomic writer cannot recheck a snapshot before rename
@@ -199,7 +217,7 @@ function replaceConfig(plan){
     fs.renameSync(temporary,file);
     staged=false;
     return backup;
-  }finally{if(staged)fs.rmSync(temporary,{force:true});}
+  }finally{if(staged)removePath(temporary,{force:true});}
 }
 
 /**

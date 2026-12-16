@@ -3,7 +3,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {expect, it} from 'vitest';
-import {isolatedCli} from '../fixtures/isolated-cli.mjs';
+import {isolatedCli, writeSkill} from '../fixtures/isolated-cli.mjs';
 
 it('isolates sibling projects and silences reminders without disabling tools', () => {
   const f = isolatedCli();
@@ -77,6 +77,10 @@ it('uses trusted binding and session directories in the Pi and OpenCode adapters
   try {
     delete f.env.PITBOX_PROJECT;
     f.run(['init', f.root, '--adopt', 'none', '--yes']);
+    const source = path.join(f.base, 'unloaded-skill');
+    writeSkill(source, 'unloaded-skill');
+    f.apply(['add', source]);
+    f.apply(['activate', 'unloaded-skill']);
     const project = path.join(f.home, 'project');
     const metadata = path.join(project, '.pitbox');
     fs.mkdirSync(metadata, {recursive: true});
@@ -86,10 +90,10 @@ it('uses trusted binding and session directories in the Pi and OpenCode adapters
     Object.assign(process.env, f.env);
     delete process.env.PITBOX_PROJECT;
     const {default: registerPi} = await import('../../plugins/pi/extensions/pitbox.js');
-    const {PitboxPlugin} = await import('../../plugins/opencode/pitbox.js');
+    const {default:opencode} = await import('../../plugins/opencode/pitbox.js');
     const hooks = {}, tools = {};
     registerPi({on: (name, handler) => {hooks[name] = handler;}, registerTool: tool => {tools[tool.name] = tool;}});
-    const plugin = await PitboxPlugin({directory: project});
+    const plugin = await opencode.server({directory: project});
     const output = {system: ['existing']};
     await plugin['experimental.chat.system.transform']({}, output);
     expect(output.system).toEqual(['existing']);
@@ -101,7 +105,9 @@ it('uses trusted binding and session directories in the Pi and OpenCode adapters
       code: 'PITBOX_DISABLED_IN_PROJECT', source: 'project'
     });
     process.env.PITBOX_PROJECT = f.home;
-    expect(hooks.before_agent_start({systemPrompt: 'existing'}, {cwd: project}).systemPrompt).toContain('Before non-trivial tasks');
+    const prompt = hooks.before_agent_start({systemPrompt: 'existing'}, {cwd: project}).systemPrompt;
+    expect(prompt).toContain('existing\n\nPitbox registry Skills.');
+    expect(prompt).toContain('\nunloaded-skill:');
     await expect(plugin.tool.pitbox_skill_detail.execute({name: 'pitbox'})).resolves.toContain('"name":"pitbox"');
   } finally {
     for (const key of Object.keys(process.env)) if (!Object.hasOwn(previous, key)) delete process.env[key];

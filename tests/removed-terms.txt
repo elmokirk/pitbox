@@ -1,0 +1,60 @@
+# Retired identifiers (plan 0.1.1 AC-H1). One literal term per line; lines starting with # are comments.
+# Zero hits allowed in README, docs, help, the operator Skill and plugins. A removed concept enters this list
+# in the same change that removes it.
+# Bare package path after npm root -g (the package is @pitbox/cli).
+-g pitbox
+npm root -g)/pitbox
+npm root -g`/pitbox
+`npm root -g`, then `pitbox
+# Static promises that 0.1.1 replaced with checked output.
+delete it everywhere
+records a decision only
+record the decision only
+records the decision only
+Approval alone does not install
+Next (v0.1.1) plans
+# Node versions below the engines floor (22.20).
+Node 20
+Node.js 20
+# Legacy library commands, options, files, codes and settings removed by job R.
+pitbox library list
+pitbox library install
+pitbox library prefix
+library list
+library install
+activate --library
+--library
+--with-libraries
+libraries.yaml
+LIBRARIES.md
+library-conflicts
+library-install-failed
+install-a-skill-library
+library_ask_on_rootless
+prefix_with_library_name
+# JSON field replaced by state and workspace_state.
+workspace_lifecycle
+# Update warning renamed in 0.1.1.
+direction-unknown
+# Identity wording: the check sees a terminal, not a person.
+never an agent
+An agent never
+with a person
+only the owner adds
+Only you can set
+# Person-class phrases found in round 3 (the check sees a terminal, not a person).
+by you.
+a human approves
+never enters its context
+the owner approves
+for owner review
+reviewed by a person
+A person accepts
+a person approves
+human approval queue
+for human review
+ask you once
+you stay in control of every change
+separate action review after approval
+run the change yourself
+other kinds return a next command

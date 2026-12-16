@@ -3,12 +3,13 @@ import fs from 'node:fs';
 
 it('documents the final local UI feedback and advisory external Skill routing',()=>{
   const read=file=>fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
-  for(const file of ['README.md','docs/site/index.md','docs/site/how-to/use-the-local-ui.md','docs/site/reference/adoption-selection.md']){
+  // README word budget (plan 0.1.1 AC-H3): the import entry is named in the docs index and the UI guides.
+  for(const file of ['docs/site/index.md','docs/site/how-to/use-the-local-ui.md','docs/site/reference/adoption-selection.md']){
     expect(read(file),file).toContain('Bring installed Skills…');
     expect(read(file),file).not.toContain('Bring all into workspace');
   }
   expect(read('docs/site/how-to/use-the-local-ui.md')).toContain('human-readable size');
-  for(const file of ['docs/site/how-to/install-plugins.md','docs/site/how-to/connect-agents.md','docs/site/getting-started/agent-setup.md']){
+  for(const file of ['docs/site/how-to/install-plugins.md','docs/site/how-to/connect-agents.md','docs/site/how-to/agent-setup.md']){
     const text=read(file);
     for(const fragment of ['pitbox add <source>','--install <targets>','--yes --expect','without MCP','before falling back'])expect(text,file).toContain(fragment);
   }
@@ -40,7 +41,7 @@ it('links the published local-UI guide and removes obsolete product claims and l
   expect(fs.existsSync(new URL('../ui/public/landing',import.meta.url))).toBe(false);
   const readme=fs.readFileSync(new URL('../README.md',import.meta.url),'utf8');
   expect(readme).not.toMatch(/not part of v0.1|local web UI is not included/);
-  expect(readme.split('## Roadmap')[1].split('## Limits')[0]).not.toContain('**Local web UI.**');
+  expect(readme).not.toContain('**Local web UI.**');
 });
 
 it('runs the built HTTP checks in CI after packaging and fails if the build is missing',()=>{

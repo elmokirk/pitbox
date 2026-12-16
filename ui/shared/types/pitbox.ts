@@ -6,7 +6,7 @@ export interface RegistrySkill {
   lifecycle?: string
   enabled?: boolean
   category?: string
-  library?: string | null
+  bundle?: string | null
   artifact_type?: string
   path?: string
   installed_in?: string[]
@@ -52,14 +52,22 @@ export interface StorageGroup { id: string; label: string; destination: string; 
 export interface AuditSkill {
   name: string
   status: string
-  targets?: Record<string, { kind: string; linked_to?: string; state?: 'linked' | 'in_sync' | 'older_copy' | 'differs' | 'changed' | 'broken' | 'invalid' | 'missing' | 'not_installed' | 'foreign'; reason?: string | null; changed_files?: number | null; comparison_incomplete?: boolean; installed_version?: string | null; registry_version?: string | null; drift?: { kind?: string; direction?: string; installed_version?: string | null } | null; visible_to?: string[] }>
+  targets?: Record<string, {
+    kind: string; linked_to?: string
+    state?: 'linked' | 'in_sync' | 'older_copy' | 'differs' | 'diverged' | 'changed' | 'broken' | 'invalid' | 'missing'
+      | 'not_installed' | 'foreign'
+    reason?: string | null; changed_files?: number | null; comparison_incomplete?: boolean
+    installed_version?: string | null; registry_version?: string | null
+    drift?: { kind?: string; direction?: string; installed_version?: string | null; content_changed?: boolean } | null
+    visible_to?: string[]
+  }>
   kind: Record<string, string>
   also_visible_to?: string[]
   present?: string[]
   realpaths?: string[]
   copies?: Array<{ path: string; tool: string }>
   registry?: { lifecycle?: string | null; version?: string | null; path?: string | null; targets?: string[] | null }
-  drift?: { direction?: string; kind?: string; reason?: string; installed_version?: string | null } | null
+  drift?: { direction?: string; kind?: string; reason?: string; installed_version?: string | null; content_changed?: boolean } | null
 }
 export interface AuditResponse extends WorkspaceReadNotice {
   install_targets?: Array<{ id: string; label: string; destination: string; available: boolean; visible_to: string[]; linked_to?: string }>
@@ -92,7 +100,7 @@ export type ActionIntent =
   | { kind: 'remove'; names: string[] }
   | { kind: 'unsync'; name: string; target: string }
   | { kind: 'activate'; name: string }
-  | { kind: 'activateBatch' } & ({ names: string[]; acceptFindings?: true } | { library: string } | { inbox: 'all' })
+  | { kind: 'activateBatch' } & ({ names: string[]; acceptFindings?: true } | { inbox: 'all' })
   | { kind: 'editLabels'; labels: Record<string, string[]> }
   | { kind: 'ingest'; source: string; skill?: string; rename?: string; acceptFindings?: boolean }
   | { kind: 'keepInstalled'; name: string; path: string }

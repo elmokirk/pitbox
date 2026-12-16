@@ -10,7 +10,9 @@ const fallback = {
 
 const locators: Record<string, RegExp> = {
   'actions/preview': /^(?:intent\.path|plan\[\]\.(?:path|source_path|backup_dir|destination|destinations\[\]))$/,
-  'actions/execute': /^actions\[\]\.(?:path|source_path|destination|destinations\[\])$/,
+  // The way back after a change: the exact restore command must stay usable (paths show only in a tooltip).
+  'actions/execute':
+    /^(?:actions\[\]\.(?:path|source_path|destination|destinations\[\])|data\.(?:items\[\]\.)?restore\[\]\.(?:origin|backup|command))$/,
   'adoption/catalog': /^units\[\]\.sources\[\]\.path$/,
   'adoption/compare': /^(?:workspace|compared)\.path$/,
   'diff': /^(?:workspace|compared)\.path$/,

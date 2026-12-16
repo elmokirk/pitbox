@@ -101,7 +101,7 @@ describe.skipIf(!built)("npm pack preview (v0.1 files allowlist)", () => {
     expect(packPaths.some((p) => p.startsWith("scripts/commands/"))).toBe(true);
     expect(packPaths.some((p) => p.startsWith("scripts/lib/cli/"))).toBe(true);
     expect(packPaths).toContain("registry/harnesses.yaml");
-    expect(packPaths).toContain("registry/libraries.yaml");
+    expect(packPaths).not.toContain("registry/libraries.yaml");
     expect(packPaths).toContain("examples/skills/pitbox/SKILL.md");
     expect(packPaths).toContain("examples/skills/pitbox/skill.yaml");
   });

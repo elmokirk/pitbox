@@ -70,7 +70,9 @@ it.skipIf(!builtUi && !requireUi)('#9 previews and executes a 320-Skill Inbox se
     expect(receipt.data.items.filter(item => item.status === 'succeeded')).toHaveLength(310);
     expect(receipt.data.items.filter(item => item.error?.code === 'scan-high')).toEqual(plan.items);
     expect(receipt.errors).toEqual([]);
-    expect(receipt.data.next).toBe('Activation does not install. Next: pitbox sync-all');
+    expect(receipt.data.note).toContain('findable by connected agents');
+    expect(receipt.suggestions).toEqual([]);
+    expect(receipt.data).not.toHaveProperty('next');
     // Re-stage one clean Skill to check that the whole-Inbox route applies a mixed review.
     const [clean] = fixture.inbox;
     const staged = path.join(fixture.root, 'skills/inbox/meta', clean);
@@ -98,7 +100,11 @@ it.skipIf(!builtUi && !requireUi)('#9 previews and executes a 320-Skill Inbox se
       ...remaining.items
     ]);
     expect(cleanReceipt.errors).toEqual([]);
-    expect(cleanReceipt.data.next).toBe('Activation does not install. Next: pitbox sync-all');
+    expect(cleanReceipt.data.note).toContain('findable by connected agents');
+    expect(cleanReceipt.suggestions).toContainEqual(expect.objectContaining({
+      type: 'sync-preview', target: clean
+    }));
+    expect(cleanReceipt.data).not.toHaveProperty('next');
   } finally {
     if (running) await stopTree(running);
     fixture.cleanup();

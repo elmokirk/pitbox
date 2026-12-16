@@ -85,7 +85,8 @@ it('resolves global opt-out and reports ignored project preferences without echo
     expect.objectContaining({type: 'settings-keys-ignored', source})));
   expect(JSON.stringify(result)).not.toContain(token);
   expect(tool(f, 'registry_status')).toMatchObject({code: 'PITBOX_DISABLED_IN_PROJECT', source: 'global'});
-  expect(f.run(['settings', 'show']).data.settings.preferences).toEqual({integration: {enabled: false}});
+  // A workspace created by 0.1.1 also carries history.auto_commit (plan 0.1.1 A2).
+  expect(f.run(['settings', 'show']).data.settings.preferences).toEqual({history: {auto_commit: true}, integration: {enabled: false}});
 });
 
 it.each(['DISCOVERY.suggestions', 'discovery.suggestions ', 'discovery.min_score', 'usage.enabled', 'install_guard',

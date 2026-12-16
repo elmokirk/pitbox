@@ -6,8 +6,8 @@ const guide = readFileSync(new URL('../docs/site/reference/troubleshooting.md', 
 const entries = [...guide.matchAll(/^\| `([^\n`]+)` \| ([^|\n]+) \| ([^|\n]+) \|$/gm)];
 const bareFailure = /^\s*(?:error|failed|something\s+went\s+wrong|unknown\s+error)\s*[.!?:]*\s*$/i;
 
+// The README stays under its word budget (plan 0.1.1 AC-H3); the docs index carries the troubleshooting link.
 it.each([
-  ['README.md', 'docs/site/reference/troubleshooting.md'],
   ['docs/site/index.md', 'reference/troubleshooting.md']
 ])('links from %s to the partial batch troubleshooting section', (file, target) => {
   const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8');

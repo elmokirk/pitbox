@@ -17,19 +17,27 @@ describe('command stability tiers',()=>{
   });
   it('keeps the stable set to the documented core flow and Skill Lab experimental',()=>{
     const stable=Object.keys(COMMAND_TIERS).filter(name=>COMMAND_TIERS[name]==='stable').sort();
-    expect(stable).toEqual(['add','doctor','ingest-from','init','remove','status','sync','validate']);
+    // Plan 0.1.1: the three main journeys (first use, rescue an edit, try and undo) and connecting an agent are stable.
+    expect(stable).toEqual(['add','connect','diff','doctor','harness','inbox','ingest-from','init','remove','restore','status','sync','update',
+      'validate']);
     expect(COMMAND_TIERS.lab).toBe('experimental');
   });
   it('shows the tier in --help text and --help --json',()=>{
     const text=spawnSync(process.execPath,[cli,'--help'],{encoding:'utf8',timeout:30000});
-    expect(text.stdout).toMatch(/status {2,}Stable: List governed skills/);
-    expect(text.stdout).toMatch(/init \[path\] {2,}Stable: Create a new Git-versioned workspace/);
+    // The short help lists stable commands only and names the tier once; help all marks it per row.
+    expect(text.stdout).toMatch(/status {2,}List governed skills/);
+    expect(text.stdout).toContain('These commands are stable.');
+    const helpAll=spawnSync(process.execPath,[cli,'help','all'],{encoding:'utf8',timeout:30000}).stdout;
+    expect(helpAll).toMatch(/init \[path\] {2,}Stable: Create a new Git-versioned workspace/);
     expect(text.stdout).not.toMatch(/\[(?:stable|experimental)\]/);
     expect(text.stdout).not.toMatch(/\blab\b/);
-    expect(text.stdout).toMatch(/search <query>\s+Find governed skills/);
-    expect(text.stdout).toContain('Unmarked commands are advanced.');
-    expect(text.stdout).toContain('https://github.com/elmokirk/pitbox/blob/main/docs/site/reference/json-contract.md');
-    expect(text.stdout).not.toContain('See docs/site/');
+    // --help lists the stable commands only (plan 0.1.1 budget); help all lists the rest with the tier legend.
+    expect(text.stdout).not.toMatch(/search <query>/);
+    const all=spawnSync(process.execPath,[cli,'help','all'],{encoding:'utf8',timeout:30000}).stdout;
+    expect(all).toMatch(/search <query>\s+Find governed skills/);
+    expect(all).toContain('Unmarked commands are advanced.');
+    expect(all).toContain('https://github.com/elmokirk/pitbox/blob/main/docs/site/reference/json-contract.md');
+    expect(all).not.toContain('See docs/site/');
     const json=JSON.parse(spawnSync(process.execPath,[cli,'--help','--json'],{encoding:'utf8',timeout:30000}).stdout);
     expect(json.schema_version).toBe(1);
     expect(json.data.tiers).toEqual(Object.fromEntries(Object.entries(COMMAND_TIERS).filter(([name])=>!HIDDEN_COMMANDS.has(name))));
@@ -46,9 +54,10 @@ it.each([60,80,100,120,undefined])('keeps redirected help within %s columns with
   expect(output.stdout.split('\n').every(line=>line.length<=(columns||100))).toBe(true);
   expect(output.stdout).not.toMatch(/[ \t]+$/m);
   expect(output.stdout).not.toContain('\u001b');
-  expect(output.stdout).toMatch(/status {2,}Stable: List governed skills/);
-  expect(output.stdout).toMatch(/ingest-from <source> \[--skill <name>\] \[--rename <name>\]\n {4}Stable: Stage/);
+  expect(output.stdout).toMatch(/status {2,}List governed skills/);
+  expect(output.stdout).toMatch(/ingest-from <source> \[--skill <name>\] \[--rename <name>\]\n {4}Stage/);
   expect(output.stdout).toContain('\n\nGET STARTED\n\n');
+  expect(output.stdout.length).toBeLessThanOrEqual(2500);
   expect(output.stdout).toContain('\n\nINSTALL & MANAGE\n\n');
 });
 

@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import {performance} from 'node:perf_hooks';
 import {expect,it} from 'vitest';
+import {ownerTerminalEnv} from '../fixtures/isolated-cli.mjs';
 import {bringInstalledFixture} from '../fixtures/bring-installed.mjs';
 
 const scenario='bring-installed-300';
@@ -16,7 +17,8 @@ it('measures catalog, review and import of 300 installed Skills',()=>{
     expect(ids).toHaveLength(300);
     const args=['adopt','--all','--sources',ids.join(','),'--accept-findings'];
     const preview=fixture.runFresh(args);
-    const receipt=fixture.runFresh([...args,'--yes','--expect',preview.data.plan_ref]);
+    const argsWithPlan=[...args,'--yes','--expect',preview.data.plan_ref];
+    const receipt=fixture.run(argsWithPlan,{env:ownerTerminalEnv(fixture.base,fixture.freshEnv)});
     expect(receipt.data.adopted).toBe(300);
     passed=true;
   }finally{

@@ -16,7 +16,7 @@ describe('published site navigation',()=>{
     expect(documented).toEqual(statuses);
     expect(text).toContain('`completed`');
     expect(text).toContain('`request_reason`');
-    expect(text).toContain('`reason` is the owner');
+    expect(text).toContain('`reason` is the decision reason');
     expect(text).toContain('`source: "live"`, `stale: false`');
     expect(text).not.toContain('source: "cache"');
     expect(text).toContain('Legacy `rejected` records are read as `denied`');
@@ -41,8 +41,9 @@ describe('published site navigation',()=>{
 
 it('guides a staged Skill through validation, activation, sync and audit',()=>{
   const text=fs.readFileSync(path.join(site,'getting-started/quickstart.md'),'utf8');
-  const commands=['pitbox ingest-from','pitbox validate','pitbox activate pbakaus-impeccable\n','pitbox activate pbakaus-impeccable --expect PLAN_REF --yes','pitbox sync pbakaus-impeccable --target claude-code\n','pitbox sync pbakaus-impeccable --target claude-code --yes','pitbox status','pitbox harness audit'];
+  // Plan 0.1.1 AC-H2: placeholders use the <plan_ref> form and every line runs in document order.
+  const commands=['pitbox ingest-from','pitbox validate','pitbox activate pbakaus-impeccable\n','pitbox activate pbakaus-impeccable --yes --expect <plan_ref>','pitbox sync pbakaus-impeccable --target claude-code\n','pitbox sync pbakaus-impeccable --target claude-code --yes --expect <plan_ref>','pitbox status'];
   let previous=-1;
   for(const command of commands){const next=text.indexOf(command);expect(next,command).toBeGreaterThan(previous);previous=next;}
-  expect(text.indexOf('pitbox metadata-sync')).toBeGreaterThan(previous);
+  expect(text.indexOf('pitbox harness audit --skill')).toBeGreaterThan(-1);
 });

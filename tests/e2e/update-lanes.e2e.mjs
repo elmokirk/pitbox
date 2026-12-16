@@ -65,7 +65,7 @@ it('checks a Skill with uncommitted changes and still refuses to apply over them
   writeSkill(source,name);
   f.apply(['add',source,'--category','meta']);
   const git=(...args)=>expect(spawnSync('git',args,{cwd:f.root,env:f.env,encoding:'utf8'}).status).toBe(0);
-  git('init','-q');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.org','commit','-qm','Fixture');
+  git('init','-q');git('add','.');git('-c','user.name=Fixture','-c','user.email=fixture@example.org','commit','-qm','Fixture','--allow-empty');
   fs.appendFileSync(path.join(source,'SKILL.md'),'\nUpstream change.\n');
   fs.appendFileSync(path.join(f.root,'skills/inbox/meta',name,'SKILL.md'),'\nLocal edit.\n');
   const check=spawnSync(process.execPath,[cli,'update',name,'--check'],{cwd:f.base,env:f.env,encoding:'utf8'});

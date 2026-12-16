@@ -44,12 +44,18 @@ describe('reviewed text write commands',()=>{
     applyNext(run,run(['deactivate-selected','--skills','sample-skill,sample-helper','--harness','pi']));
     expect(fs.existsSync(path.join(home,'.pi/agent/skills/sample-skill'))).toBe(false);
   });
-  it('previews divergent replacement in text and preserves its flag in Next',()=>{
+  it('RISK-CL3-04 previews divergent replacement in text and sends a brief reader to the comparison',()=>{
     const {root,home,run}=fixture();
     const installed=path.join(home,'.pi/agent/skills/sample-skill');
     fs.cpSync(path.join(root,'skills/active/meta/sample-skill'),installed,{recursive:true});
     fs.appendFileSync(path.join(installed,'SKILL.md'),'Outside edit.\n');
     const preview=run(['sync','sample-skill','--target','pi','--replace-divergent']);
+    const brief=JSON.parse(run(['sync','sample-skill','--target','pi','--replace-divergent','--brief']).stdout);
+    expect(brief.next).toBe('pitbox diff sample-skill --target pi');
+    expect(brief.warn).toContain('This plan replaces local changes. The owner decides.');
+    expect(brief.warn).toContain('--replace-divergent --brief --yes --expect');
+    expect(run(brief.next.split(' ').slice(1)).status).toBe(0);
+    expect(fs.readFileSync(path.join(installed,'SKILL.md'),'utf8')).toContain('Outside edit.');
     expect(preview.stdout).toContain('--replace-divergent');
     expect(preview.stdout).toContain('changed: SKILL.md');
     expect(preview.stdout).toContain('Backup: registry/_backups/sample-skill/pi-');
@@ -108,12 +114,12 @@ describe('reviewed text write commands',()=>{
     expect(help.stdout).toContain('pitbox activate <name> --json');
     expect(help.stdout).toContain('pitbox activate <name> --yes --expect <plan_ref>');
   });
-  it.each(['<name...>', '--library <id>'])('documents activation preview and bound apply for %s', selection=>{
+  it.each(['<name...>', '--source <source_id|owner/repo>'])('documents activation preview and bound apply for %s', selection=>{
     const {run}=fixture(),help=run(['activate','--help']);
     expect(help.stdout).toContain(`pitbox activate ${selection} --json`);
     expect(help.stdout).toContain(`pitbox activate ${selection} --yes --expect <plan_ref>`);
   });
-  it.each([['mixed results', '<name...>'], ['library scope changed', '--library <id>']])(
+  it.each([['mixed results', '<name...>']])(
     'documents fresh activation previews after %s', (symptom, selection)=>{
       const docs=fs.readFileSync(new URL('../docs/site/how-to/troubleshoot.md',import.meta.url),'utf8');
       const entry=docs.split(/\r?\n/).find(line=>line.includes(symptom)) || '';

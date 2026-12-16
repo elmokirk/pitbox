@@ -162,17 +162,16 @@ describe('workspace root resolution',()=>{
     expect(JSON.parse(marked.stdout).data.skills).toHaveLength(2);
     expect(run(nested,['status','--json'],{PITBOX_ROOT:workspace}).status).toBe(0);
   },30000);
-  it('uses package defaults when the workspace has no own harness or library files',()=>{
+  it('uses package defaults when the workspace has no own harness file',()=>{
     const workspace=createWorkspaceFixture();
     temps.push(workspace);
-    for(const file of ['harnesses','libraries'])fs.rmSync(path.join(workspace,'registry',`${file}.yaml`));
+    for(const file of ['harnesses'])fs.rmSync(path.join(workspace,'registry',`${file}.yaml`));
     fs.writeFileSync(path.join(workspace,'registry','skills.yaml'),'product: pitbox\nskills: []\n');
     const nested=path.join(workspace,'skills');
     const json=args=>JSON.parse(run(nested,[...args,'--json']).stdout);
     const status=json(['status']);
     expect(status.errors.filter(error=>/unreadable/.test(error.message))).toEqual([]);
     expect(status.data.skills.map(skill=>skill.name).sort()).toEqual(['sample-helper','sample-skill']);
-    expect(json(['library','list']).data.libraries).toEqual([]);
   },30000);
 });
 

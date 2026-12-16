@@ -99,7 +99,7 @@ describe('add and bare Pitbox',()=>{
     expect(runCli(cli,root,[...textArgs,'--yes','--expect',preview.data.plan_ref],home).status).toBe(0);
     expect(YAML.parse(fs.readFileSync(file,'utf8')).publication).toBe('eligible');
     expect(runCli(cli,root,['provenance','set','sample-skill','--publication','wrong','--yes','--json'],home).status).toBe(1);
-    const help=runCli(cli,root,['help'],home).stdout;expect(help).toContain('provenance');expect(help).toContain('publish-audit');
+    const help=runCli(cli,root,['help','all'],home).stdout;expect(help).toContain('provenance');expect(help).toContain('publish-audit');
   });
   it('exports a local Skill from a fresh workspace using only CLI writes',()=>{
     const base=tempDir(),root=path.join(base,'workspace'),source=path.join(base,'source'),home=tempDir(),out=path.join(base,'pack');
@@ -133,9 +133,11 @@ describe('add and bare Pitbox',()=>{
     const preview=JSON.parse(runCli(cli,root,[...args,'--json'],home).stdout);
     expect(runCli(cli,root,args,home).stdout.trim().split('\n').at(-1)).toBe(`Next: pitbox pack create fixture-tools --members sample-skill --yes --expect ${preview.data.plan_ref}`);
     const source=tempDir();fs.writeFileSync(path.join(source,'SKILL.md'),'---\nname: fresh-skill\ndescription: Example.\n---\nExample.\n');
-    const applied=runCli(cli,root,['add',source,'--yes'],home);
+    // add without --install applies only a reviewed plan (plan 0.1.1 D4).
+    const staged=JSON.parse(runCli(cli,root,['add',source,'--json'],home).stdout);
+    const applied=runCli(cli,root,['add',source,'--yes','--expect',staged.data.plan_ref],home);
     expect(applied.status,applied.stdout+applied.stderr).toBe(0);
     expect(applied.stdout).not.toContain('pitbox registry build');expect(applied.stdout).toContain('PLAN projection: registry/skills.yaml');expect(applied.stdout).not.toContain('metadata-sync');
-    expect(runCli(cli,root,['help'],home).stdout).toContain('registry build');
+    expect(runCli(cli,root,['help','all'],home).stdout).toContain('registry build');
   });
 });

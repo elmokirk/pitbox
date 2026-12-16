@@ -1,6 +1,7 @@
 import { ACTION_INTENT_HEADER } from '#shared/constants'
 import { computed } from 'vue'
 import { useFeedback } from './useFeedback'
+import { sessionHeaders } from '../utils/uiSession'
 import { actionSummary } from '../utils/view/actionSummary'
 import { actionError, actionConflicts, staleActionDetail, workspaceErrorDetail } from '#shared/actionError'
 import type { ImportConflicts } from '#shared/importConflicts'
@@ -25,6 +26,14 @@ export function useActionPlan(onSuccess?: () => Promise<void> | void, workspaceE
     rejectedItems.value = Array.isArray(items) ? items : null
   }
   const conflicts = shallowRef<ImportConflicts | null>(null)
+  // A failed apply that already changed something: its restore steps and that part was applied. It survives the fresh
+  // preview that follows a stale plan, and goes with the next apply or a cancel.
+  const applied = shallowRef<{ partial: boolean; restore: unknown[] } | null>(null)
+  function captureApplied(cause: unknown) {
+    const data = (cause as { data?: { data?: { partial?: unknown; restore?: unknown } } })?.data?.data
+    const restore = Array.isArray(data?.restore) ? data.restore : []
+    applied.value = data?.partial === true || restore.length ? { partial: data?.partial === true, restore } : null
+  }
   const context = shallowRef<ActionPreview | null>(null)
   const currentIntent = shallowRef<ActionIntent | null>(null)
   const progress = shallowRef<'applying' | 'verifying' | 'done'>('applying')
@@ -83,13 +92,16 @@ export function useActionPlan(onSuccess?: () => Promise<void> | void, workspaceE
     if (phase.value !== 'ready' || !plan.value || plan.value.blocked) return
     if (blockIfWorkspaceUnavailable()) return
     const confirmed = { ...plan.value, intent: currentIntent.value! }
+    applied.value = null
     phase.value = 'executing'
     progress.value = 'applying'
     activity.value++
     try {
+      const headers: Record<string, string> = { ...sessionHeaders() }
+      if (confirmed.intent.kind === 'activateBatch') headers[ACTION_INTENT_HEADER] = confirmed.intent.kind
       let result = await $fetch<ActionReceipt>('/api/actions/execute', {
         method: 'POST',
-        ...(confirmed.intent.kind === 'activateBatch' ? { headers: { [ACTION_INTENT_HEADER]: confirmed.intent.kind } } : {}),
+        ...(Object.keys(headers).length ? { headers } : {}),
         body: { intent: confirmed.intent, plan_ref: confirmed.plan_ref }
       })
       while (confirmed.intent.kind === 'activateBatch' && result.data?.pending === true) {
@@ -122,6 +134,7 @@ export function useActionPlan(onSuccess?: () => Promise<void> | void, workspaceE
     } catch (cause) {
       plan.value = null // a rejected or lost execution can never be retried with the old reference
       const message = actionError(cause)
+      captureApplied(cause)
       if (confirmed.intent.kind === 'adoptSelected') {
         const status = (cause as { statusCode?: number; status?: number; response?: { status?: number } })
         const code = status?.statusCode || status?.status || status?.response?.status
@@ -172,7 +185,9 @@ export function useActionPlan(onSuccess?: () => Promise<void> | void, workspaceE
     outcomeUnknown.value = false
     rejectedItems.value = null
     conflicts.value = null
+    applied.value = null
     phase.value = 'idle'
   }
-  return { phase, plan, receipt, error, stale, outcomeUnknown, rejectedItems, conflicts, context, currentIntent, progress, workspaceFailure, workspaceBlocked, blockIfWorkspaceUnavailable, preview, execute, reviseImport, cancel }
+  return { phase, plan, receipt, error, stale, outcomeUnknown, rejectedItems, conflicts, applied, context, currentIntent, progress,
+    workspaceFailure, workspaceBlocked, blockIfWorkspaceUnavailable, preview, execute, reviseImport, cancel }
 }

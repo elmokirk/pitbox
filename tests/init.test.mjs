@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {loadWorkspace} from '../scripts/lib/workspace.mjs';
+import {discardFailedInit} from '../scripts/commands/init.mjs';
 import {fileURLToPath} from 'node:url';
 import {tempDir as makeTemp,removeTemps,runCli} from './fixtures/stranger.mjs';
 
@@ -37,8 +38,7 @@ describe('pitbox init',()=>{
     const response=json(result);
     expect(response).toMatchObject({ok:true,command:'init'});
     expect(response.data.path).toBe(target);
-    expect(response.data.next_steps.join('\n')).toContain('pitbox sync pitbox --target claude-code');
-    expect(response.data.next_steps).toContain('pitbox ui');
+    expect(response.data.next_steps.at(1)).toBe('pitbox add anthropics/skills/frontend-design --install claude-code');
     for(const file of ['registry/skills.yaml','REPO_MAP.md','.gitignore','registry/pitbox.settings.json',
       'skills/active/meta/pitbox/SKILL.md','skills/active/meta/pitbox/skill.yaml']){
       expect(fs.existsSync(path.join(target,file)),file).toBe(true);
@@ -73,7 +73,7 @@ describe('pitbox init',()=>{
     const noTty=run(base,['init','--yes'],home);
     expect(noTty.status,noTty.stdout+noTty.stderr).toBe(0);
     expect(fs.existsSync(path.join(home,'pitbox','registry','skills.yaml'))).toBe(true);
-    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.1.20'});
+    expect(json(run(base,['status','--json'],home)).data.skills[0]).toMatchObject({name:'pitbox',version:'0.2.0'});
     expect(fs.readdirSync(base)).toEqual([]);
   },60000);
 
@@ -85,6 +85,19 @@ describe('pitbox init',()=>{
     expect(json(result).errors[0].message).toMatch(/not empty/i);
     expect(fs.readdirSync(base)).toEqual(['notes.txt']);
   },60000);
+
+  it('a failed init removes only the names it writes and keeps a file that appeared meanwhile',()=>{
+    const base=tempDir(),kept=path.join(base,'kept'),fresh=path.join(base,'fresh');
+    for(const dir of [kept,fresh]){
+      for(const name of ['skills/active/meta','registry','ingest/raw','.git'])fs.mkdirSync(path.join(dir,name),{recursive:true});
+      fs.writeFileSync(path.join(dir,'.gitignore'),'x\n');
+    }
+    fs.writeFileSync(path.join(kept,'notes.txt'),'keep me\n');
+    discardFailedInit(kept,true);
+    discardFailedInit(fresh,false);
+    expect(fs.readdirSync(kept)).toEqual(['notes.txt']);
+    expect(fs.existsSync(fresh)).toBe(false);
+  });
 
   it('reports an existing workspace and changes nothing',()=>{
     const base=tempDir(),home=tempDir('pitbox-home-');

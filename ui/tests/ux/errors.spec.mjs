@@ -70,8 +70,8 @@ browserTest('J6 keeps two completed installs visible beside one failure', async 
     await expect(failed.getByText('fixture-missing', { exact: true })).toBeVisible()
     await expect(failed.getByText('Claude Code', { exact: true })).toBeVisible()
     await expect(failed.getByTestId('action-error-details').locator('dd')).toHaveText([
-      'The installer did not complete a verified copy.',
-      'Open Installations, check the affected agent copy, then preview sync again.',
+      'The pinned installer did not copy the reviewed bytes.',
+      'Review the affected target and preview sync again.',
       'sync-batch-failed'
     ])
     await expect(dialog.getByRole('button', { name: 'Close', exact: true }).filter({ hasText: 'Close' })).toBeEnabled()

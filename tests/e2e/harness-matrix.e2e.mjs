@@ -120,11 +120,11 @@ it.each(['claude-code','agents','pi','opencode','cursor'])('harness matrix: %s i
   }finally{f.cleanup();}
 }));
 
-it('pinned skills 1.7.4 installs a local Skill offline into Claude Code',context=>{
+it('pinned skills 1.11.0 installs a local Skill offline into Claude Code',context=>{
   const f=isolatedCli();
   try{
     const packageRoot=fileURLToPath(new URL('../../node_modules/skills/',import.meta.url));
-    expect(JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8')).version).toBe('1.7.4');
+    expect(JSON.parse(fs.readFileSync(path.join(packageRoot,'package.json'),'utf8')).version).toBe('1.11.0');
     const source=path.join(f.base,'local-source');writeSkill(source,'offline-installer');
     const start=performance.now();
     const result=spawnSync(process.execPath,[path.join(packageRoot,'bin/cli.mjs'),'add',source,'--skill','offline-installer','-a','claude-code','--copy','-g','-y'],{cwd:f.base,env:{...f.env,DISABLE_TELEMETRY:'1',DO_NOT_TRACK:'1',CI:'1'},encoding:'utf8',timeout:30000});

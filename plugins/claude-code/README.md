@@ -22,6 +22,6 @@ The plugin never copies or deletes Skill folders by hand and never accepts secur
 
 - [Connect agents](../../docs/site/how-to/connect-agents.md)
 - [MCP tools](../../docs/site/reference/mcp-tools.md)
-- [Install a Skill library](../../docs/site/how-to/install-a-skill-library.md)
+- [Install a whole Source](../../docs/site/how-to/install-a-whole-source.md)
 - [Project Skills](../../docs/site/how-to/project-skills.md)
 - License: MIT

@@ -1,5 +1,6 @@
 import {redact} from './redact.mjs';
 import {countOf} from './skill-name.mjs';
+import {previewCommand} from './cli/core.mjs';
 const levels=['high','medium','low'];
 export function scanOptions(opts={}){
  const severity=opts.severity??'high',sort=opts.sort??'severity';
@@ -10,6 +11,9 @@ let cliOptions=null;
 export function resetScanDisplay(){cliOptions=null;}
 export function configureScanDisplay(opts){cliOptions=scanOptions(opts);}
 export function cliScanDisplay(value){return cliOptions?scanDisplay(value,cliOptions):value;}
+export const withheldFindingNote='[Text withheld. Open the file at the reported line.]';
+export const isWithheldFinding=finding=>finding.rule==='prompt-injection'||finding.withheld===true||finding.note===withheldFindingNote;
+export const withheldFindingLocation=({rule,file,line})=>`${rule} ${file}:${line} ${withheldFindingNote}`;
 const text=value=>String(value??'').replace(/[\x00-\x1f\x7f-\x9f]/g,' ');
 const compare=(a,b)=>a<b?-1:a>b?1:0;
 export function scanReport(all,opts={}, {isTTY=process.stdout.isTTY,env=process.env}={}){
@@ -30,13 +34,34 @@ export function scanReport(all,opts={}, {isTTY=process.stdout.isTTY,env=process.
  lines.push(`${level[0].toUpperCase()+level.slice(1)} findings`);
  for(const name of [...new Set(shown.map(f=>f.skill||'generated'))]){
  lines.push(text(name));
- for(const f of shown.filter(f=>(f.skill||'generated')===name))lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${f.location?' ('+text(f.location)+')':''} ${text(redact(f.excerpt??'',{hideUrls:true})).slice(0,100)}`,level));
+ for(const f of shown.filter(f=>(f.skill||'generated')===name)){
+   const excerpt=isWithheldFinding(f)
+     ?withheldFindingNote:text(redact(f.excerpt??'',{hideUrls:true})).slice(0,100);
+   const location=f.location?' ('+text(f.location)+')':'';
+   lines.push(colour(`FINDING ${level} ${text(f.rule)} ${text(name)}/${text(f.file)}:${f.line}${location} ${excerpt}`,level));
+ }
  }
  if(collapsed)lines.push(`${countOf(visible.length-shown.length,`more ${level==='high'?'High':level} finding`)}. Repeat with --severity ${level} or --verbose for details.`);
  lines.push('');
  }
- if(suppressed.medium||suppressed.low)lines.push(`${suppressed.medium} medium and ${suppressed.low} low findings hidden. Show with --severity ${suppressed.medium?'medium':'low'}.`,'');
- return {findings,suppressed,severity_filter:severity,lines};
+ const hint=hiddenHint(suppressed);
+ if(hint)lines.push(`${suppressed.medium} medium and ${suppressed.low} low findings hidden. Show them: ${hint}`,'');
+ return {findings,suppressed,severity_filter:severity,lines,...(hint?{hint}:{})};
+}
+// The command that shows hidden findings: this command again at the lowest hidden level (low includes medium).
+// Without a safe command line it names the option only.
+// A Windows drive path is written with forward slashes: it then needs no quotes and runs in every shell.
+export const commandArgs=(args=process.argv.slice(2))=>args.map(arg=>/^[a-z]:\\/i.test(arg)?arg.replaceAll('\\','/'):arg);
+export function hiddenHint(suppressed,args){
+ const level=suppressed.low?'low':suppressed.medium?'medium':null;
+ if(!level)return null;
+ let command;
+ try{command=previewCommand({args:commandArgs(args)});}catch{command=null;}
+ if(!command)return `Repeat the command with --severity ${level}.`;
+ const words=command.split(' ');
+ const at=words.indexOf('--severity');
+ if(at>0)words.splice(at,2);
+ return [...words.filter(word=>!/^--severity=/.test(word)),'--severity',level].join(' ');
 }
 // Copy only at the output boundary: gates, plan references and hash receipts keep the original data.
 export function scanDisplay(value,opts){
@@ -53,7 +78,8 @@ export function scanDisplay(value,opts){
  return [key,copy(v)];
  }));
  };
- return {...copy(value),suppressed:report.suppressed,severity_filter:report.severity_filter};
+ return {...copy(value),suppressed:report.suppressed,severity_filter:report.severity_filter,
+   ...(report.hint?{suppressed_hint:report.hint}:{})};
 }
 
 
@@ -66,9 +92,13 @@ export function scanSectionsFirst(lines){
 }
 // Machine output names a finding by rule, severity, file and line: Skill text in JSON would reach an agent
 // as instructions (OWASP LLM01). Only Pitbox's own 'unscanned' reasons stay; people read excerpts in text mode.
-export function withoutExcerpts(node){
- if(Array.isArray(node))return node.map(withoutExcerpts);
+export function withoutExcerpts(node,{keepOtherExcerpts=false}={}){
+ if(Array.isArray(node))return node.map(item=>withoutExcerpts(item,{keepOtherExcerpts}));
  if(!node||typeof node!=='object')return node;
+ const injection=isWithheldFinding(node);
  const finding=typeof node.rule==='string'&&typeof node.severity==='string'&&node.rule!=='unscanned';
- return Object.fromEntries(Object.entries(node).filter(([key])=>!(finding&&key==='excerpt')).map(([key,v])=>[key,withoutExcerpts(v)]));
+ const fields=Object.fromEntries(Object.entries(node)
+   .filter(([key])=>!(key==='excerpt'&&(injection||finding&&!keepOtherExcerpts))&&!(key==='withheld'&&injection))
+   .map(([key,value])=>[key,withoutExcerpts(value,{keepOtherExcerpts})]));
+ return injection?{...fields,note:withheldFindingNote}:fields;
 }

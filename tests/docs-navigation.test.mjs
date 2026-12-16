@@ -33,10 +33,11 @@ it('links public tasks once and keeps the old setup entry as a compatibility pag
   const index = read('docs/site/index.md');
   const targets = links(index).map(target => target.split('#')[0]);
   expect(targets).not.toContain('how-to/install-with-an-agent.md');
-  expect(read('docs/site/how-to/install-with-an-agent.md')).toContain('(../getting-started/agent-setup.md)');
+  expect(read('docs/site/how-to/install-with-an-agent.md')).toContain('(./agent-setup.md)');
   const headings = [...index.matchAll(/^## (.+)$/gm)].map(([, heading]) => heading);
   expect(headings).toEqual(['Start here','Everyday tasks','Connect agents','Troubleshoot','Concepts','Reference','Maintainers']);
-  for (const page of pages.filter(page => !['docs/site/index.md','docs/site/how-to/install-with-an-agent.md'].includes(page))) {
+  // Pointer pages keep older links working; the index links their targets instead (plan 0.1.1 moved agent setup to How-To).
+  for (const page of pages.filter(page => !['docs/site/index.md','docs/site/how-to/install-with-an-agent.md','docs/site/getting-started/agent-setup.md'].includes(page))) {
     expect(targets.filter(target => target === page.slice('docs/site/'.length)), page).toHaveLength(1);
   }
 });

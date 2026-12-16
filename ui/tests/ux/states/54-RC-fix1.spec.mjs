@@ -26,7 +26,7 @@ test.describe('legacy workspace recovery', () => {
       await alert.getByRole('button', { name: 'Retry', exact: true }).click()
       await expect(alert).toHaveCount(0)
       if (title === 'Skills') await expect(page.getByRole('link', { name: 'fixture-active', exact: true })).toBeVisible()
-      else await expect(page.getByRole('button', { name: 'skills.example/fixture-library-1', exact: true })).toBeVisible()
+      else await expect(page.getByRole('button', { name: 'skills.example/fixture-source-1', exact: true })).toBeVisible()
     })
   }
 

@@ -23,7 +23,7 @@ flowchart LR
   A --> O[Review global deactivation]
   O --> F[Off source]
   F --> R
-  A --> X[Remove: uninstall everywhere and delete]
+  A --> X[Remove workspace Skill and managed global copies]
 ```
 
 ## What the statuses mean
@@ -35,6 +35,14 @@ flowchart LR
 | **Retired** (red) | `deprecated` | Manually marked deprecated. Pitbox keeps the files and blocks new installs; existing copies may remain. | Inspect and remove any remaining copies under Installations. |
 
 **Turn off** keeps `lifecycle: active` and sets `enabled: false` after verified agent copies are removed. The **Off** badge appears on the lifecycle entry in **Action results** and in the Skill reader. Use `pitbox activate your-skill --json` to preview turning it on again, then repeat with `--yes --expect PLAN_REF --json`. Review a separate sync plan to install it.
+
+## Off and Retired
+
+`pitbox deactivate <skill>` uninstalls reviewed agent copies and marks the Skill **Off**. Its source stays under `skills/active/`. Review activation before syncing it again. General agents is a shared folder: installing or removing there affects Codex, Grok Build, OpenCode and Pi together. Pitbox counts Pi as a reader of General agents.
+
+Retired is a separate manual lifecycle state that blocks new installs; it does not prove installed copies were removed.
+
+Use [`pitbox project remove`](../how-to/project-skills.md#remove-a-skill-from-this-project) to remove a project copy.
 
 ## Retire a Skill
 
@@ -75,10 +83,10 @@ pitbox ingest-from "npx skills add <owner>/<repo>"
 
 ```bash
 pitbox metadata-sync --all --yes
-pitbox registry build --with-libraries
+pitbox registry build
 ```
 
-Mirrors manifest metadata into SKILL.md. `registry build --with-libraries` also generates the registry, workspace map and `LIBRARIES.md`. Skills in Inbox have:
+Mirrors manifest metadata into SKILL.md. `registry build` also regenerates the registry and the workspace map. Skills in Inbox have:
 - `skill.yaml` with full governance metadata
 - Provenance: `layer`, `origin`, `origin_url`, `version`
 - Lifecycle: `inbox`
@@ -87,7 +95,7 @@ Mirrors manifest metadata into SKILL.md. `registry build --with-libraries` also 
 
 In **Inbox**, choose **Review N Skills**. Skills are grouped by Source and all start selected. Use **Search skills** or **Filters** to narrow the list; each Source count follows the filters. **Clear filters** in Inbox review preserves your Skills filters. Clear a Source's checkbox to skip it, or expand it to change single Skills, then choose **Activate N Skills**. **Clear** in Inbox review clears the visible Inbox selection and preserves selections on the Skills page. High findings open **Review the risks** in the same review. Confirm the count in the review. If activation removes a Source, closing the receipt moves keyboard focus to the next remaining Source, or the previous one if it was last. See [Review new Skills in the Inbox](../how-to/use-the-local-ui.md#review-new-skills-in-the-inbox). When all Inbox Skills have been activated, choose **Back to Inbox**.
 
-From the CLI, review named Skills, every Inbox Skill of one Source, or eligible Skills across the whole Inbox. `--library` is the legacy form for one Bundle. Large selections share one receipt. A Skill blocked by High findings appears individually in the receipt while eligible Skills proceed. To accept the findings of named Skills after reading them, preview `pitbox activate <name> --accept-findings`; `--source` and `--clean-inbox` never accept findings.
+From the CLI, review named Skills, every Inbox Skill of one Source, or eligible Skills across the whole Inbox. Large selections share one receipt. A Skill blocked by High findings appears individually in the receipt while eligible Skills proceed. To accept the findings of named Skills after reading them, preview `pitbox activate <name> --accept-findings`; `--source` and `--clean-inbox` never accept findings.
 
 ```sh
 pitbox activate your-skill your-helper --json
@@ -97,7 +105,7 @@ pitbox activate --source owner/repo --json
 pitbox activate --source owner/repo --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-Replace PLAN_REF with the reference from the matching preview. The apply result includes one receipt item per Skill and exits with code 1 if any item fails or was not run, or if every Skill was blocked by High findings. The local UI keeps the progress dialog open while it checks the saved receipt for longer batches. If activation stops, it shows completed Skills, failures and Skills that were not run. From the CLI, read a saved result with `pitbox activate --status RUN_ID --json`, using the `run_id` from the batch result. Follow the [recovery steps](../how-to/troubleshoot.md) before confirming a fresh selection. To install activated Skills, [review a separate sync plan](../how-to/sync-skills.md). For a whole Source use `pitbox sync-all --source owner/repo --target <ids>`, or import, activate and install in one reviewed plan with `pitbox add <source> --install <targets>` ([Install a Skill library](../how-to/install-a-skill-library.md)). In the app, the Inbox review offers **Install** for exactly the Skills it activated.
+Replace PLAN_REF with the reference from the matching preview. The apply result includes one receipt item per Skill and exits with code 1 if any item fails or was not run, or if every Skill was blocked by High findings. The local UI keeps the progress dialog open while it checks the saved receipt for longer batches. If activation stops, it shows completed Skills, failures and Skills that were not run. From the CLI, read a saved result with `pitbox activate --status RUN_ID --json`, using the `run_id` from the batch result. Follow the [recovery steps](../how-to/troubleshoot.md) before confirming a fresh selection. To install activated Skills, [review a separate sync plan](../how-to/sync-skills.md). For a whole Source use `pitbox sync-all --source owner/repo --target <ids>`, or import, activate and install in one reviewed plan with `pitbox add <source> --install <targets>` ([Install a whole Source](../how-to/install-a-whole-source.md)). In the app, the Inbox review offers **Install** for exactly the Skills it activated.
 
 ## Stage 3: Review, activate, and install
 
@@ -108,7 +116,7 @@ pitbox sync <skill> --target <harness> --yes
 pitbox sync-all --yes
 ```
 
-The skill is copied into its verified global destination. Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
+The skill is copied into its verified global destination. Claude Code has its own folder; Codex, Grok Build, OpenCode and Pi share ~/.agents/skills, so Pitbox switches them on and off together. Pitbox counts Pi as a reader of General agents (`~/.agents/skills`; source and date in [Supported agents](../reference/harnesses.md)); its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
 
 ## Stage 4: Update
 
@@ -138,7 +146,7 @@ pitbox deactivate your-skill --require-plan --yes --expect PLAN_REF --json # rep
 
 The global operation removes verifiable installed copies first. Successful removal sets `enabled: false` and keeps the Skill in the Registry and under `skills/active/`. A failed removal leaves the setting unchanged for inspection. Existing `_disabled-` directories, invalid or legacy-only copies, and same-name installations outside declared targets block deactivation rather than being deleted blindly.
 
-For a **single, separate** agent, `pitbox deactivate <skill> --harness claude-code --json` previews a temporary unsync. After `--yes`, lifecycle stays `active`; a later `sync-all` may reinstall that copy. Codex, Grok Build, OpenCode and Pi share the universal directory. Use `pitbox deactivate <skill> --harness agents` to preview removal for that whole group; a single-member removal is refused with `shared-destination`. Pi reads General agents (`~/.agents/skills`) natively; its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
+For a **single, separate** agent, `pitbox deactivate <skill> --harness claude-code --json` previews a temporary unsync. After `--yes`, lifecycle stays `active`; a later `sync-all` may reinstall that copy. Codex, Grok Build, OpenCode and Pi share the universal directory. Use `pitbox deactivate <skill> --harness agents` to preview removal for that whole group; a single-member removal is refused with `shared-destination`. Pitbox counts Pi as a reader of General agents (`~/.agents/skills`; source and date in [Supported agents](../reference/harnesses.md)); its own folder is optional and only for Pi-only Skills; see [Shared folder or the agent's own folder](../how-to/install-targets.md#shared-folder-or-the-agents-own-folder).
 
 ## Stage 6: Audit
 

@@ -3,7 +3,7 @@ import { filterByInstallMode, pageByInstallMode } from '../../app/utils/skillTab
 import type { AuditSkill, RegistrySkill } from '../../shared/types/pitbox'
 
 const rows: RegistrySkill[] = [
-  { name: 'junction-skill', library: 'Lib' },
+  { name: 'junction-skill', bundle: 'Lib' },
   { name: 'copy-skill' },
   { name: 'mixed-skill' },
   { name: 'missing-skill' },

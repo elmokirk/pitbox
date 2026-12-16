@@ -11,18 +11,8 @@ describe('skill table columns', () => {
 
   it('restores a stored list and gives it precedence over defaults', () => {
     expect(parseStoredColumns(JSON.stringify(['name', 'labels']))).toEqual(['name', 'labels'])
-    expect(parseStoredColumns(JSON.stringify(['name', 'author', 'version', 'lifecycle', 'installations', 'library', 'layer', 'labels'])))
-      .toEqual(['name', 'author', 'version', 'lifecycle', 'installations', 'library', 'layer', 'labels'])
-  })
-
-  it('shows provenance columns when restoring the previous default layout', () => {
-    const previous = JSON.stringify(['name', 'author', 'version', 'lifecycle', 'installations', 'library'])
-    expect(parseStoredColumns(previous)).toEqual(DEFAULT_TABLE_COLUMNS)
-  })
-
-  it('preserves an explicit choice matching the old defaults in versioned storage', () => {
-    const columns = ['name', 'author', 'version', 'lifecycle', 'installations', 'library']
-    expect(parseStoredColumns(JSON.stringify({ version: 1, columns }))).toEqual(columns)
+    expect(parseStoredColumns(JSON.stringify(['name', 'author', 'version', 'lifecycle', 'installations', 'bundle', 'layer', 'labels'])))
+      .toEqual(['name', 'author', 'version', 'lifecycle', 'installations', 'bundle', 'layer', 'labels'])
   })
 
   it('restores a versioned custom layout that excludes Version', () => {
@@ -34,6 +24,11 @@ describe('skill table columns', () => {
     expect(parseStoredColumns(JSON.stringify(['labels', 'layer']))).toEqual(['name', 'layer', 'labels'])
     expect(parseStoredColumns(JSON.stringify([]))).toEqual(DEFAULT_TABLE_COLUMNS)
     expect(parseStoredColumns(JSON.stringify(['name']))).toEqual(['name'])
+  })
+
+  it('keeps the other columns of a layout stored by 0.1.0 and drops its old Bundle column id', () => {
+    const stored010 = JSON.stringify(['name', 'author', 'version', 'lifecycle', 'installations', 'library'])
+    expect(parseStoredColumns(stored010)).toEqual(['name', 'author', 'version', 'lifecycle', 'installations'])
   })
 
   it('drops unknown stored values and deduplicates', () => {

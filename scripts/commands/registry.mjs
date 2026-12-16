@@ -3,25 +3,26 @@ import {readOperationState} from '../lib/operations.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  root,isUnusableInstall,isLegacyInstallId,records,nowIso,parseSkillLoose,requireValidWorkspace,previewOrConfirm,
-  actionLock,opsAppend,readPreview,report,fail,planReference,checkPlanReference
+  root,isUnusableInstall,isLegacyInstallId,records,requireValidWorkspace,previewOrConfirm,
+  actionLock,opsAppend,readPreview,report,fail,planReference,checkPlanReference,recordWorkspaceUpgrade
 } from '../lib/cli/core.mjs';
 import {atomicWriteFile} from '../lib/concurrency.mjs';
 import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
-import {loadWorkspace,validateWorkspace,registryText,repoMapText} from '../lib/workspace.mjs';
+import {OLDER_REGISTRY_HINT,loadWorkspace,olderRegistryFormat,validateWorkspace,registryText,repoMapText} from '../lib/workspace.mjs';
 import {buildInstallStatus} from '../lib/install-status.mjs';
 
 export const projectionPlan=['registry/skills.yaml','REPO_MAP.md'].map(target=>({type:'projection',target}));
 
-export function writeProjections({withLibraries=false,actions=[]}={}){
+export function writeProjections({actions=[]}={}){
   const rs=records();
   const registry=registryText(root,rs),map=repoMapText(root,rs);
+  const upgrading=olderRegistryFormat(root);
   atomicWriteFile(path.join(root,'registry','skills.yaml'),registry);
+  if(upgrading)recordWorkspaceUpgrade();
   actions.push({type:'projection',target:'registry/skills.yaml',result:'written'});
   atomicWriteFile(path.join(root,'REPO_MAP.md'),map);
   actions.push({type:'projection',target:'REPO_MAP.md',result:'written'});
-  if(withLibraries){atomicWriteFile(path.join(root,'LIBRARIES.md'),librariesMdText(rs));actions.push({type:'projection',target:'LIBRARIES.md',result:'written'});}
   return actions;
 }
 
@@ -36,29 +37,6 @@ export function refreshProjections(warnings=[],{quiet=false}={}){
   return {actions,warnings};
 }
 
-export function librariesMdText(rs){
-  const lines=['# Pitbox Libraries (auto-generated)','',
-    '> Generiert von `pitbox registry build --with-libraries`. NICHT handeditieren.',
-    '> Jede Library ist ein Bundle mit Router-SKILL.md; installierbar via `pitbox library install <name>`.','',
-    '| Library | Kategorie | Members | Version | Beschreibung (Router) |',
-    '|---|---|---|---|---|'];
-  const bundles=rs
-    .filter(r=>r.manifest?.name&&String(r.manifest.name).endsWith('-library'))
-    .sort((a,b)=>a.manifest.name.localeCompare(b.manifest.name));
-  const skillChildren=dir=>{
-    if(!fs.existsSync(dir))return 0;
-    return fs.readdirSync(dir,{withFileTypes:true}).filter(e=>e.isDirectory()&&fs.existsSync(path.join(dir,e.name,'SKILL.md'))).length;
-  };
-  for(const b of bundles){
-    const members=skillChildren(b.dir)+skillChildren(path.join(b.dir,'skills'));
-    const fm=parseSkillLoose(b.skillText)?.frontmatter||{};
-    const desc=String(fm.description||'').replace(/\|/g,'\\|').slice(0,220);
-    lines.push('| '+b.manifest.name+' | '+(b.manifest.category||'-')+' | '+members+' | '+String(b.manifest.version)+' | '+desc+' |');
-  }
-  lines.push('');
-  lines.push('_Total: '+bundles.length+' Libraries. Generiert: '+nowIso()+'_');
-  return lines.join('\n')+'\n';
-}
 
 export function registryReport(opts){
   if(opts.json){
@@ -102,7 +80,7 @@ export function registryReport(opts){
     if(instStr)syncState=`SYNCED(${instStr})`;
     else if(invalidIn.length)syncState=`INVALID(${invalidIn.join(',')})`;
     else if(legacyIn.length)syncState=`LEGACY(${legacyIn.join(',')})`;
-    const columns=`${m.name.padEnd(46)} ${String(m.version).padEnd(8)} ${m.lifecycle.padEnd(12)} ${(m.library??'-').padEnd(13)}`;
+    const columns=`${m.name.padEnd(46)} ${String(m.version).padEnd(8)} ${m.lifecycle.padEnd(12)} ${(m.bundle??'-').padEnd(13)}`;
     console.log(`${columns} ${layerTag.padEnd(11)} ${syncState}`);
   }
   if(eligible.length>visible.size)console.log(`${eligible.length-visible.size} more Skills. Run pitbox registry report --all.`);
@@ -121,13 +99,13 @@ export async function registryCommand(sub,argsRest,opts){
     const rs=records(),warnings=rs.filter(record=>record.loadError).map(record=>({type:'scan-limit',message:record.loadError.message}));
     const validation=validateWorkspace(root,rs.filter(record=>!record.invalid));
     requireValidWorkspace(validation,opts.json);
-    const files=['registry/skills.yaml','REPO_MAP.md',...(opts['with-libraries']?['LIBRARIES.md']:[])];
+    const files=['registry/skills.yaml','REPO_MAP.md'];
     const planRef=planReference('registry build',{files,records:rs.map(record=>[record.relDir,record.manifestSha256,record.contentSha256])});
     checkPlanReference(opts,planRef);
     const preview={command:'registry build',warnings,plan:files.map(file=>({type:'projection',target:file})),data:{plan_ref:planRef}};
     if(await previewOrConfirm(opts,preview,`Regenerate ${files.join(', ')}?`,preview.plan.map(action=>`PLAN ${action.type}: ${action.target}`))!=='apply')return;
     const lock=actionLock();
-    try{writeProjections({withLibraries:opts['with-libraries']});}finally{lock.release();}
+    try{writeProjections();}finally{lock.release();}
     opsAppend({command:'registry build',skill:'--projections',harnesses:[],result:0});
     report(opts,
       {command:'registry build',warnings,actions:files.map(file=>({type:'projection',target:file,result:'written'}))},
@@ -143,9 +121,10 @@ export async function registryCommand(sub,argsRest,opts){
     const registryCurrent=current(registryFile,expectedRegistry);
     const mapCurrent=current(mapFile,expectedMap);
     const errors=[];
-    if(!registryCurrent)errors.push({code:'registry-out-of-date',message:'registry/skills.yaml missing or stale'});
-    if(!mapCurrent)errors.push({code:'repo-map-out-of-date',message:'REPO_MAP.md missing or stale'});
-    const lines=[`${registryCurrent?'PASS':'FAIL'} registry`,`${mapCurrent?'PASS':'FAIL'} repo map`];
+    const hint=olderRegistryFormat(root)?OLDER_REGISTRY_HINT:'Run pitbox registry build --yes.';
+    if(!registryCurrent)errors.push({code:'registry-out-of-date',message:'registry/skills.yaml missing or stale',hint});
+    if(!mapCurrent)errors.push({code:'repo-map-out-of-date',message:'REPO_MAP.md missing or stale',hint});
+    const lines=[`${registryCurrent?'PASS':'FAIL'} registry`,`${mapCurrent?'PASS':'FAIL'} repo map`,...(errors.length?[`TIP: ${hint}`]:[])];
     report(opts,{command:'registry check',errors,data:{registry_current:registryCurrent,repo_map_current:mapCurrent}},lines);
     if(!registryCurrent||!mapCurrent)process.exitCode=1;
     return;

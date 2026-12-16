@@ -35,10 +35,10 @@ If you created it in an external source folder, use `pitbox adopt --path ./your-
 Edit the installed copy as usual. Then preview an update using that copy as the source:
 
 ```bash
-pitbox update your-skill --from ~/.claude/skills/your-skill
+pitbox update your-skill --from claude-code
 ```
 
-Use the actual agent folder. Review the diff and version bump, then confirm. Add `--no-sync` to the preview and apply if you want to review syncing as a separate step.
+Name the agent by its target id (`pitbox diff your-skill --target claude-code` prints this command) or pass the agent folder. Review the diff and version bump, then confirm. The Skill keeps tracking its upstream: while the upstream is unchanged, `pitbox update your-skill` and `pitbox update --all` report local changes and nothing to update; when the upstream changes, `update --all` leaves the Skill out and `pitbox update your-skill` says that it replaces your local changes before you confirm. See [Update All](../reference/update-all.md#local-changes-and-the-upstream). Add `--no-sync` to the preview and apply if you want to review syncing as a separate step.
 
 Use the Inbox when adding Skills without `--install`, importing in bulk, reviewing a whole Source or new Skill proposals.
 
@@ -49,6 +49,8 @@ pitbox add your-org/your-repo --skill your-skill --install claude-code --brief
 ```
 
 The brief response includes `plan_ref` and summarizes warnings by severity. If findings need review, run the preview again with `--json`; `--verbose` lists every finding and can be large. Use the reference from the reviewed preview in the apply command.
+
+When a plan can replace local changes, brief output points to a read-only comparison or detailed preview. The warning gives the owner the reviewed apply command.
 
 ```sh
 # replace PLAN_REF with the value printed above

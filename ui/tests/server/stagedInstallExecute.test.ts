@@ -16,6 +16,7 @@ beforeEach(() => {
   // Clear unused once-responses as well as calls, then restore fixture defaults.
   vi.resetAllMocks()
   vi.stubGlobal('createError', (error: any) => new Error(error.statusMessage))
+  vi.stubGlobal('getRequestHeader', () => undefined) // no session secret
   api.readIntentBody.mockResolvedValue({ planRef: 'approved' })
   api.actionArgs.mockResolvedValue({ intent: { kind: 'manageInstall', names: ['demo'], targets: ['pi'], activateFirst: true }, args: ['sync-all', '--skills', 'demo', '--target', 'pi'] })
   snapshot.mockReturnValue({ plan_ref: 'approved' })

@@ -29,8 +29,6 @@
   "harness sync",
   "deactivate <name>",
   "remove <name...>|--source <owner/repo>",
-  "library list",
-  "library install <id>",
   "registry check",
   "provenance set <name> --publication eligible | --labels-map <json> | --labels-map-file <path>",
   "publish-audit <name>",
@@ -40,7 +38,7 @@
   "provenance list|set [name]",
   "settings show|set <key> <value>",
   "metadata-sync <name>|--all",
-  "help [command]",
+  "help [command]|all",
   "version",
   "connect <client>"
 ]

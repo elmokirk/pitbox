@@ -80,7 +80,9 @@ it('AC8 status reports current, differs, not-in-pitbox and invalid with the next
   fs.mkdirSync(path.join(dir,'.agents/skills/broken'));
   const status=callCli(f,['project','status','--project-dir',dir]);
   expect(status.data.items.map(item=>[item.skill,item.state])).toEqual([['broken','invalid'],['demo','current'],['local-try','not-in-pitbox'],['other','differs']]);
-  expect(status.data.items.find(item=>item.skill==='other').next).toBe('pitbox project install other --target agents --replace');
+  const next=status.data.items.find(item=>item.skill==='other').next;
+  expect(next).toBe('pitbox project install other --target agents --replace --project-dir ./app');
+  expect(callCli(f,next.split(' ').slice(1)).plan[0]).toMatchObject({type:'replace',skill:'other'});
   expect(status.data.items.find(item=>item.skill==='local-try').next).toMatch(/^pitbox add \S*app\/\.agents\/skills\/local-try$/);
   expect(status.data.counts).toEqual({invalid:1,current:1,'not-in-pitbox':1,differs:1});
   expect(JSON.stringify(status)).not.toContain(f.base.replaceAll('\\','\\\\'));

@@ -25,6 +25,10 @@ export function verifyBringInstalled() {
     const preview = fixture.runFresh(args);
     expect(preview.plan.find(item => item.target === high)?.scan.summary.high).toBeGreaterThan(0);
     expect(JSON.stringify(preview)).not.toContain(canary);
+    // Plan 0.1.1 D1: accepting High findings non-interactively needs the owner's setting (the owner's hand edit).
+    const settings = path.join(fixture.root, 'registry', 'pitbox.settings.json');
+    const current = fs.existsSync(settings) ? JSON.parse(fs.readFileSync(settings, 'utf8')) : {schema_version: 1};
+    fs.writeFileSync(settings, JSON.stringify({...current, preferences: {...current.preferences, approval: {high_findings: 'agent'}}}));
     const receipt = fixture.runFresh([...args, '--yes', '--expect', preview.data.plan_ref]);
     expect(receipt.data.items.filter(item => item.status === 'succeeded').map(item => item.skill).sort()).toEqual(expected);
     expect(receipt.data.skipped).toContainEqual(expect.objectContaining({name:deselected,reason:'not-selected'}));

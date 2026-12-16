@@ -4,6 +4,7 @@ export const INSTALLATION_STATES = {
   in_sync: { key: 'in_sync', label: 'In sync', color: 'success', icon: 'i-lucide-circle-check', aria: 'Installed copy matches the workspace', shape: 'filled', rank: 1 },
   older_copy: { key: 'older_copy', label: 'Older copy installed', color: 'warning', icon: 'i-lucide-history', aria: 'Installed version is older than the workspace', shape: 'ring', rank: 3 },
   differs: { key: 'differs', label: 'Differs from workspace', color: 'warning', icon: 'i-lucide-git-compare', aria: 'Unversioned installed copy differs from the workspace', shape: 'ring', rank: 4 },
+  diverged: { key: 'diverged', label: 'Diverged from workspace', color: 'warning', icon: 'i-lucide-git-fork', aria: 'Installed copy has the same version but different content', shape: 'ring', rank: 4 },
   changed: { key: 'changed', label: 'Changed outside Pitbox', color: 'warning', icon: 'i-lucide-pencil', aria: 'Installed copy has different content or a newer version', shape: 'ring', rank: 5 },
   broken: { key: 'broken', label: 'Broken link', color: 'error', icon: 'i-lucide-unlink', aria: 'Installed link no longer resolves', shape: 'cross', rank: 7 },
   invalid: { key: 'invalid', label: 'Invalid Skill folder', color: 'error', icon: 'i-lucide-file-warning', aria: 'Installed folder is not a valid Skill', shape: 'cross', rank: 6 },
@@ -12,18 +13,33 @@ export const INSTALLATION_STATES = {
   not_installed: { key: 'not_installed', label: 'Not installed', color: 'neutral', icon: 'i-lucide-minus', aria: 'Not installed in this agent folder', shape: 'outline', rank: 0 }
 } as const
 export type InstallationState = keyof typeof INSTALLATION_STATES
+/** States of an installed copy whose bytes differ from the workspace, in every count and warning. */
+export const CHANGED_COPY_STATES: readonly string[] = ['older_copy', 'differs', 'diverged', 'changed']
+// A version difference whose copy was also edited reads like the CLI: "<state> + content differs".
+function withContentChange(state: typeof INSTALLATION_STATES[InstallationState], drift: { content_changed?: boolean } | null | undefined) {
+  return drift?.content_changed === true && ['older_copy', 'changed'].includes(state.key)
+    ? { ...state, label: `${state.label} + content differs`, aria: `${state.aria}; the content was also edited` } : state
+}
 // A declared harness is covered when any installed target is visible to it (General agents also serves Pi, Codex, ...).
 function uncoveredDeclared(row: AuditSkill) {
   const installed = Object.entries(row.targets || {}).filter(([, copy]) => !['missing', 'linked', 'broken', 'invalid'].includes(copy.kind))
   return (row.registry?.targets || []).filter(harness => !installed.some(([id, copy]) => (copy.visible_to || [id]).includes(harness)))
 }
-export function installationState(row: AuditSkill, target: string) {
+export function installationState(
+  row: AuditSkill & { coverage?: { installed: number; total: number } | null; folders?: { installed: number; total: number } | null },
+  target: string
+) {
   const copy = row.targets?.[target]
+  // folders counts the printed agent folders that serve a declared agent; coverage (storage groups) is the 0.1.0 fallback.
+  const coverage = row.folders ?? row.coverage
+  if (copy?.state === 'missing' && coverage && coverage.installed > 0 && coverage.installed < coverage.total) {
+    return { ...INSTALLATION_STATES.missing, label: `In ${coverage.installed} of ${coverage.total} folders` }
+  }
   if (copy?.state === 'linked' && copy.linked_to) {
     const label = 'Same folder as ' + (copy.linked_to === 'agents' ? 'General agents' : copy.linked_to === 'claude-code' ? 'Claude Code' : copy.linked_to || 'another target')
     return { ...INSTALLATION_STATES.linked, label, aria: label + '; no separate copy' }
   }
-  if (copy?.state && Object.hasOwn(INSTALLATION_STATES, copy.state)) return INSTALLATION_STATES[copy.state]
+  if (copy?.state && Object.hasOwn(INSTALLATION_STATES, copy.state)) return withContentChange(INSTALLATION_STATES[copy.state], copy.drift)
   // Compatibility for older snapshots only; current CLI states always win.
   const kind = copy?.kind || row.kind[target] || 'missing'
   if (kind === 'broken' || kind === 'invalid') return INSTALLATION_STATES[kind]
@@ -31,7 +47,12 @@ export function installationState(row: AuditSkill, target: string) {
   if (kind === 'missing') return row.registry?.lifecycle === 'active' && (copy?.visible_to || [target]).some(harness => uncoveredDeclared(row).includes(harness)) ? INSTALLATION_STATES.missing : INSTALLATION_STATES.not_installed
   if (!row.registry?.lifecycle) return INSTALLATION_STATES.foreign
   const drift = copy?.drift || (!row.targets ? row.drift : null)
-  if (drift) return drift.kind === 'version' ? INSTALLATION_STATES[drift.direction === 'behind' ? 'older_copy' : 'changed'] : INSTALLATION_STATES[drift.installed_version == null ? 'differs' : 'changed']
+  if (drift?.direction === 'diverged') return INSTALLATION_STATES.diverged
+  if (drift) {
+    const key = drift.kind === 'version' ? drift.direction === 'behind' ? 'older_copy' : 'changed'
+      : drift.installed_version == null ? 'differs' : 'changed'
+    return withContentChange(INSTALLATION_STATES[key], drift)
+  }
   return INSTALLATION_STATES.in_sync
 }
 export function installationDescription(row: AuditSkill, target: string) {
@@ -61,7 +82,7 @@ export function installationProblemSummary(rows: AuditSkill[], targets: string[]
   return [
     ['invalid', states.filter(state => state === 'invalid').length],
     ['broken', states.filter(state => state === 'broken').length],
-    ['with changed copies', states.filter(state => ['older_copy', 'differs', 'changed'].includes(state)).length],
+    ['with changed copies', states.filter(state => CHANGED_COPY_STATES.includes(state)).length],
     ['missing', states.filter(state => state === 'missing').length]
   ].filter(([, count]) => count).map(([label, count]) => `${count} ${label}`).join(', ')
 }

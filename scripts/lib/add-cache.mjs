@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import path from 'node:path';
 import {assertUnlinkedPath} from './copy-diff.mjs';
 import {sha256} from './hashing.mjs';
@@ -18,7 +19,7 @@ export function addCache(root,source){
         return {file,mtime:fs.statSync(file,{throwIfNoEntry:false})?.mtimeMs??0};
       }).sort((a,b)=>b.mtime-a.mtime);
     for(const [index,{file,mtime}] of entries.entries()){
-      if(index>=maxPlans||Date.now()-mtime>=ttl)fs.rmSync(file,{recursive:true,force:true});
+      if(index>=maxPlans||Date.now()-mtime>=ttl)removePath(file,{recursive:true,force:true});
     }
   };
   try{
@@ -43,7 +44,7 @@ export function addCache(root,source){
         fs.renameSync(cached,clone);
         return {clone,claimed};
       }catch{
-        if(claimed)fs.rmSync(claimed,{recursive:true,force:true});
+        if(claimed)removePath(claimed,{recursive:true,force:true});
         return undefined;
       }
     },

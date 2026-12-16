@@ -8,7 +8,7 @@ navigation:
 
 # User flows
 
-Each flow below works in the local UI (`pitbox ui`) and in the CLI. Both run the same reviewed plan: Pitbox previews every change, you confirm it, and the CLI applies exactly that plan (`--yes --expect PLAN_REF`).
+Each flow below works in the local UI (`pitbox ui`) and in the CLI. Both compute the change as a plan first, and the apply is bound to the plan you saw (`--yes --expect PLAN_REF`). One case applies in one command: `add <source> --install <agent> --yes` for one Skill without High or Medium findings.
 
 CLI examples use placeholders such as `<name>` and `a,b`. Replace them with your Skill names and choose targets already available on your machine. For the writes shown below, run the command first without `--yes`. A successful redirected text preview exits 0 and changes no workspace or installed files. Read its PLAN lines, scan findings, warnings, file differences and backup details, then copy its single final `Next:` command. That command includes `--yes --expect PLAN_REF` with the actual reference; a changed source or destination requires a fresh preview. Skip-only, already-absent and unchanged plans have no apply command. A blocked or invalid preview exits non-zero. `update --all` checks its recorded GitHub sources before offering an apply command; `--check` also shows this reviewed preview, and its `Next:` omits `--check`.
 
@@ -33,7 +33,7 @@ Agent and install target labels show a logo and short name throughout the UI, in
 | Source | Where Skills came from: a GitHub repository, a skills.sh entry, a folder, a ZIP or `.skill` upload, an agent folder or an agent proposal. Set automatically; the Inbox review groups by it. |
 | Bundle | A Skill that uses its nested Skills itself, so it activates, installs and is removed as one block. |
 | Pack | Your own named collection of Skills from any Sources. Installing a Pack installs its members; you can publish it as its own GitHub repository. |
-| Remove | Uninstall a Skill everywhere and delete it from the workspace; Git keeps the history. Turning it Off keeps it instead. |
+| Remove | Delete the workspace Skill and its managed global copies after backing them up. Use [`pitbox project remove`](../how-to/project-skills.md#remove-a-skill-from-this-project) for project copies. |
 
 ## 1. Bring your installed Skills into Pitbox
 
@@ -76,10 +76,10 @@ flowchart TD
 - UI: **Add a source** on Skills or **Inbox → Sources**. `npx skills add https://github.com/<owner>/<repo> --skill <name>` is understood as is; nothing you paste is executed.
 - UI file upload: choose a ZIP or .skill file, check the displayed filename, then select **Upload and review**. Pitbox uploads the file and opens its import review immediately. Confirm that review to import the Skill into Inbox. A failed upload keeps your selection for retry.
 - CLI: `pitbox add <owner>/<repo>` stages every Skill of the Source individually; `pitbox ingest-from <link-or-file> --skill <name>` imports one (omit `--skill <name>` to review every Skill in the source). Pitbox never asks "bundle or flat" and never generates a combined Skill that wraps the others.
-- CLI, one reviewed step from Source to agent: `pitbox add <owner>/<repo> --install <agent>` stages, activates and installs. If a Skill has High findings, the preview marks it as skipped; read the findings, ask the owner, then repeat with `--accept-findings`. Step by step: `pitbox activate --source <owner>/<repo>` then `pitbox sync-all --source <owner>/<repo> --target <agent>`. See [Install a Skill library](../how-to/install-a-skill-library.md).
+- CLI, one reviewed step from Source to agent: `pitbox add <owner>/<repo> --install <agent>` stages, activates and installs. If a Skill has High findings, the preview marks it as skipped; to accept the findings, repeat the command with `--accept-findings` in a terminal and confirm there. Step by step: `pitbox activate --source <owner>/<repo>` then `pitbox sync-all --source <owner>/<repo> --target <agent>`. See [Install a whole Source](../how-to/install-a-whole-source.md).
 - Finding badges and summary counts use blue for low, yellow for medium or warning, and red for high or critical. The same colours appear in Skill details, import reviews, activation reviews and agent request reviews.
 - UI review: **Inbox → Review N Skills** opens one list grouped by Source (the repository, upload or folder the Skills came from), collapsed, with every Inbox Skill preselected. One checkbox selects or clears a whole Source; expand it to choose single Skills, search inside it and page through large Sources (counts read selected / matching / total). A searched Source checkbox selects only the matching Skills. Your deselections survive a page refresh. A Bundle shows as one row with its nested Skills listed read-only. Skills without a recorded Source each get their own group, **Source not recorded**, named after their folder. **Activate N Skills** in the selection bar opens one reviewed plan; the receipt offers **Install in agents** for exactly the Skills it activated, in reviewed plans of up to 100 Skills with one combined result.
-- Review scan findings before activation. Activation and installation block unaccepted High findings. In the app, **Review the risks** shows each finding and lets you accept or skip it for exactly the reviewed files; in the CLI the same step is `--accept-findings`. Agents show High findings, ask you once, then apply the reviewed plan with `--accept-findings`. Strict sync also blocks stale receipts. See [Security scan](security-scan.md).
+- Review scan findings before activation. Activation and installation block unaccepted High findings. In the app, **Review the risks** shows each finding and lets you accept or skip it for exactly the reviewed files; in the CLI the same step is `--accept-findings`. The operator Skill asks agents to show High findings and hand you the command; accepting needs an interactive confirmation in a terminal by default ([trust model](trust-model.md)). Strict sync also blocks stale receipts. See [Security scan](security-scan.md).
 
 ## 3. Choose where Skills are installed
 
@@ -151,8 +151,8 @@ flowchart TD
   F --> H[Installed copies are now older: roll out with flow 3 or 5]
 ```
 
-- Lifecycle, sync and remove requests record the decision only. Choose **Review activation**, **Review installation** or **Review removal** afterwards to preview the requested Skill and targets, then confirm separately.
-- An `install-source` request (an agent asks to install a published Pack or a GitHub Skill library in named agents) is different: choose **Review installation**, and the approval runs the same reviewed `add --install` plan. If Skills have High findings, the review lists them and you accept them with a checkbox (CLI: `pitbox requests approve <id> --accept-findings`). A request never carries an acceptance.
+- Lifecycle, sync and remove requests apply in one step: the approval shows the plan of the requested action and applies it, and the request reads `result: applied`.
+- An `install-source` request (an agent asks to install a published Pack or a GitHub Source in named agents) is different: choose **Review installation**, and the approval runs the same reviewed `add --install` plan. If Skills have High findings, the review lists them and you accept them with a checkbox (CLI: `pitbox requests approve <id> --accept-findings`). A request never carries an acceptance.
 - High findings block approval unless you record a reason (`--allow-findings`).
 - CLI: `pitbox requests list`, `pitbox requests show <id> --diff`, `pitbox requests approve <id>` or `pitbox requests deny <id>`. See [Review agent requests](../how-to/review-agent-requests.md).
 

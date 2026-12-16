@@ -9,6 +9,7 @@ import {stressFixture} from './fixture.mjs';
 import {bundleSnapshot,campaignCli,campaignSession,percentile95,requireCampaignOutcome,reviewedOperation,quiescentChecks,fourClientOverlap,seededPacing,readPair,loadedBatch,isLoadedClientRead} from './campaign-helper.mjs';
 import {loadWorkspace,parseSkill} from '../../scripts/lib/workspace.mjs';
 import {hashTree} from '../../scripts/lib/hashing.mjs';
+import {isInstalledFile} from '../../scripts/lib/copy-set.mjs';
 
 const limits=JSON.parse(fs.readFileSync(new URL('./campaign-budgets.json',import.meta.url)));
 const methods=['registry_search','skill_detail','registry_status'];
@@ -17,6 +18,7 @@ const argsFor=method=>method==='registry_search'?{query:readName,k:1}:{name:read
 const proposalText=sequence=>`---\nname: ${proposalName}\ndescription: Campaign proposal ${sequence}\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# ${proposalName}\nUnique proposal payload ${sequence}.\n`;
 const success=value=>!value.error&&!(value.errors?.length)&&value.ok!==false;
 const refusal=value=>/workspace-busy|cannot be activated from its current state|plan changed|changed meanwhile|another.*(?:running|active|holds)|registry busy|request queue busy|retry shortly/i.test(JSON.stringify(value));
+const decidedApproval=value=>value.errors?.some(error=>/^request \S+ is already approved$/.test(error.message));
 function assertRead(method,value){
   if(!success(value))return;
   if(method==='registry_search'||method==='search')expect(value.data.results.map(r=>r.name)).toContain(readName);
@@ -32,7 +34,8 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
   let seed=null,phase='unloaded',f,proposer,failure,sequence=0,proposalCount=0;
   let expected,installed=false,pendingApproval=null,ownerMode=0;
   const requests=new Map(),samples=new Map(),events=[];
-  const totals={reads:0,write_attempts:0,successful_changes:0,intentional_conflicts:0,busy_stale:0,rate_limit:0,unexplained:0,owner:0,installer:0};
+  const totals={reads:0,write_attempts:0,successful_changes:0,intentional_conflicts:0,stale_replay_attempts:0,
+    busy_stale:0,rate_limit:0,unexplained:0,owner:0,installer:0};
   const log=row=>fs.appendFileSync(file,JSON.stringify({run_id:runId,source_sha:source,seed,phase,...row})+'\n');
   const remaining=()=>limits.total_wall_ms-(performance.now()-started);
   const checkTime=()=>{if(remaining()<2*limits.operation_ms+10000)throw new Error('campaign total wall budget exhausted; incomplete');};
@@ -43,12 +46,16 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
     const event={type:'operation',operation_id:`${runId}:${++sequence}`,client,method,transport,timing,start_ms:performance.now()-started,start_at:new Date().toISOString(),phase,seed,write,read,request_id:requestId,skill,expected_plan_ref:planRef};
     log({...event,type:'operation_start'});
     if(write&&phase==='loaded')totals.write_attempts++;
+    if(intentional)totals.stale_replay_attempts++;
     try{
       const reply=await action(),value=reply?.value??reply;
       event.rpc_id=reply?.id;event.request_id ||= value.request_id||value.id;event.plan_ref=value.data?.plan_ref;
       if(success(value))event.outcome='success';
       else if(/rate limit/i.test(JSON.stringify(value))){event.outcome='rate_limit';totals.rate_limit++;}
-      else if(refusal(value)){event.outcome=intentional?'intentional_conflict':'busy_stale';totals[event.outcome==='intentional_conflict'?'intentional_conflicts':'busy_stale']++;}
+      else if(intentional&&method==='requests'?decidedApproval(value):refusal(value)){
+        event.outcome=intentional?'intentional_conflict':'busy_stale';
+        totals[event.outcome==='intentional_conflict'?'intentional_conflicts':'busy_stale']++;
+      }
       else throw new Error(`unexplained ${transport} ${method} failure: ${JSON.stringify(value?.errors??value).slice(0,400)}`);
       if(intentional&&event.outcome!=='intentional_conflict')throw new Error('stale reviewed apply was not refused');
       if(read&&client!=='observer')assertRead(method,value);
@@ -111,7 +118,10 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
     }
     const destination=path.join(f.targets.find(t=>t.id===target).destination,readName);
     expect(fs.existsSync(destination)).toBe(installed);
-    if(installed){const record=loadWorkspace(f.root).find(r=>r.manifest.name===readName);expect(hashTree(destination)).toBe(hashTree(record.dir));}
+    if(installed){
+      const record=loadWorkspace(f.root).find(r=>r.manifest.name===readName);
+      expect(hashTree(destination)).toBe(hashTree(record.dir,{include:isInstalledFile}));
+    }
     for(const base of ['private/local','registry']){
       const dir=path.join(f.root,base);
       if(fs.existsSync(dir))expect(fs.readdirSync(dir,{recursive:true}).filter(name=>/\.lock(?:\.recovery)?$/.test(name)),'no orphan lock').toEqual([]);
@@ -121,8 +131,14 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
       expect(status.value.status).toBe(request.status);
     }
     const detail=await tool(proposer,'observer','skill_detail',{name:editName});
-    expect(detail.value).toMatchObject({name:editName,version:String(after[editName].version),lifecycle:after[editName].lifecycle,stale:false});
-    expect(detail.value.skill_md_excerpt).toBe(after[editName].text.slice(0,4000));
+    const edited=after[editName];
+    if(edited.manifest.enabled===false){
+      expect(detail.value).toMatchObject({name:editName,state:'off',servable:false});
+      for(const field of ['skill_md_excerpt','version','lifecycle'])expect(detail.value).not.toHaveProperty(field);
+    }else{
+      expect(detail.value).toMatchObject({name:editName,version:String(edited.version),lifecycle:edited.lifecycle,stale:false});
+      expect(detail.value.skill_md_excerpt).toBe(edited.text.slice(0,4000));
+    }
     expect((await cli('observer',['validate'])).value.ok).toBe(true);
     expect((await cli('observer',['registry','check'])).value.ok).toBe(true);
     const opsFile=path.join(f.root,'registry/operations.jsonl');
@@ -142,6 +158,7 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
     f=stressFixture({count:500});expected=bundleSnapshot(f);
     delete f.env.PITBOX_ACTOR;delete f.env.PITBOX_UI_BRIDGE;
     expect((await campaignCli(f,['registry','build','--yes'])).ok).toBe(true);
+    expect(await campaignCli(f,['scan','--all'])).toMatchObject({ok:true,data:{recorded:500}});
     proposer=campaignSession(f);await proposer.initialize();
     expect((await tool(proposer,'proposer','registry_status',{name:readName},'priming')).outcome).toBe('success');
     await propose();
@@ -173,6 +190,8 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
           const {applied,applyArgs}=await reviewed('owner',args,ownerPause);
           if(applied?.outcome==='success'){
             changed('owner');
+            // Every reviewed owner change gets a stale replay that must be refused.
+            staleApply=applyArgs;
             if(mode==='approval'){
               const request=requests.get(approveId);request.status='approved';pendingApproval=null;
               allowed.set(proposalName,(after,before)=>{
@@ -192,8 +211,6 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
                 }
                 else {expect(after.text).toBe(before.text);expect(after.lifecycle).toBe('active');expect(after.manifest.enabled===false).toBe(mode==='deactivate');} // deactivate keeps the Skill in place, Off
               });
-              // Every reviewed owner change gets a stale replay that must be refused.
-              staleApply=applyArgs;
             }
           }
           await cli('owner',['search',readName,'--k','1'],{read:true});
@@ -238,6 +255,8 @@ it('mixed-load campaign: three fixed seeds, four clients, hard acceptance budget
     }
     expect(totals.reads).toBeGreaterThanOrEqual(200);expect(totals.write_attempts).toBeGreaterThanOrEqual(40);
     expect(totals.successful_changes).toBeGreaterThanOrEqual(20);expect(totals.intentional_conflicts).toBeGreaterThanOrEqual(20);
+    expect(totals.stale_replay_attempts).toBe(totals.owner);
+    expect(totals.intentional_conflicts).toBe(totals.stale_replay_attempts);
     expect(totals.owner).toBeGreaterThanOrEqual(5);expect(totals.installer).toBeGreaterThanOrEqual(5);
     expect(totals.unexplained).toBe(0);expect(proposalCount).toBe(4);
     expect([...requests.values()].every(request=>request.status==='approved'),'all four proposals approved').toBe(true);

@@ -3,7 +3,7 @@
   "updated_at": "2026-09-21T00:00:00Z",
   "preferences": {
     "ingest": {
-      "prefix_with_library_name": true,
+      "prefix_with_bundle_name": true,
       "auto_bundle_root": true,
       "internal_drop_folder": true
     },

@@ -42,7 +42,7 @@ it.skipIf(!bash)('R3.1 confines tape and seed paths despite inherited overrides'
   const posix=value=>value.replaceAll('\\','/');
   const rewrite=text=>rewriteDemoPaths(text,posix(home),posix(workspace));
   const write=(file,text)=>fs.writeFileSync(path.join(temp,file),rewrite(text));
-  // Derived from workspace-root, harness-env, harness-paths, connect, node-cli and skills@1.7.4.
+  // Derived from workspace-root, harness-env, harness-paths, connect, node-cli and skills@1.11.0.
   const redirected=['TMPDIR','TMP','TEMP','HOME','USERPROFILE','PITBOX_ROOT','CLAUDE_CONFIG_DIR','XDG_CONFIG_HOME','XDG_STATE_HOME','XDG_CACHE_HOME','XDG_DATA_HOME','CODEX_HOME','VIBE_HOME','HERMES_HOME','AUTOHAND_HOME','GROK_HOME','SARVAM_HOME','APPDATA','LOCALAPPDATA','FLATPAK_XDG_CONFIG_HOME','SKILL_LAB_CONFIG','npm_config_cache','npm_config_userconfig'];
   const cleared=['PITBOX_DEBUG','PITBOX_NPM_CLI_DIR','SKILLS_CLI_SPEC'];
   const env={...process.env,PATH:`${posix(temp)}:${posix(path.dirname(process.execPath))}:${process.env.PATH}`,MSYS_NO_PATHCONV:'1'};
@@ -55,7 +55,7 @@ it.skipIf(!bash)('R3.1 confines tape and seed paths despite inherited overrides'
     fs.writeFileSync(path.join(workspace,'stale.txt'),'previous recording');
     write('probe.mjs',probe);
     // The warm-up is stubbed: this test never downloads or installs anything.
-    write('npx',`#!/bin/sh\nset -eu\n[ "$#" -eq 3 ]\n[ "$1" = --yes ]\n[ "$2" = skills@1.7.4 ]\n[ "$3" = --help ]\nmkdir -p "$PITBOX_ROOT/registry"\nprintf 'product: pitbox\\nskills: []\\n' > "$PITBOX_ROOT/registry/skills.yaml"\nexec "${posix(process.execPath)}" "${posix(path.join(temp,'probe.mjs'))}" > "${posix(path.join(temp,'seed.json'))}"\n`);
+    write('npx',`#!/bin/sh\nset -eu\n[ "$#" -eq 3 ]\n[ "$1" = --yes ]\n[ "$2" = skills@1.11.0 ]\n[ "$3" = --help ]\nmkdir -p "$PITBOX_ROOT/registry"\nprintf 'product: pitbox\\nskills: []\\n' > "$PITBOX_ROOT/registry/skills.yaml"\nexec "${posix(process.execPath)}" "${posix(path.join(temp,'probe.mjs'))}" > "${posix(path.join(temp,'seed.json'))}"\n`);
     fs.chmodSync(path.join(temp,'npx'),0o755);
     const refused=spawnSync(bash,['--noprofile','--norc',posix(path.join(temp,'npx')),'--yes','skills@0.0.0','--help'],{env,encoding:'utf8'});
     expect(refused.status,refused.stderr).toBe(1);
@@ -83,7 +83,7 @@ it.skipIf(!bash)('R3.1 confines tape and seed paths despite inherited overrides'
         expect(value===workspace||value===home||value.startsWith(home+path.sep),key).toBe(true);
       }
       for(const key of cleared)expect(actual.env[key],key).toBeUndefined();
-      expect(actual.skillsCliSpec).toBe('skills@1.7.4');
+      expect(actual.skillsCliSpec).toBe('skills@1.11.0');
     }
     expect(fs.existsSync(path.join(temp,'outside'))).toBe(false);
   }finally{fs.rmSync(temp,{recursive:true,force:true});}

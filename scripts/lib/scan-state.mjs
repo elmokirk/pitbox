@@ -3,6 +3,7 @@ import {scanReport} from './scan-report.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import YAML from 'yaml';
+import {upgradeManifest} from './legacy-manifest.mjs';
 import {writeManifest} from './manifest.mjs';
 import {hashTree,readBoundedFile,sha256,walkFiles} from './hashing.mjs';
 import {scanSkillBundle,scanFileName,MAX_FILES as SCAN_FILE_LIMIT,MAX_DEPTH} from './skill-scan.mjs';
@@ -11,7 +12,11 @@ import {emitFailure,fail,opsLogFile,records,root} from './cli/core.mjs';
 import {countOf} from './skill-name.mjs';
 import {redact} from './redact.mjs';
 import {loadSettings} from '../commands/settings.mjs';
+import {confirmationChannel,resolveVia} from './actor.mjs';
 
+// Identifies the scanner's rules: any change to the scanner module changes it, so a stored High count from older
+// rules is never reused.
+export const SCAN_RULES_VERSION=sha256(fs.readFileSync(new URL('./skill-scan.mjs',import.meta.url))).slice(0,16);
 const scanDiagnostic=(code,message,hint,identity={})=>redact({code,message,hint,...identity},{hideUrls:true});
 
 export function scanStrict(opts={}){
@@ -68,10 +73,12 @@ export function writeIntakeScanFingerprints(unit,approvedAt,{reviewedHash}={}){
   const prepare=current=>{
     const manifestPath=path.join(current.dir,'skill.yaml');
     const manifestText=readBoundedFile(manifestPath);
-    const manifest=YAML.parse(manifestText);
+    const manifest=upgradeManifest(YAML.parse(manifestText));
     manifest.provenance_meta=withScanFingerprint(manifest.provenance_meta,current);
     delete manifest.provenance_meta.reviewed.approved_at;
-    if(approvedAt)manifest.provenance_meta.reviewed.approved_at=approvedAt;
+    delete manifest.provenance_meta.reviewed.via;
+    // via is recorded only with a review that happened: the owner's acceptance of High findings.
+    if(approvedAt)Object.assign(manifest.provenance_meta.reviewed,{approved_at:approvedAt,via:confirmationChannel()||resolveVia()});
     writes.push([{manifestPath,manifestText},YAML.stringify(manifest,{lineWidth:0})]);
     for(const member of current.members||[])prepare(member);
   };
@@ -115,7 +122,7 @@ function findingsDigest(scan){
   return sha256(JSON.stringify(high.sort()));
 }
 
-function recordedApproval(dir,name,hash,scan,workspaceRoot){
+export function recordedApproval(dir,name,hash,scan,workspaceRoot){
   const log=opsLogFile(workspaceRoot);
   const provenance=YAML.parse(readBoundedFile(path.join(dir,'skill.yaml')))?.provenance_meta;
   const {approved_at,scan_fingerprint}=provenance?.reviewed||{};
@@ -155,17 +162,19 @@ export function assertAcceptedFindings(dir,name,{expectedHash,manifestWrites,man
   if(!scan.summary.high)return;
   let reviewed=recordedApproval(dir,name,before,scan,workspaceRoot);
   if(!reviewed&&acceptAt&&manifestWrites&&manifestPath){
-    const manifest=YAML.parseDocument(manifestWrites.get(manifestPath)??readBoundedFile(manifestPath));
+    const manifest=upgradeManifest(YAML.parseDocument(manifestWrites.get(manifestPath)??readBoundedFile(manifestPath)));
     reviewed={approved_at:acceptAt,scan_fingerprint:scanHash(dir,name)};
     manifest.setIn(['provenance_meta','reviewed','scan_fingerprint'],reviewed.scan_fingerprint);
     manifest.setIn(['provenance_meta','reviewed','approved_at'],acceptAt);
+    manifest.setIn(['provenance_meta','reviewed','via'],confirmationChannel()||resolveVia());
     manifestWrites.set(manifestPath,String(manifest));
   }
   if(!reviewed){
     const error=scanDiagnostic('scan-high','The Skill has High findings without approval for these bytes.',
       /[\\/]skills[\\/]inbox[\\/]/.test(dir)?`Ask the owner. On yes, accept them with pitbox activate ${name} --accept-findings and preview again.`
-        :'Resolve the findings, or review and accept them again when adding the current Skill to the Inbox. Then preview the action again.',{skill:name});
-    throw Object.assign(new Error(error.message),error);
+        :`Ask the owner to review with pitbox scan ${name}. To keep the findings, turn the Skill Off, then the owner runs `+
+          `pitbox activate ${name} --accept-findings in a terminal and confirms. Preview the action again after that.`,{skill:name});
+    throw Object.assign(new Error(error.message),error,{findings:scan.findings});
   }
   if(manifestWrites){
     return {...reviewed,plan_ref:approvalPlan,findings_digest:findingsDigest(scan),
@@ -173,7 +182,9 @@ export function assertAcceptedFindings(dir,name,{expectedHash,manifestWrites,man
   }
 }
 
-const locationsOnly=({rule,severity,file,line,location})=>({rule,severity,file,line,...(location?{location}:{})});
+const locationsOnly=({rule,severity,file,line,location,withheld})=>({
+  rule,severity,file,line,...(location?{location}:{}),...(withheld&&{withheld})
+});
 
 export function scanFields(unit,{acceptFindings=false,locations=acceptFindings}={}){
   const scan=locations?{...unit.scan,findings:unit.scan.findings.map(locationsOnly)}:unit.scan;
@@ -181,25 +192,60 @@ export function scanFields(unit,{acceptFindings=false,locations=acceptFindings}=
 }
 function readScanState(workspaceRoot=root){
   const file=path.join(workspaceRoot,'registry','scan-state.json');
-  if(!fs.existsSync(file))return {schema_version:1,skills:{}};
+  if(!fs.existsSync(file))return {schema_version:1,skills:{},summaries:{}};
   let state;
   const invalid=()=>fail('scan-state.json is invalid; restore it or remove it and run pitbox scan --all.');
   try{state=JSON.parse(fs.readFileSync(file,'utf8'));}catch{invalid();}
   if(state?.schema_version!==1||!state.skills||typeof state.skills!=='object'||Array.isArray(state.skills)||Object.entries(state.skills).some(([name,hash])=>!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name)||typeof hash!=='string'||!/^[a-f0-9]{64}$/.test(hash)))invalid();
+  if(state.summaries===null||typeof state.summaries!=='object'||Array.isArray(state.summaries))state.summaries={};
   return state;
 }
+// The scan state for read-only callers (the review gate): null instead of an error when it is missing or invalid.
+// The parsed file is reused while its size, modification time and inode stay the same (it holds receipts, not Skill
+// bytes; the gate still hashes every Skill it serves).
+let quietCache=null;
+export function readScanStateQuiet(workspaceRoot=root){
+  try{
+    const stat=fs.statSync(path.join(workspaceRoot,'registry','scan-state.json'),{throwIfNoEntry:false,bigint:true});
+    const key=stat?[workspaceRoot,stat.size,stat.mtimeNs,stat.ino].join(':'):null;
+    if(key&&quietCache?.key===key)return quietCache.state;
+    const state=readScanState(workspaceRoot);
+    quietCache=key?{key,state}:null;
+    return state;
+  }catch{return null;}
+}
+// A cheap fingerprint of a Skill folder: relative path, size, modification time and link target of every entry.
+// It reads no file content, so a same-size edit with a restored timestamp passes it: use it only where no Skill text
+// leaves Pitbox (the session reminder's count), never to decide whether text may be served.
+export function statFingerprint(dir){
+  const rows=[];
+  walkFiles(dir,(file,entry)=>{
+    const stat=fs.lstatSync(file);
+    rows.push([path.relative(dir,file).replaceAll(path.sep,'/'),stat.size,stat.mtimeMs,entry.isSymbolicLink()?fs.readlinkSync(file):null]);
+  },{maxFiles:SCAN_FILE_LIMIT+1,maxDepth:MAX_DEPTH});
+  return sha256(JSON.stringify(rows.sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0)));
+}
+// The hash recorded by the last scan of this Skill, or undefined when it was never scanned.
+export function scanReceipt(name,workspaceRoot=root){return readScanState(workspaceRoot).skills[name];}
 export function recordScans(units,{pruneTo=null,workspaceRoot=root}={}){
   withProjectionLock(path.join(workspaceRoot,'registry','scan-state.lock'),()=>{
-    const skills=new Map(Object.entries(readScanState(workspaceRoot).skills));
+    const state=readScanState(workspaceRoot);
+    const skills=new Map(Object.entries(state.skills));
+    const summaries=new Map(Object.entries(state.summaries));
     // scan --all is the authoritative sweep: receipts for Skills that left the registry do not survive it.
     if(pruneTo)for(const name of [...skills.keys()])if(!pruneTo.has(name))skills.delete(name);
     const record=unit=>{
       if(scanHash(unit.dir,unit.name)!==unit.hash)fail(`${unit.name}: content changed since the scan; run pitbox scan ${unit.name}.`);
       skills.set(unit.name,unit.hash);
+      // The High count of exactly these bytes under these scanner rules, and the folder's stat fingerprint.
+      summaries.set(unit.name,{hash:unit.hash,rules:SCAN_RULES_VERSION,high:unit.scan.summary.high,files:statFingerprint(unit.dir)});
       for(const member of unit.members||[])record(member);
     };
     for(const unit of units)record(unit);
-    atomicWriteFile(path.join(workspaceRoot,'registry','scan-state.json'),JSON.stringify({schema_version:1,skills:Object.fromEntries([...skills].sort(([a],[b])=>a<b?-1:a>b?1:0))},null,2)+'\n');
+    for(const name of [...summaries.keys()])if(!skills.has(name))summaries.delete(name);
+    const sorted=map=>Object.fromEntries([...map].sort(([a],[b])=>a<b?-1:a>b?1:0));
+    atomicWriteFile(path.join(workspaceRoot,'registry','scan-state.json'),
+      JSON.stringify({schema_version:1,skills:sorted(skills),summaries:sorted(summaries)},null,2)+'\n');
   });
 }
 // Carry reviewed receipts through Pitbox's own writes, including ancestor bundle hashes.

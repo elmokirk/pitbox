@@ -10,9 +10,9 @@ import { brandFor, brandIconItems } from '../../app/utils/agentBrands'
 import type { RegistrySkill } from '../../shared/types/pitbox'
 const source = (path: string) => readFileSync(new URL(`../../app/${path}`, import.meta.url), 'utf8')
 const rows = [
-  { name: 'b', lifecycle: 'inbox', declared_author: 'Zed', library: 'tools', version: '2', installed_in: ['agents'] },
+  { name: 'b', lifecycle: 'inbox', declared_author: 'Zed', bundle: 'tools', version: '2', installed_in: ['agents'] },
   { name: 'a', lifecycle: 'active', declared_author: 'Ada', version: '1', installed_in: [] },
-  { name: 'c', lifecycle: 'deprecated', declared_author: 'Ada', library: 'tools', version: '1', installed_in: [] }
+  { name: 'c', lifecycle: 'deprecated', declared_author: 'Ada', bundle: 'tools', version: '1', installed_in: [] }
 ] as RegistrySkill[]
 describe('UX-A', () => {
   it('wraps sidebar footer labels', () => {
@@ -34,7 +34,7 @@ describe('UX-A', () => {
   })
   it('shortens shared harness labels', () => {
     expect(brandFor('agents').label).toBe('General agents')
-    expect(brandIconItems(['agents'])[0]?.description).toMatch(/^Codex, Grok Build, OpenCode, Pi\. Also read by .*Gemini CLI.*\(checked 2026-12-04\)\.$/)
+    expect(brandIconItems(['agents'])[0]?.description).toMatch(/^Codex, Grok Build, OpenCode, Pi\. Also read by GitHub Copilot and Gemini CLI .*\(checked 2026-12-15\).*Pitbox does not test them\.$/)
   })
   it('keeps reader height stable', () => {
     expect(source('components/skills/SkillReaderDialog.vue')).toContain('h-[calc(100dvh-2rem)]')
@@ -48,7 +48,7 @@ describe('UX-A', () => {
     expect(viewer).toContain('toggleFolder(row.path)')
   })
   it('filters all five columns through shared facets', () => {
-    const facets = { areas: [], tags: [], lifecycle: '', installed: '', columns: { lifecycle: ['active', 'inbox'], author: ['Ada'], library: ['No Bundle'], version: ['1'], installations: ['None'] } }
+    const facets = { areas: [], tags: [], lifecycle: '', installed: '', columns: { lifecycle: ['active', 'inbox'], author: ['Ada'], bundle: ['No Bundle'], version: ['1'], installations: ['None'] } }
     expect(filterSkills(rows, null, facets).map(row => row.name)).toEqual(['a'])
     expect(columnValues(rows, 'author')).toEqual(['Ada', 'Zed'])
   })
@@ -56,7 +56,7 @@ describe('UX-A', () => {
     expect(sortSkills(rows, { column: 'author', direction: 'asc' }).map(row => row.name)).toEqual(['a', 'c', 'b'])
     expect(sortSkills(rows, { column: 'version', direction: 'desc' })[0]?.name).toBe('b')
     expect(skillSections(rows, 'lifecycle').map(group => [group.name, group.skills.length])).toEqual([['Active', 1], ['Inbox', 1], ['Retired', 1]])
-    expect(skillSections(rows, 'library').find(group => group.name === 'tools')?.skills).toHaveLength(2)
+    expect(skillSections(rows, 'bundle').find(group => group.name === 'tools')?.skills).toHaveLength(2)
     expect(source('components/skills/SkillTable.vue')).toContain('SkillColumnMenu')
     expect(source('components/skills/SkillColumnMenu.vue')).toContain('Group by this column')
   })
@@ -70,6 +70,8 @@ it('renders all footer labels in the real app layout', async () => {
   for (const name of ['NuxtLink', 'UButton', 'UIcon', 'UPopover', 'UTooltip', 'UModal', 'UColorModeButton', 'UBadge', 'USelect']) app.component(name, stub)
   const html = await renderToString(app)
   for (const label of ['Guide and legend', 'Connect agents', 'Local workspace \u00b7 Private by default']) expect(html).toContain(label)
+  // Plan 0.1.1: the app itself carries its alpha status as a badge.
+  expect(html).toMatch(/data-testid="app-alpha"[^>]*>[\s\S]*?Alpha/)
 })
 it('column controls emit shared facet updates, sorting and grouping', async () => {
   vi.stubGlobal('computed', computed)

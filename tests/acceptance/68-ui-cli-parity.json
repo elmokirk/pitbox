@@ -1,0 +1,62 @@
+{
+  "description": "Plan 0.1.1 AC-G2: the CLI routes behind UI write intents. An intent can use several routes.",
+  "schema": {
+    "ui_action": "ActionIntent kind from ui/shared/types/pitbox.ts",
+    "cli": "Pitbox command line without options, for example pitbox deactivate <name>"
+  },
+  "pipeline": ["actions/preview.post.ts", "actions/execute.post.ts"],
+  "display": {
+    "partial_folder_coverage": {
+      "cli": "pitbox harness audit",
+      "ui": "installationState",
+      "fixture": "tests/fixtures/68-states.json#coverage_cases"
+    }
+  },
+  "read_only": [
+    {
+      "route": "agents/probe.post.ts",
+      "reason": "Starts the MCP server once to test an agent connection. It changes no workspace, agent folder or setting."
+    }
+  ],
+  "direct": [
+    {
+      "route": "ingest/upload.post.ts",
+      "cli": "pitbox ingest-from <file>",
+      "reason": "The browser uploads into raw staging. The CLI can read the original local file directly."
+    },
+    {
+      "route": "operations/cancel.post.ts",
+      "cli": null,
+      "reason": "This control stops the UI's own running operation. In a terminal, Ctrl+C interrupts a running CLI command."
+    }
+  ],
+  "rows": [
+    {"ui_action": "activate", "cli": "pitbox activate <name>"},
+    {"ui_action": "activateBatch", "cli": "pitbox activate"},
+    {"ui_action": "adopt", "cli": "pitbox adopt <name>"},
+    {"ui_action": "adoptAll", "cli": "pitbox adopt"},
+    {"ui_action": "adoptSelected", "cli": "pitbox adopt"},
+    {"ui_action": "deactivate", "cli": "pitbox deactivate <name>"},
+    {"ui_action": "deactivate", "cli": "pitbox deactivate-selected"},
+    {"ui_action": "edit", "cli": "pitbox edit <name>"},
+    {"ui_action": "editDescription", "cli": "pitbox edit <name>"},
+    {"ui_action": "editLabels", "cli": "pitbox provenance set"},
+    {"ui_action": "ingest", "cli": "pitbox ingest-from <source>"},
+    {"ui_action": "keepInstalled", "cli": "pitbox update <name>"},
+    {"ui_action": "manageInstall", "cli": "pitbox sync-all"},
+    {"ui_action": "manageRemove", "cli": "pitbox deactivate-selected"},
+    {"ui_action": "packCreate", "cli": "pitbox pack create <name>"},
+    {"ui_action": "packDelete", "cli": "pitbox pack delete <name>"},
+    {"ui_action": "packExport", "cli": "pitbox pack export <name>"},
+    {"ui_action": "packPublish", "cli": "pitbox pack publish <name>"},
+    {"ui_action": "packUpdate", "cli": "pitbox pack update <name>"},
+    {"ui_action": "remove", "cli": "pitbox remove <name>"},
+    {"ui_action": "replaceDivergent", "cli": "pitbox sync <name>"},
+    {"ui_action": "requestDecision", "cli": "pitbox requests approve <id>"},
+    {"ui_action": "requestDecision", "cli": "pitbox requests deny <id>"},
+    {"ui_action": "sync", "cli": "pitbox sync <name>"},
+    {"ui_action": "sync", "cli": "pitbox sync-all"},
+    {"ui_action": "unsync", "cli": "pitbox deactivate <name>"},
+    {"ui_action": "updateAll", "cli": "pitbox update"}
+  ]
+}

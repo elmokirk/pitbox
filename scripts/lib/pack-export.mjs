@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import YAML from 'yaml';
@@ -204,9 +205,9 @@ export function writePackExport(result,root,out,{replace=false}={}){
   try{
     for(const [relative,bytes] of result.files){const dest=path.join(temporary,relative);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.writeFileSync(dest,bytes);}
     packExportTarget(root,out,{replace});
-    if(fs.existsSync(target))replace?fs.rmSync(target,{recursive:true}):fs.rmdirSync(target);
+    if(fs.existsSync(target))replace?removePath(target,{recursive:true}):fs.rmdirSync(target);
     fs.renameSync(temporary,target);
-  }finally{if(fs.existsSync(temporary))fs.rmSync(temporary,{recursive:true,force:true});}
+  }finally{if(fs.existsSync(temporary))removePath(temporary,{recursive:true,force:true});}
   return target;
 }
 export function checkPackExport(result,out){

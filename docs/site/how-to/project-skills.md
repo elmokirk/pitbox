@@ -17,7 +17,7 @@ Try a Skill in one project before you make it global. `pitbox project` copies a 
 
 `codex`, `opencode`, `pi`, `cursor` and `grok-build` are accepted as `agents`, because they read `.agents/skills` in a project. Other targets, such as `hermes`, are refused with `unsupported-target`.
 
-## Install a Skill or a library into this project
+## Install a Skill or a whole Source into this project
 
 Run the command from anywhere inside the project. Without `--yes` nothing is written. The project is the Git top level of the current folder or of `--project-dir <dir>`. Without a Git repository it is that folder itself, never a folder above your home folder. A worktree counts as its own project. The settings binding `PITBOX_PROJECT` does not choose the install folder.
 
@@ -36,7 +36,7 @@ pitbox project install docx --yes --expect PLAN_REF --json
   pitbox project install docx --target claude-code
   ```
 
-- **A whole Source** (a Skill library) installs in one plan:
+- **A whole Source** installs in one plan:
 
   ```bash
   pitbox add mattpocock/skills
@@ -67,6 +67,8 @@ Every folder in the two project Skill folders gets one of four states:
 | `not-in-pitbox` | No workspace Skill has this name | `pitbox add <folder>` brings it into Pitbox with scan and review. After activation, `pitbox sync <name> --target <agent>` makes it global |
 | `invalid` | A link, a file or a folder without `SKILL.md` | Inspect it yourself. Pitbox never changes it |
 
+Text, JSON and brief output distinguish the project copy's content state from the workspace Skill's lifecycle. For example, `CURRENT ... (workspace OFF)` means the project still holds a matching copy. Use the printed `pitbox project remove` preview to review its removal.
+
 `--replace` previews the added, changed and removed files and backs the old copy up under `registry/_backups`. Without `--replace`, a differing copy is skipped (`skip-differs`) and the command exits 1.
 
 After you update a Skill in Pitbox, run `pitbox project status` in each project that uses it. Pitbox updates project copies one project at a time and keeps no list of projects.
@@ -79,8 +81,8 @@ pitbox project remove docx --json
 
 - Pitbox deletes only copies that match the workspace Skill exactly.
 - A copy that differs, or contains files Pitbox never writes, is skipped (`skip-differs`, exit 1). Review the preview, then use `--force`. The copy is backed up under `registry/_backups` first.
-- Folders without a workspace Skill of that name are left alone.
-- The workspace Skill always stays. To delete it everywhere, see [Remove a Skill](remove-a-skill.md).
+- For a project copy without a workspace Skill of that name, review removal with `--force`.
+- The workspace Skill always stays. To delete it from the workspace and the agent folders too, see [Remove a Skill](remove-a-skill.md).
 
 ## Ask your agent
 
@@ -89,8 +91,8 @@ With the operator Skill installed, you can tell the agent "install docx only in 
 ## Safety
 
 These checks run before anything is written:
-- The home folder, the Pitbox workspace and the package folder are refused as projects.
-- A project folder that is also a global install folder (for example through `CLAUDE_CONFIG_DIR`) is refused.
+- Use a local project outside the home folder itself, the Pitbox workspace and package, configured agent folders, and the home's `AppData` and `Library` folders.
+- `pitbox project status --project-dir <dir>` can list legacy project copies under the home's `AppData` or `Library` folders. Save these project copies and remove them by hand. For global Skill folders, use [`pitbox harness audit`](../reference/commands.md) to inspect installations.
 - Linked or junctioned Skill folders are refused.
 - Skills whose High findings were never accepted are refused.
 
@@ -107,4 +109,4 @@ Each apply checks the reviewed plan again. If the Skill or the project copy chan
 
 See [Project install is refused](../reference/troubleshooting.md#project-install-is-refused) for `targets-required`, `project-dir-invalid`, `unsupported-target`, `unsafe-path`, `skip-differs` and `plan-stale`.
 
-Related: [Sync Skills](sync-skills.md), [Install a Skill library](install-a-skill-library.md), [Install targets](install-targets.md), [Commands](../reference/commands.md), [Install with an agent](install-with-an-agent.md).
+Related: [Sync Skills](sync-skills.md), [Install a whole Source](install-a-whole-source.md), [Install targets](install-targets.md), [Commands](../reference/commands.md), [Install with an agent](install-with-an-agent.md).

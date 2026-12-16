@@ -168,6 +168,9 @@ it('distinguishes lock acquisition I/O errors from active writers and recovery c
   try{
     expect(acquireLock(file)).toMatchObject({locked:true,code:'lock-io',reason:expect.stringContaining('Permission denied')});
     fs.writeFileSync(file,'owner');
+    expect(acquireLock(file)).not.toHaveProperty('code');
+    const old=new Date(0);
+    fs.utimesSync(file,old,old);
     expect(acquireLock(file)).toMatchObject({locked:true,code:'lock-io'});
   }finally{spy.mockRestore();}
 });

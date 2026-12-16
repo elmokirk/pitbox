@@ -10,6 +10,7 @@ import { rejectedSkillItem, selectionDiagnostic } from '../../../scripts/lib/bat
 import { actionLockHint, skillSwapPending } from '../../../scripts/lib/concurrency.mjs'
 import { busyHints, currentOperationDetails, readOperationState } from '../../../scripts/lib/operations.mjs'
 import { redact } from '../../../scripts/lib/redact.mjs'
+import { withheldFindingNote } from '../../../scripts/lib/scan-report.mjs'
 import path from 'node:path'
 import { resolveWorkspace } from '../../../scripts/lib/workspace-root.mjs'
 import { fileURLToPath } from 'node:url'
@@ -25,6 +26,7 @@ import { parse as parseYaml } from 'yaml'
 import { bundleRelativePath } from '../../../scripts/lib/skill-files.mjs'
 import { importConflicts, type ImportConflicts } from '#shared/importConflicts'
 import { validSourceIds } from '#shared/types/adoption'
+import { rememberDisplayed, uiConfirmation } from './uiConfirmation'
 
 type CliDiagnostic = { message: string; code?: string; hint?: string; skill?: string; current_operation?: unknown }
 const retryHint = 'Retry the request. If it still fails, run pitbox doctor.'
@@ -61,9 +63,19 @@ function publicCliDiagnostic({ code = 'failed', message, hint, skill, current_op
   return { code, message: 'The CLI rejected the operation.', hint: retryHint }
 }
 
-function bad(statusCode: number, statusMessage: string, errors?: CliDiagnostic[], conflicts?: ImportConflicts, items?: unknown[]) {
+// A failed apply that already changed something keeps its way back (restore) and says so (partial).
+type Applied = { restore?: unknown[]; partial?: true }
+/** What a failed apply already changed: its restore steps, and whether part of it was applied. */
+export function appliedPart(payload: Pick<CliEnvelope, 'actions' | 'data'>, args: string[]): Applied {
+  const restore = Array.isArray(payload.data?.restore) && payload.data.restore.length ? { restore: payload.data.restore } : {}
+  return { ...restore, ...(args.includes('--yes') && payload.actions.length ? { partial: true as const } : {}) }
+}
+export const restoreField = (field: string) => /^(?:items\[\]\.)?restore\[\]\.(?:origin|backup|command)$/.test(field)
+export function bad(statusCode: number, statusMessage: string, errors?: CliDiagnostic[], conflicts?: ImportConflicts, items?: unknown[],
+  applied: Applied = {}) {
   return uiError(statusCode, 'request-failed', statusMessage, retryHint,
-    errors ? { errors: errors.map(publicCliDiagnostic), conflicts, items } : undefined, errors ? { errors } : undefined)
+    errors ? { errors: errors.map(publicCliDiagnostic), conflicts, items, ...applied } : undefined, errors ? { errors } : undefined,
+    restoreField)
 }
 const object = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v)
 const idPattern = /^[a-z0-9][a-z0-9-]{0,127}$/
@@ -143,14 +155,40 @@ function validBatchItems(value: unknown) {
 }
 
 // Only internal, fixed route builders call this; browser input is never an argv array.
-export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlockedScan = false, signal?: AbortSignal, activationReceipt?: (id: string) => void, activationNames?: string[]) {
+// `ui`: the request carried this launch's session secret. `remember: false`: an internal preview, never displayed.
+export type RunOptions = { ui?: boolean; remember?: boolean }
+export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlockedScan = false, signal?: AbortSignal,
+  activationReceipt?: (id: string) => void, activationNames?: string[], { ui = false, remember = true }: RunOptions = {}) {
   if (!WORKSPACE) throw bad(503, 'Workspace missing; start with pitbox ui from your workspace')
   assertExternalWorkspace(WORKSPACE, PACKAGE_ROOT)
   const operation = args[0]
   if (!operation) throw bad(500, 'Missing CLI operation')
   const command = operation + (['registry', 'harness', 'requests', 'pack', 'provenance'].includes(operation) ? ` ${args[1]}` : '')
   if (!ALLOWED_OPERATIONS.has(command) || !args.includes('--json')) throw bad(500, 'Unsupported CLI operation')
-  if (['adopt', 'ingest-from', 'update', 'sync', 'sync-all'].includes(command)) args = [...args.filter((arg, index) => arg !== '--severity' && args[index - 1] !== '--severity'), '--severity', 'low']
+  if (['adopt', 'ingest-from', 'update', 'sync', 'sync-all'].includes(command)) {
+    args = [...args.filter((arg, index) => arg !== '--severity' && args[index - 1] !== '--severity'), '--severity', 'low']
+  }
+  // The one-time `ui` confirmation (uiConfirmation.ts): findings need the displayed and still current plan.
+  const confirmation = await uiConfirmation(WORKSPACE, args, { ui, stdinNames: activationNames,
+    preview: preview => runSkillctl(preview, timeoutMs, true, signal, undefined, activationNames, { remember: false }) })
+  try {
+    const result = await spawnSkillctl(args, command, operation, timeoutMs, allowBlockedScan, signal, activationReceipt,
+      activationNames, confirmation?.env)
+    if (remember) rememberDisplayed(args, result.data?.plan_ref, activationNames)
+    return result
+  } finally { confirmation?.dispose() }
+}
+
+// Inherited confirmation variables are never passed on; only a token issued for this run is.
+function childEnv(confirmationEnv: Record<string, string> | undefined) {
+  const env: NodeJS.ProcessEnv = { ...process.env, PITBOX_ROOT: WORKSPACE, PITBOX_ACTOR: 'pitbox-ui', PITBOX_UI_BRIDGE: '1' }
+  delete env.PITBOX_CONFIRMATION
+  delete env.PITBOX_REQUEST_APPROVAL
+  return { ...env, ...confirmationEnv }
+}
+async function spawnSkillctl(args: string[], command: string, operation: string, timeoutMs: number, allowBlockedScan: boolean,
+  signal: AbortSignal | undefined, activationReceipt: ((id: string) => void) | undefined, activationNames: string[] | undefined,
+  confirmationEnv: Record<string, string> | undefined) {
   const externalSignal = signal
   const controller = new AbortController()
   const forwardAbort = () => controller.abort(bad(499, activationReceipt ? 'Activation request closed' : 'Comparison cancelled'))
@@ -165,7 +203,8 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
   return await new Promise<CliEnvelope>((resolve, reject) => {
     const chunks: Buffer[] = []
     let outBytes = 0, errBytes = 0, finished = false
-    const child = spawn(process.execPath, [cli, ...args], { cwd: WORKSPACE, env: { ...process.env, PITBOX_ROOT: WORKSPACE, PITBOX_ACTOR: 'pitbox-ui', PITBOX_UI_BRIDGE: '1' }, shell: false, windowsHide: true, stdio: [activationNames ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(activationReceipt ? ['ipc' as const] : [])] })
+    const child = spawn(process.execPath, [cli, ...args], { cwd: WORKSPACE, env: childEnv(confirmationEnv), shell: false, windowsHide: true,
+      stdio: [activationNames ? 'pipe' : 'ignore', 'pipe', 'pipe', ...(activationReceipt ? ['ipc' as const] : [])] })
     spawned = true
     if (activationNames && child.stdin) {
       child.stdin.on('error', () => {}) // The CLI reports failures if it exits before reading the selection.
@@ -293,7 +332,8 @@ export async function runSkillctl(args: string[], timeoutMs = 60000, allowBlocke
         const conflicts = command === 'ingest-from' && errors.some(error => ['all-collided', 'strict-collision', 'invalid-name'].includes(error.code || '')) ? importConflicts(payload.data?.conflicts) : undefined
         const stale = errors.some(error => error.code === 'plan-stale')
         const conflict = stale || /plan changed|changed meanwhile|revision|already decided|already approved|already denied/i.test(JSON.stringify(payload.errors))
-        finish(bad(conflict ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors, conflicts, stale ? items : undefined)); return
+        finish(bad(conflict ? 409 : 422, 'CLI rejected the operation; refresh and preview again', errors, conflicts,
+          stale ? items : undefined, appliedPart(payload, args))); return
       }
       finish(undefined, command === 'requests list' || command === 'requests show' ? { ...payload, data: redact(payload.data, { root: WORKSPACE }) } : payload)
     })
@@ -590,7 +630,7 @@ export async function skillScan(skill: RegistrySkill): Promise<SkillScan> {
     const scan = {
       summary: { high: summary.high || 0, medium: summary.medium || 0, low: summary.low || 0 },
       findings: findings.slice(0, MAX_DETAIL_FINDINGS).map((finding: { severity: 'high' | 'medium' | 'low'; rule: string; file: string; line: number; excerpt: string }) => ({
-        severity: finding.severity, rule: finding.rule, message: redactPaths(finding.excerpt).slice(0, 400), file: `${skill.path}/${finding.file}`, line: finding.line
+        severity: finding.severity, rule: finding.rule, message: finding.excerpt === undefined ? withheldFindingNote : redactPaths(finding.excerpt).slice(0, 400), file: `${skill.path}/${finding.file}`, line: finding.line
       }))
     }
     return findings.length > MAX_DETAIL_FINDINGS ? { ...scan, truncated: true } : scan
@@ -752,7 +792,7 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
     args = ['activate', i.name]
   }
   else if (kind === 'activateBatch') {
-    const hint = 'Select Skill names, one library, or the whole Inbox.'
+    const hint = 'Select Skill names or the whole Inbox.'
     if (exact(i, ['kind', 'names'], ['acceptFindings'])) {
       if (!Array.isArray(i.names)) throw uiError(400, 'invalid-selection', `Invalid Skill list ${actionValue(i.names)}`, hint)
       if (i.acceptFindings !== undefined && i.acceptFindings !== true) throw uiError(400, 'invalid-selection', 'Invalid findings acceptance', hint)
@@ -764,9 +804,6 @@ export async function actionArgs(input: unknown): Promise<{ intent: ActionIntent
         seen.add(name)
       }
       args = ['activate', '--selection-stdin', ...(i.acceptFindings ? ['--accept-findings'] : [])]
-    } else if (exact(i, ['kind', 'library'])) {
-      if (!isSkillName(i.library)) throw uiError(400, 'invalid-selection', `Invalid library ${actionValue(i.library)}`, hint)
-      args = ['activate', '--library', i.library]
     } else if (exact(i, ['kind', 'inbox'])) {
       if (i.inbox !== 'all') throw uiError(400, 'invalid-selection', `Invalid Inbox selection ${actionValue(i.inbox)}`, hint)
       args = ['activate', '--clean-inbox']
@@ -865,7 +902,8 @@ export function scanForView(scan: any, limit = MAX_DETAIL_FINDINGS): SkillScan |
   if (!object(scan) || !object(scan.summary) || !Array.isArray(scan.findings)) return undefined
   return {
     summary: { high: scan.summary.high || 0, medium: scan.summary.medium || 0, low: scan.summary.low || 0 },
-    findings: scan.findings.slice(0, limit).map((finding: any) => ({ severity: finding.severity, rule: finding.rule, file: finding.file, line: finding.line, message: redactPaths(String(finding.message || finding.excerpt || '')).slice(0, 400) })),
+    findings: scan.findings.slice(0, limit).map((finding: any) => ({ severity: finding.severity, rule: finding.rule, file: finding.file, line: finding.line,
+      message: finding.message || finding.excerpt ? redactPaths(String(finding.message || finding.excerpt)).slice(0, 400) : withheldFindingNote })),
     truncated: scan.findings.length > limit
   }
 }

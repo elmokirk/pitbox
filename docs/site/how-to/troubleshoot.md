@@ -68,7 +68,7 @@ The app shows the affected data, the reason, a recovery step and a stable error 
 
 | Error | Cause | Fix |
 |---|---|---|
-| `No Pitbox workspace found in this directory, its parents, the default workspace or ~/pitbox` (JSON error code `no-workspace`; the MCP server returns it as the tool-call error) | The command needs a workspace root, but no valid `PITBOX_ROOT`, marked parent folder, default workspace or marked `~/pitbox` was found. The marker is `product: pitbox` in `registry/skills.yaml`. The CLI never uses its own package folder as a workspace, and it writes nothing when it stops here. | Run `pitbox init <workspace path>` once: on an existing workspace it changes no Skills and makes it the default, so the CLI and your agents find it from any folder. `pitbox init [path]` also creates a new workspace. `PITBOX_ROOT` still overrides the default. `help` and `version` work anywhere. For an MCP client, set `PITBOX_ROOT` in the server entry: `pitbox connect <client>` registers the package's MCP server with your workspace in `PITBOX_ROOT`. If an older `pitbox` entry exists, connect reports a conflict and changes nothing; remove the old entry, then run connect again. A workspace without its own `registry/harnesses.yaml` or `libraries.yaml` uses the package defaults; a copy in the workspace takes precedence. |
+| `No Pitbox workspace found in this directory, its parents, the default workspace or ~/pitbox` (JSON error code `no-workspace`; the MCP server returns it as the tool-call error) | The command needs a workspace root, but no valid `PITBOX_ROOT`, marked parent folder, default workspace or marked `~/pitbox` was found. The marker is `product: pitbox` in `registry/skills.yaml`. The CLI never uses its own package folder as a workspace, and it writes nothing when it stops here. | Run `pitbox init <workspace path>` once: on an existing workspace it changes no Skills and makes it the default, so the CLI and your agents find it from any folder. `pitbox init [path]` also creates a new workspace. `PITBOX_ROOT` still overrides the default. `help` and `version` work anywhere. For an MCP client, set `PITBOX_ROOT` in the server entry: `pitbox connect <client>` registers the package's MCP server with your workspace in `PITBOX_ROOT`. If an older `pitbox` entry exists, connect reports a conflict and changes nothing; remove the old entry, then run connect again. A workspace without its own `registry/harnesses.yaml` uses the package default; a copy in the workspace takes precedence. |
 | `PITBOX_ROOT=<path> is not a Pitbox workspace` | An explicit override has no `product: pitbox` marker | Correct or unset `PITBOX_ROOT`, or run `pitbox init <path>` in a new or empty folder. The CLI, MCP and UI never fall back from an invalid override. |
 | `<path> is not empty` at `init` | The folder has files and is not a Pitbox workspace; `init` never mixes a workspace into existing files | Choose a new or empty folder. An existing workspace is reported as `already a workspace` and left unchanged. |
 | `init` warns `git-unavailable` | Git is not installed or not on `PATH`; the workspace was created without `.git` | Install Git, then run `git init` inside the workspace. |
@@ -107,7 +107,7 @@ to the actual Pitbox package folder, not its executable or your workspace:
 - Volta: `volta which pitbox` locates the actual executable behind the shim.
   Resolve its package location and choose the folder containing `package.json`
   and `scripts/mcp-server.mjs`.
-- pnpm: `pnpm root -g` prints the global modules folder. Inspect its `pitbox`
+- pnpm: `pnpm root -g` prints the global modules folder. Inspect its `@pitbox/cli`
   subfolder and resolve any link to the actual package folder.
 - Bun: `bun pm bin -g` prints the global executable folder. Follow the `pitbox`
   executable's link or launcher to its package and choose the folder containing
@@ -135,7 +135,7 @@ Restart the agent after setting `PITBOX_PACKAGE`. If the package moved, follow
 | `Another Pitbox action is running` | Another workspace write or registry build holds the workspace lock | Nothing was written. Wait for it to finish and retry. If no Pitbox command is running, retry after five minutes; a live process keeps its lock. |
 | `Invalid workspace Skill` in Compare, scoped audit or CLI diff | The selected governed Skill has missing or malformed metadata, invalid fields, or inconsistent mirrored fields in SKILL.md | Repair the selected Skill's `skill.yaml` and SKILL.md, run `pitbox validate`, then retry Compare or the same CLI command. Do not adopt an installed copy to bypass a broken governed Skill. |
 | Container cannot connect to host MCP | Stdio starts a subprocess in the client's own environment | Use a container-accessible checkout for local stdio. See [connect agents](./connect-agents.md). |
-| Approved request does not install a skill | Approving a lifecycle or sync request records the decision; the owner then runs the action | Run the request's printed next command after review, or open its follow-up review in the Inbox. |
+| Approved request did not install a Skill | The plan changed (`plan-stale`), a High finding is undecided, or the command failed; the request stays pending or lists `partial` | Run `pitbox requests show <id>`, fix the named cause, then approve again. |
 | `invalid request ID` / `request exceeds local detail limit` | Invalid ID or oversized private draft | Use an exact ID from `requests list`; review an oversized draft locally, not via an unrestricted browser response. |
 | `Pack plan changed` / `Pack store busy` | Concurrent edit or another Pack writer | Preview again after the other operation finishes; use its fresh `data.plan_ref`. |
 | `ingest-from` rejects changed Git commit or local archive | The source differs from the reviewed preview | Inspect the fresh source and its new preview; approval never authorizes arbitrary re-fetched content. If a multi-unit import partially failed, inspect Inbox and ledger before retrying. |
@@ -164,7 +164,6 @@ Restart the agent after setting `PITBOX_PACKAGE`. If the package moved, follow
 | `content-diverged` or `copy differs` | An installed reference, script, or SKILL.md differs from the registry bundle | Compare the whole installed directory with the source; update or reconcile it explicitly before re-syncing. |
 | `did not match their complete installable bundles` | The installer exited successfully but omitted or changed bundled files | Inspect the installed directory and batch receipt, resolve the incomplete copy, then resume the run. |
 | `did not match its complete installable bundle` right after a successful install while a legacy folder exists | The legacy folder only aliases the managed destination (junction or symlink, such as `~/.opencode` to `~/.agents`), so its files were counted as a second copy | Legacy locations whose real path equals, or lies inside, a managed destination are ignored as aliases of the same storage. Update Pitbox and preview again; a real separate legacy copy still needs the manual review below. |
-| `library-conflicts` during install | One or more members already have different, invalid or legacy-only copies | Read `warnings[]` and inspect each existing copy; safe missing members may already have installed. |
 | `Unknown batch ID` | The local checkout has no matching receipt | Run `pitbox sync-all --json` for a new plan or use a run ID from this checkout. |
 | `--max-batches requires a positive whole number` | The requested execution bound is missing or invalid | Pass an integer such as `--max-batches 1`; inspect the run ID before resuming. |
 | `Batch plan changed` | Skill source, version, targets, or requested install mode differ from the saved run | Review a fresh preview and start a new `sync-all` run. |
@@ -199,19 +198,20 @@ A divergent selected copy blocks ordinary sync and removal. Compare the copies b
 
 | Error | Cause | Fix |
 |---|---|---|
-| `invalid library <x>` | The legacy `library` field must be `null` or a real Bundle root | Set `library: null` (a category is not a Bundle) |
+| `invalid bundle <x>` | The `bundle` field must be `null` or a Bundle root name | Set `bundle: null` (a category is not a Bundle) |
+| `doctor` warns `N manifest(s) still carry the 0.1.0 key for bundle` | The workspace was created by Pitbox 0.1.0 | Nothing to do: reads already report `bundle`, and Pitbox rewrites each manifest the next time it changes it. |
 | `duplicate <name>` at validate | Partially imported directory (old bug) | Delete the dir + `pitbox registry build --yes` |
-| `Choose exactly one provenance scope` | A name and `--all`/`--library`/`--group` were combined | Select one scope and inspect `provenance set ... --json` before applying. |
+| `Choose exactly one provenance scope` | A name and `--all`/`--group` were combined | Select one scope and inspect `provenance set ... --json` before applying. |
 | `behavior changed without version bump` | SKILL.md changed without version bump | `pitbox update <skill> --bump patch` or manually bump `version:` in `skill.yaml` + SKILL.md |
 | `registry check` fails after updating Pitbox | The registry hashes became line-ending neutral (fingerprint version 4). `validate` skips older fingerprints, so it does not report this | Run `pitbox registry build --yes` once to migrate the registry |
 | `live backup preserved at` during update | Installing and then restoring a prepared replacement both failed | Stop further updates. Preserve that backup and inspect the live path before manually recovering the old tree; do not delete the backup. |
 | Update snapshots use more local disk | Automatic snapshot pruning is disabled to protect recovery points | Review `private/updates/` yourself before removing old copies; no command deletes them on your behalf. |
 | `Cannot safely copy a linked file` | An update or recovery source contains a symlink that would otherwise be dropped | Resolve the link explicitly before retrying; the live Skill is left intact. |
 | Update decision required | A non-interactive update reached a conflict without approval | Preview with `update <name> --json`; run in a terminal to choose or pass `--yes` to accept the printed recommendation. |
-| `Harness-copy replacement requires --expect` | A `workspace-newer` or `direction-unknown` warning requires approval of the reviewed replacement | Review both paths and the short SKILL.md diff, then run the printed `--yes --expect` command. Missing or equal installed versions cannot prove freshness. |
+| `Harness-copy replacement requires --expect` | A `workspace-newer` or `content-diverged` warning requires approval of the reviewed replacement | Review both paths and the short SKILL.md diff, then run the printed `--yes --expect` command. Missing or equal installed versions cannot prove freshness. |
 | `Snapshot restore requires --expect` / `Plan changed or --expect missing` | Restore approval is absent or differs from the selected snapshot or current Skill tree | Preview `update <name> --restore-snapshot --json` again and use its `data.plan_ref` with `--yes --expect`. Keep any reviewed `--force` or scan flags; `--force` never bypasses a reference mismatch. |
 | `schema mirror mismatch` | `metadata.pitbox_schema_version` in SKILL.md differs from `schema_version` in skill.yaml or is missing | Run `pitbox metadata-sync <skill> --yes` |
-| `legacy Pitbox metadata keys` | SKILL.md still uses older Pitbox metadata keys | Preview with `pitbox metadata-sync --all`, then run `pitbox metadata-sync --all --yes` once |
+| `legacy Pitbox metadata keys` | SKILL.md still uses older Pitbox metadata keys | Preview with `pitbox metadata-sync --all --json`, then run `pitbox metadata-sync --all --yes` once |
 | Trigger-audit finds many conflicts | Descriptions share task words; broad or repeated descriptions can raise overlap | Read `data.conflicts` and `data.suggestions` in `--json` output. Compare complete instructions before editing; overlap is not a measured agent error. |
 | Duplicate audit flags a shared source | Several Skills come from the same upstream repository/ref | Treat it as a source grouping, not proof of duplicate content; compare each Skill before any lifecycle change. |
 | Duplicate audit reports `unscanned` | A linked or unreadable reference cannot be compared without following it | Review the affected Skill locally; absence from exact candidates does not clear it. |
@@ -233,8 +233,8 @@ own folders when named explicitly. See [Compare Skill copies](../reference/diff.
 
 | Symptom | Cause | Next step |
 |---|---|---|
-| `scan-high` | Current bytes have an unaccepted High finding. Activation and installation are blocked. Strict intake and update can also stop before writing. | Review the named file and line, resolve the finding, then preview again. A blocked strict preview prints escaped excerpts before `BLOCK`, without `WARN` or totals. At intake or with `pitbox activate your-skill --accept-findings`, accept only after explicitly reviewing the flagged bytes. For a whole Source, `add <owner>/<repo> --install <agent>` skips the flagged Skills and exits 1; see [Install a Skill library](install-a-skill-library.md#when-a-skill-has-high-findings). Agents ask you once before adding `--accept-findings`. |
-| `Nothing to apply: N blocked by High findings` | Every Skill of the Source has a High finding, so the preview offers no plan reference. | Read the findings, decide, then preview again with `--accept-findings`, or leave the Skills in the Inbox. |
+| `scan-high` | Current bytes have an unaccepted High finding. Activation and installation are blocked. Strict intake and update can also stop before writing. | Review the named file and line, resolve the finding, then preview again. A blocked strict preview prints escaped excerpts before `BLOCK`, without `WARN` or totals. At intake or with `pitbox activate your-skill --accept-findings`, run in a terminal, you accept only after reviewing the flagged bytes. For a whole Source, `add <owner>/<repo> --install <agent>` skips the flagged Skills and exits 1; see [Install a whole Source](install-a-whole-source.md#when-a-skill-has-high-findings). An agent hands you the command; it does not accept findings itself. |
+| `Nothing to apply: N blocked by High findings` | Every Skill of the Source has a High finding, so the preview offers no plan reference. | Read the findings and decide. To accept them, preview again with `--accept-findings` in a terminal and confirm there, or leave the Skills in the Inbox. |
 | `pitbox remove` is refused (`unmanaged-copy`, `unsafe-path`, `bundle-member`) | A copy differs from the workspace, a link or junction is in the folder, or the Skill is part of a Bundle. | See [Remove a Skill](remove-a-skill.md#what-pitbox-refuses). |
 | `scan-missing` / `scan-stale` before sync | `scan-missing`: the Skill was never scanned. `scan-stale`: a canonical Skill was edited or its metadata changed after the last scan. | Review changes, run `pitbox scan your-skill --json`, then preview sync again. `pitbox scan --all` records all current Skills. Strict scans with high findings record no hashes. |
 | A scan receipt exists but sync still blocks | A receipt is a local convenience marker in a private file, not tamper evidence; sync rescans current content for high findings regardless of the receipt. | Fix the finding and rescan. See [Security scan](../guide/security-scan.md) for rules and false-positive reports. |
@@ -249,13 +249,12 @@ own folders when named explicitly. See [Compare Skill copies](../reference/diff.
 |---|---|
 | `Scope or revision changed` / 409 | Refresh the affected view, inspect a new preview, and confirm only its new CLI plan. A previous `plan_ref` cannot be reused. |
 | Action returned a receipt but refresh failed | Read the per-skill actions/errors, refresh the affected view, and check the observed install/request/Pack state before further action. |
-| Activation returned `invalid-arguments` | Use either Skill names or `--library <id>`. Switches such as `--yes` and `--json` take no value. Run `pitbox help activate` for examples. |
-| Inbox library scope changed before activation | Run `pitbox activate --library <id> --json` again, inspect the current members, and confirm only the fresh plan. To retry individual Skills after a mixed receipt, use their names. |
+| Activation returned `invalid-arguments` | Use either Skill names, `--source <id>` or `--clean-inbox`. Switches such as `--yes` and `--json` take no value. Run `pitbox help activate` for examples. |
 | Inbox activation ran out of disk space | Free disk space, then preview the Skills still in Inbox before confirming activation again. If Pitbox could not save the final receipt, keep the apply result for the latest outcomes. |
 | Inbox activation returned mixed results | Check each receipt item and address its hint. Run `pitbox activate <name...> --json` with only the Skills that need attention, or reopen Inbox and select the remaining Skills. Confirm the fresh plan. See [batch activation](../guide/skill-lifecycle.md#activate-a-source-or-selection). |
 | Activation stopped before a Skill was attempted (`not-run`) | Check the batch receipt with `pitbox activate --status RUN_ID --json` when you have its run ID. Reopen Inbox, review the remaining Skills and confirm a fresh plan. |
 | Selected sync or deactivation ended with partial results | Inspect the receipt/run status in the [local workflows reference](../reference/local-workflows.md); resolve conflicts before any resume. There is no automatic rollback. |
-| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Proposal approval applies reviewed, scanned files: new Skills go to Inbox, existing Skills keep their lifecycle and installed copies stay unchanged. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle and sync approval records a decision only; review and run the action separately. See [Review agent requests](./review-agent-requests.md). |
+| Request decision unavailable | Inspect the complete, bounded draft first; an oversized or already-decided request needs local CLI review rather than another browser confirmation. Proposal approval applies reviewed, scanned files: new Skills go to Inbox, existing Skills keep their lifecycle and installed copies stay unchanged. High findings block unless reviewed with `--allow-findings <reason>`. Lifecycle, sync and remove approval applies the requested change in one reviewed step. See [Review agent requests](./review-agent-requests.md). |
 | Navigation opens but results still say Loading | A missing projection or manual Refresh is running a registry/audit scan. Wait for the view status; subsequent navigation reuses the snapshot. Use Refresh after changes made outside Pitbox. |
 
 ## Linux and macOS
@@ -385,8 +384,8 @@ JSON previews, results and conflict refusals include `data.conflicts`:
   "unit_count": 1,
   "name_count": 2,
   "items": [
-    {"unit_name": "your-library", "name": "first-member", "role": "member", "existing_name": "first-member"},
-    {"unit_name": "your-library", "name": "second-member", "role": "member", "existing_name": "second-member"}
+    {"unit_name": "your-bundle", "name": "first-member", "role": "member", "existing_name": "first-member"},
+    {"unit_name": "your-bundle", "name": "second-member", "role": "member", "existing_name": "second-member"}
   ],
   "omitted": 0
 }

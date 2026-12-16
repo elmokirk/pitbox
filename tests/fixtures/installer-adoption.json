@@ -1,0 +1,44 @@
+{
+  "description": "Captured on Windows with both real published installers. Files encode exact installed bytes as base64. Only the local paths were replaced.",
+  "name": "recorded-installer-skill",
+  "excludedSourcePaths": [
+    ".git/ignored.txt"
+  ],
+  "records": {
+    "1.7.4": {
+      "entry": {
+        "source": "<local-source>",
+        "sourceType": "local",
+        "sourceUrl": "<local-source>",
+        "skillFolderHash": "e01df112bb922090cffb70406bd1fb26dbfb8250e348c86f1223377e7240e18e",
+        "installedAt": "2026-12-15T15:23:04.710Z",
+        "updatedAt": "2026-12-15T15:23:04.710Z"
+      },
+      "files": {
+        "SKILL.md": "LS0tCm5hbWU6IHJlY29yZGVkLWluc3RhbGxlci1za2lsbApkZXNjcmlwdGlvbjogU3ludGhldGljIGxvY2FsIGluc3RhbGxlciBmaXh0dXJlLgotLS0KIyBGaXh0dXJlCg==",
+        "notes/A.md": "RGVsaWJlcmF0ZWx5IG1peGVkIHBhdGggb3JkZXJpbmcuCg==",
+        "notes/Guide Ä.md": "Rmlyc3QgbGluZS4KU2Vjb25kIGxpbmUuCg==",
+        "notes/lower.md": "TG93ZXJjYXNlIG5vdGVzLg0KVHdvIENSTEYgbGluZXMuDQo=",
+        "notes/nested/data.png": "iVBORw0KGgoADQr/"
+      }
+    },
+    "1.11.0": {
+      "entry": {
+        "installMode": "copy",
+        "installedAt": "2026-12-15T15:23:05.354Z",
+        "skillFolderHash": "5f931cc2c2433cd3f251314a5cf224ebd036d1bad62be8d65560eb83104f3457",
+        "source": "<local-source>",
+        "sourceType": "local",
+        "sourceUrl": "<local-source>",
+        "updatedAt": "2026-12-15T15:23:05.354Z"
+      },
+      "files": {
+        "SKILL.md": "LS0tCm5hbWU6IHJlY29yZGVkLWluc3RhbGxlci1za2lsbApkZXNjcmlwdGlvbjogU3ludGhldGljIGxvY2FsIGluc3RhbGxlciBmaXh0dXJlLgotLS0KIyBGaXh0dXJlCg==",
+        "notes/A.md": "RGVsaWJlcmF0ZWx5IG1peGVkIHBhdGggb3JkZXJpbmcuCg==",
+        "notes/Guide Ä.md": "Rmlyc3QgbGluZS4KU2Vjb25kIGxpbmUuCg==",
+        "notes/lower.md": "TG93ZXJjYXNlIG5vdGVzLg0KVHdvIENSTEYgbGluZXMuDQo=",
+        "notes/nested/data.png": "iVBORw0KGgoADQr/"
+      }
+    }
+  }
+}

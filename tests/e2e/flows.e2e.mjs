@@ -3,6 +3,7 @@ import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {afterEach,expect,it} from 'vitest';
 import {cli,isolatedCli,writeSkill} from '../fixtures/isolated-cli.mjs';
+import {commandArgv,createSandbox} from '../helpers/sandbox.mjs';
 
 const fixtures=[];
 afterEach(()=>{for(const fixture of fixtures.splice(0))fixture.cleanup();});
@@ -114,7 +115,7 @@ it('F7: MCP proposal, CLI diff and scan, reviewed approval applies uploaded file
 it('Docs staging flow: import, validate, activate, sync and inspect a local source',()=>{
   const f=fixture(),source=path.join(f.base,'source');writeSkill(source,'example-tool');
   f.apply(['ingest-from',source,'--rename','example-tool','--category','meta']);
-  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject({lifecycle:'inbox'});
+  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject({name:'example-tool',state:'inbox',servable:false});
   expect(fs.readFileSync(path.join(f.root,'skills/inbox/meta/example-tool/skill.yaml'),'utf8')).toMatch(/^lifecycle: inbox$/m);
   expect(f.run(['validate']).ok).toBe(true);
   f.apply(['activate','example-tool']);
@@ -125,14 +126,15 @@ it('Docs staging flow: import, validate, activate, sync and inspect a local sour
   expect(tool(f,'registry_status').skills.some(skill=>skill.name==='example-tool')).toBe(true);
   const waiting=path.join(f.base,'waiting');writeSkill(waiting,'waiting-tool');
   f.apply(['ingest-from',waiting,'--category','meta']);
-  const inbox = () => tool(f,'registry_status').skills.filter(skill=>skill.lifecycle==='inbox'&&skill.path?.split('/').length===4&&skill.path.startsWith('skills/inbox/')).length;
+  // Plan 0.1.1 E5: Inbox rows carry name and state only.
+  const inbox = () => tool(f,'registry_status').skills.filter(skill=>skill.state==='inbox').length;
   const before = inbox();
   expect(before).toBe(1);
   f.apply(['deactivate','example-tool','--require-plan']);
   const off = {name:'example-tool', lifecycle:'active', enabled:false};
   fs.writeFileSync(path.join(f.root,'registry/operations.jsonl'),'');
   expect(inbox()).toBe(before);
-  expect(tool(f,'skill_detail',{name:'example-tool'})).toMatchObject(off);
+  expect(tool(f,'skill_detail',{name:'example-tool'})).toEqual({name:'example-tool',state:'off',servable:false,note:expect.any(String)});
   expect(f.run(['status']).data.skills).toContainEqual(expect.objectContaining(off));
   const human = spawnSync(process.execPath,[cli,'status'],{cwd:f.base,env:f.env,encoding:'utf8',timeout:15000});
   expect(human.status,human.stderr).toBe(0);
@@ -147,3 +149,23 @@ it('Docs staging flow: import, validate, activate, sync and inspect a local sour
   f.apply(['sync','example-tool','--target','claude-code']);
   expect(tool(f,'skill_detail',{name:'example-tool'}).installed_in).toContain('claude-code');
 });
+
+it('RISK-GLM3-01 doctor guides a non-interactive preview and apply for a workspace without a commit',()=>{
+  const sb=createSandbox({name:'history-enable'});
+  try{
+    expect(sb.git(['symbolic-ref','HEAD','refs/heads/first-commit']).status).toBe(0);
+    sb.apply(['settings','set','preferences.history.auto_commit','false']);
+    const row=sb.run(['doctor']).warnings.find(warning=>warning.type==='history-auto-commit-off');
+    const command=row.hint.match(/pitbox settings set [^.]+\.[^.]+\.[^ ]+ true --check/)?.[0];
+    expect(command).toBe('pitbox settings set preferences.history.auto_commit true --check');
+    const preview=sb.exec(commandArgv(command).slice(1),{json:false});
+    expect(preview.status,preview.text).toBe(0);
+    expect(sb.run(['settings','show']).data.settings.preferences.history.auto_commit).toBe(false);
+    const next=preview.stdout.match(/^Next: (.*)$/m)?.[1];
+    expect(next).toContain('--yes --expect');
+    const result=sb.exec(commandArgv(next).slice(1),{json:false});
+    expect(result.status,result.text).toBe(0);
+    expect(result.stdout).toContain('Commit the workspace once with Git');
+    expect(sb.run(['settings','show']).data.settings.preferences.history.auto_commit).toBe(true);
+  }finally{sb.cleanup();}
+},120000);

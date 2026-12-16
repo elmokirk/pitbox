@@ -10,3 +10,7 @@ export const PAGE_SIZE = 50
 export const ACTION_INTENT_HEADER = 'x-pitbox-action'
 export const CLEAN_INBOX_ACTION_LABEL = 'Activate all clean Inbox Skills'
 export const ACTION_SIZE_HINT = `Select fewer Skills, or use "${CLEAN_INBOX_ACTION_LABEL}" in the grouped Inbox view.`
+// Carries the per-launch UI session secret; only a request with it may confirm High findings.
+export const SESSION_HEADER = 'x-pitbox-session'
+// The URL fragment the launcher opens: #pitbox-session=<64 hex>.
+export const SESSION_FRAGMENT_RE = /(?:^#|&)pitbox-session=([0-9a-f]{64})(?:&|$)/

@@ -18,7 +18,7 @@ export function partialSyncFixture(fixture) {
     ));
     fs.writeFileSync(path.join(directory, 'skill.yaml'), [
       'schema_version: 1', 'name: ' + name, 'version: 1.0.0', 'author: example', 'category: meta',
-      'library: null', 'lifecycle: active', 'publication: private', 'artifact_type: skill',
+      'bundle: null', 'lifecycle: active', 'publication: private', 'artifact_type: skill',
       'runtime_scope: portable', 'privacy: { personal_context: false, personal_workflow: false, personal_dependencies: false }',
       'customization: { supported: false }', 'dependencies: []', 'targets: [claude-code]', ''
     ].join('\n'));

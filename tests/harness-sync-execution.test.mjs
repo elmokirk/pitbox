@@ -40,8 +40,9 @@ describe('approved harness alignment',()=>{
        fs.writeFileSync(path.join(workspace,'skills','active','meta','sample-helper','reference.md'),'required reference');
        const incomplete=spawnSync(process.execPath,[cli,'sync','sample-helper','--target','codex','--yes','--json'],{encoding:'utf8',env:{...env,PITBOX_TEST_OMIT_ASSET:'sample-helper'},timeout:10000});
        expect(incomplete.status).not.toBe(0);
-       expect(JSON.parse(incomplete.stdout).errors[0].message).toContain('complete installable bundle');
-       expect(fs.existsSync(path.join(helper,'SKILL.md'))).toBe(true);
+       expect(JSON.parse(incomplete.stdout).errors[0].message).toContain('did not copy the reviewed bytes');
+       // A failed install leaves no partial copy behind (plan 0.1.1 B1).
+       expect(fs.existsSync(path.join(helper,'SKILL.md'))).toBe(false);
     }finally{fs.rmSync(workspace,{recursive:true,force:true});fs.rmSync(tools,{recursive:true,force:true});}
   },30000);
 });

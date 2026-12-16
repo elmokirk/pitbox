@@ -6,8 +6,8 @@ import {fileURLToPath} from 'node:url';
 const read=relative=>fs.readFileSync(new URL('../'+relative,import.meta.url),'utf8');
 describe('security scan documentation',()=>{
   it('explains preview findings and hand-edit warnings when adding your own Skills',()=>{
-    // The concise Quickstart uses prose instead of a second recap list.
-    const quickstart=read('README.md').split('## Next: add your own Skills\n')[1].split('\n## ')[0];
+    // The Getting Started quickstart carries the scan guidance (README word budget, plan 0.1.1 AC-H3).
+    const quickstart=read('docs/site/getting-started/quickstart.md');
     expect(quickstart).toContain('Scan findings appear in the preview.');
     expect(quickstart).toContain('After reviewing a hand edit, `pitbox scan <skill>` clears its changed-content warning');
     expect(quickstart).toContain('it does not approve the edit for you');
@@ -17,7 +17,7 @@ describe('security scan documentation',()=>{
     const help=command=>spawnSync(process.execPath,[fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url)),command,'--help'],{cwd:fileURLToPath(new URL('..',import.meta.url)),encoding:'utf8'});
     const scan=help('scan'),sync=help('sync');
     expect(scan.stdout.replace(/\s+/g,' ')).toContain('[--severity high|medium|low] [--sort severity|name|path]');
-    for(const [group,sub] of [['harness','sync'],['library','install'],['pack','export']])expect(help(group).stdout).toContain(`${group} ${sub} only: Scan output:`);
+    for(const [group,sub] of [['harness','sync'],['pack','export']])expect(help(group).stdout).toContain(`${group} ${sub} only: Scan output:`);
     expect(scan.status).toBe(0);expect(sync.status).toBe(0);
     expect(scan.stdout.replace(/\s+/g,' ')).toMatch(/--strict blocks high findings.*records no hashes/);
     expect(scan.stdout).not.toContain('stale scan receipts before sync');

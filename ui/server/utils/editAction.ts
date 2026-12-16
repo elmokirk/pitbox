@@ -2,16 +2,18 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { bundleRelativePath } from '../../../scripts/lib/skill-files.mjs'
 import { assertUnlinkedPath } from '../../../scripts/lib/copy-diff.mjs'
+import { removePath } from '../../../scripts/lib/fs-safe.mjs'
 import { editText } from '../../../scripts/commands/edit.mjs'
-import { actionArgs, runSkillctl, WORKSPACE } from './pitbox'
+import { actionArgs, runSkillctl, WORKSPACE, type RunOptions } from './pitbox'
 
 // Temporary proposal bytes are never ingestion sources. A fresh file per call is
 // deleted even when the CLI rejects a stale plan or a security finding.
-export async function runAction(input: unknown, suffix: string[], timeout: number) {
+export async function runAction(input: unknown, suffix: string[], timeout: number, options: RunOptions = {}) {
   const built = await actionArgs(input)
   const { intent, args } = built
-  if (intent.kind !== 'edit') return { ...built, result: await runSkillctl([...args, ...suffix], timeout, intent.kind === 'editDescription', undefined, undefined,
-    intent.kind === 'activateBatch' && 'names' in intent ? intent.names : undefined) }
+  if (intent.kind !== 'edit') return { ...built, result: await runSkillctl([...args, ...suffix], timeout,
+    intent.kind === 'editDescription', undefined, undefined,
+    intent.kind === 'activateBatch' && 'names' in intent ? intent.names : undefined, options) }
   let temporary: string | undefined
   try {
     bundleRelativePath(intent.file)
@@ -23,6 +25,7 @@ export async function runAction(input: unknown, suffix: string[], timeout: numbe
     temporary = await fs.mkdtemp(path.join(base, 'content-'))
     const file = path.join(temporary, 'content.txt')
     await fs.writeFile(file, intent.content, { flag: 'wx', mode: 0o600 })
-    return { ...built, result: await runSkillctl([...args, '--content-file', file, ...suffix], timeout, true) }
-  } finally { if (temporary) await fs.rm(temporary, { recursive: true, force: true }) }
+    const result = await runSkillctl([...args, '--content-file', file, ...suffix], timeout, true, undefined, undefined, undefined, options)
+    return { ...built, result }
+  } finally { if (temporary) removePath(temporary, { recursive: true, force: true }) }
 }

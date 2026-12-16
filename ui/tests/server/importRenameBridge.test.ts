@@ -13,7 +13,7 @@ let owner: ReturnType<typeof createProcessOwner>
 let root: string
 let body: any
 const event: any = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } }
-const conflicts = { unit_count: 1, name_count: 1, items: [{ unit_name: 'new-library', name: 'existing-tool', role: 'member', existing_name: 'existing-tool' }], omitted: 0 }
+const conflicts = { unit_count: 1, name_count: 1, items: [{ unit_name: 'new-bundle', name: 'existing-tool', role: 'member', existing_name: 'existing-tool' }], omitted: 0 }
 beforeEach(() => {
   owner = createProcessOwner()
   vi.resetModules()

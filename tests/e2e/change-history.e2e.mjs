@@ -32,7 +32,7 @@ it('previews and migrates legacy metadata without invalidating old installed cop
   fs.cpSync(record.dir,installed,{recursive:true});
   const validate=f.run(['validate']);
   expect(validate.ok).toBe(true);
-  expect(JSON.stringify(validate.warnings)).toContain('legacy Pitbox metadata keys; run `pitbox metadata-sync --all --yes`');
+  expect(JSON.stringify(validate.warnings)).toContain('legacy Pitbox metadata keys. Preview with `pitbox metadata-sync legacy-history --json`');
   const preview=f.run(['metadata-sync','--all']);
   expect(preview.plan).toContainEqual(expect.objectContaining({type:'mirror',target:name,legacy_keys:['schema_version','created_at']}));
   expect(fs.readFileSync(record.skillPath,'utf8')).toBe(legacy);
@@ -73,7 +73,11 @@ it('records CLI, UI bridge and MCP attribution; approval and adopt retain their 
   expect(entries.map(entry=>entry.actor)).toEqual(expect.arrayContaining(['cli','pitbox-ui','mcp:claude-code','mcp:pitbox-ui','unknown (before v0.1)']));
   f.run(['registry','report']);
   const [detail]=f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'proposed-history'}}}]);
-  expect(JSON.parse(detail.result.content[0].text)).toMatchObject({updated:expect.any(String),updated_by:'mcp:claude-code',actor_note:'reported by the client'});
+  // Plan 0.1.1 E5: the proposal lands in the Inbox, so MCP shows name and state only; the attribution is in the manifest.
+  expect(JSON.parse(detail.result.content[0].text)).toMatchObject({name:'proposed-history',state:'inbox',servable:false});
+  const proposedManifest=fs.readdirSync(path.join(f.root,'skills/inbox'),{recursive:true}).map(String)
+    .find(rel=>rel.replaceAll('\\','/').endsWith('proposed-history/skill.yaml'));
+  expect(fs.readFileSync(path.join(f.root,'skills/inbox',proposedManifest),'utf8')).toMatch(/updated_by: mcp:claude-code/);
 },60000);
 
 it('Pack export preserves stronger manifest privacy and re-imports successfully',()=>{
@@ -127,9 +131,11 @@ it('upstream update and snapshot restore record new changes without editing the 
 },60000);
 
 it('stateless MCP labels come from each request and never inherit a previous client',()=>{
-  const f=fixture(),version={'io.modelcontextprotocol/protocolVersion':'2026-07-28'};
+  const f=fixture(),version={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}};
   const replies=f.mcp([{method:'initialize',params:{clientInfo:{name:'earlier-client'}}},
-    ...[{...version,'io.modelcontextprotocol/clientInfo':{name:'stateless-client'}},version,{...version,clientInfo:{name:'pitbox-ui'}}].map(meta=>({method:'tools/call',params:{name:'lifecycle_request',_meta:meta,arguments:{skill:'pitbox',action:'activate'}}}))]);
+    ...[{...version,'io.modelcontextprotocol/clientInfo':{name:'stateless-client',version:'1'}},version,{
+      ...version,'io.modelcontextprotocol/clientInfo':{name:'pitbox-ui',version:'1'}
+    }].map(meta=>({method:'tools/call',params:{name:'lifecycle_request',_meta:meta,arguments:{skill:'pitbox',action:'deactivate'}}}))]);
   const actors=replies.slice(1).map(reply=>{
     const queued=JSON.parse(reply.result.content[0].text);expect(queued.queued).toBe(true);
     return JSON.parse(fs.readFileSync(path.join(f.root,'registry/_requests',queued.request_id+'.json'),'utf8')).actor;

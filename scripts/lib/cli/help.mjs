@@ -14,15 +14,15 @@ export const COMMAND_TIERS={
   edit:'advanced',
   ui:'advanced',
   init:'stable','ingest-from':'stable',validate:'stable',sync:'stable',status:'stable',doctor:'stable',
-  add:'stable',remove:'stable',project:'advanced',
+  add:'stable',remove:'stable',restore:'stable',inbox:'stable',project:'advanced',
   scan:'advanced',
   lab:'experimental',
-  activate:'advanced',adopt:'advanced',audit:'advanced',connect:'advanced',deactivate:'advanced',
-  'deactivate-selected':'advanced','diff':'advanced','duplicate-audit':'advanced',export:'advanced',
-  harness:'advanced',help:'advanced',library:'advanced','metadata-sync':'advanced',
+  activate:'advanced',adopt:'advanced',audit:'advanced',connect:'stable',deactivate:'advanced',
+  'deactivate-selected':'advanced','diff':'stable','duplicate-audit':'advanced',export:'advanced',
+  harness:'stable',help:'advanced','metadata-sync':'advanced',
   ops:'advanced',pack:'advanced',provenance:'advanced','publish-audit':'advanced',
   registry:'advanced',requests:'advanced',search:'advanced',settings:'advanced','skill-file':'advanced',
-  'skill-files':'advanced','sync-all':'advanced','trigger-audit':'advanced',update:'advanced',version:'advanced'
+  'skill-files':'advanced','sync-all':'advanced','trigger-audit':'advanced',update:'stable',version:'advanced'
 };
 
 // Routed but kept out of --help (not part of the public surface).
@@ -40,6 +40,7 @@ const HELP_SECTIONS={
     ['duplicate-audit','Review exact normalized content duplicates and shared sources'],
     ['trigger-audit','Find Skills whose descriptions and triggers overlap'],
     ['status','List governed skills with version and lifecycle (including staged Skills)'],
+    ['inbox','Review staged Skills and pending requests'],
     ['validate','Check workspace metadata'],
     ['scan <skill>|--all','Scan local Skill bytes and record hashes; never installs or executes'],
     ['harness audit','See installed skills and drift'],
@@ -57,21 +58,26 @@ const HELP_SECTIONS={
     ['sync [name]','Choose skills and harness targets in a terminal'],
     ['sync-all [--target id]','Preview/run a batch; --skills or --source scopes the Skills'],
     ['deactivate-selected --skills a,b','Turn off selected Skills (uninstall); --harness scopes folders; receipts support resume'],
-    ['activate <name>','Review activation for one or more names, or use --source <id>, --clean-inbox or --library <id> (legacy, Bundles from before v0.1)'],
+    ['activate <name>','Review activation for one or more names, or use --source <id> or --clean-inbox'],
     ['pack list|show|create|update|delete','Curate private explicit Pack members'],
-    ['pack export <name> --repo <owner>/<name> --out <dir>','Generate a self-contained Skills repository and Claude marketplace; --out is optional'],
+    ['pack export <name> --repo <owner>/<name> --out <dir>',
+      'Generate a self-contained Skills repository and Claude marketplace; --out is optional, --replace overwrites an earlier export '+
+        'after a backup'],
     ['pack publish <name> --repo <owner>/<name> [--public]','Publish a Pack as its own repository; private unless --public'],
     ['requests list','List pending agent requests and proposals'],
     ['requests show <id> [--diff]','Read full local draft; --diff compares proposed files with the workspace copy'],
-    ['requests approve|deny <id>','Approve applies a proposal or installs a requested Source after a reviewed plan; other kinds record the decision and name the command'],
+    ['requests approve|deny <id>',
+      'Approve shows the plan of the requested change and applies it in the same step; deny records the decision'],
     ['harness sync','Preview/align installed harness skills'],
     ['deactivate <name>','Uninstall and turn off the skill; it stays in the workspace'],
-    ['remove <name...>|--source <owner/repo>','Uninstall managed copies, delete the workspace folder and update affected Packs'],
-    ['project install <name...>|--source <owner/repo>','Copy reviewed Skills from the workspace into the current project (.claude/skills, .agents/skills)'],
+    ['remove <name...>|--source <owner/repo>',
+      'Back up, uninstall managed copies (--keep-installed keeps them), delete the workspace folder; prints the restore command'],
+    ['restore <backup> [--replace]',
+      'Put a backup that Pitbox printed back at its original path; --replace saves the current content first'],
+    ['project install <name...>|--source <owner/repo>',
+      'Copy active Skills from the workspace into the current project (.claude/skills, .agents/skills)'],
     ['project status','Check the Skills in the current project against the workspace'],
-    ['project remove <name...>','Delete project copies; the workspace Skills stay'],
-    ['library list','List Bundles (legacy, Bundles from before v0.1)'],
-    ['library install <id>','Scan and install Bundle members (legacy, Bundles from before v0.1)']
+    ['project remove <name...>','Delete project copies; the workspace Skills stay']
   ],
   'Inspect & maintain':[
     ['registry check','Verify generated registry'],
@@ -83,7 +89,7 @@ const HELP_SECTIONS={
     ['provenance list|set [name]','Inspect or set Skill provenance after review'],
     ['settings show|set <key> <value>','Inspect or change supported workspace preferences'],
     ['metadata-sync <name>|--all','Preview and synchronize manifest metadata'],
-    ['help [command]','Show command usage and behavior'],
+    ['help [command]|all','Show usage and behavior of one command; help all lists every command'],
     ['version','Print the installed Pitbox version'],
     ['connect <client>','Preview/register the Pitbox MCP server for claude-code, codex or opencode']
   ]
@@ -91,7 +97,7 @@ const HELP_SECTIONS={
 
 const HELP_DETAILS={
   registry:[
-    'pitbox registry build [--with-libraries] [--json]',
+    'pitbox registry build [--json]',
     'Review projection PLAN lines, then copy the final Next command with --yes --expect <plan_ref>. A successful redirected preview exits 0 without writes.',
     'pitbox registry check verifies freshness; registry report --all shows every installation row or JSON tag.'
   ],
@@ -102,8 +108,6 @@ const HELP_DETAILS={
     'pitbox activate <name...> --yes --expect <plan_ref>',
     'pitbox activate --source <source_id|owner/repo> --json',
     'pitbox activate --source <source_id|owner/repo> --yes --expect <plan_ref>',
-    'pitbox activate --library <id> --json   (legacy, Bundles from before v0.1)',
-    'pitbox activate --library <id> --yes --expect <plan_ref>   (legacy, Bundles from before v0.1)',
     'pitbox activate --clean-inbox --json',
     'pitbox activate --clean-inbox --yes --expect <plan_ref>',
     '--clean-inbox takes clean Inbox Skills of every Source; the preview prints one SOURCE line per Source and the plan reference binds that list.',
@@ -125,12 +129,7 @@ const HELP_DETAILS={
     '--skill reads one Skill without writing the global audit snapshot.',
     'pitbox harness sync [--target <harness>] [--skill <name>] [--strict|--no-strict] [--json] [--yes --expect <plan_ref>]',
     'Scan current Skills before aligning installations. Apply blocks unaccepted High findings; --strict also requires current scan receipts.',
-    '--no-strict overrides preferences.scan.strict. JSON previews and apply results include scan warnings.'
-  ],
-  library:[
-    'pitbox library install <id> [--strict|--no-strict] [--json] [--yes]   (legacy, Bundles from before v0.1)',
-    'Scan current members in the preview. Installation blocks unaccepted High findings. --strict also requires current scan receipts.',
-    'JSON previews and apply results include scan warnings. Existing divergent copies still need separate review.',
+    '--no-strict overrides preferences.scan.strict. JSON previews and apply results include scan warnings.',
     'Audit COVERAGE counts physical declared targets (shared agents counts once); DRIFT shows content or version differences.',
     'partial: installed in some declared targets; registry-only: no managed installation; ungoverned: not in the workspace.'
   ],
@@ -141,7 +140,8 @@ const HELP_DETAILS={
     'Review findings before ingest, adopt, update or proposal approval; the scan is a tripwire, not a sandbox.'
   ],
   pack:[
-    'pitbox pack export <name> --repo <owner>/<name> [--out <dir>] [--owner <name>] [--license <file>] [--copy-external] [--allow-findings <reason>] [--deny-terms <file>] [--check] [--json]',
+    'pitbox pack export <name> --repo <owner>/<name> [--out <dir>] [--replace] [--owner <name>] [--license <file>] [--copy-external] '+
+      '[--allow-findings <reason>] [--deny-terms <file>] [--check] [--json]',
     'In a TTY, omitted --repo or --out prompts for values, previews, then asks to apply. --json never prompts; without --out it writes a managed Pitbox folder outside the workspace.',
     'Preview an audited, scanned self-contained Pack. Apply to an empty outside directory with --yes --expect <plan_ref>.',
     'Own Skills are copied. External Skills stay pinned references unless --copy-external is given with a LICENSE; a Pack of only references is valid and installs through pitbox add <owner>/<repo>. The preview lists each member as copied or referenced with the reason. --check compares generated files without writing.',
@@ -159,7 +159,12 @@ const HELP_DETAILS={
     'A source without a root SKILL.md stages each Skill separately; all share one Source key (source_id). A root SKILL.md with nested Skills stages one Bundle.',
     '--install claude-code,agents reviews stage, activate and sync together; --install default uses enabled workspace targets. A value is required. Apply with --yes --expect <plan_ref>.',
     'Without --accept-findings, --install marks Skills with High findings will_skip: scan-high; they stay in the Inbox and a partial apply exits 1.',
-    '--accept-findings lists every High finding (rule, file, line) and, on the reviewed apply, records your acceptance for exactly these bytes. With --install it activates and installs the whole Source in one step. Ask the owner first.',
+    'One step: with exactly one Skill, an explicit --install target, no name conflict, no High or Medium finding and no '+
+      '--require-plan, add <source> --install <target> --yes plans and applies at once; otherwise it returns the preview with the '+
+        'reason and writes nothing. A given --expect is always checked.',
+    '--accept-findings lists every High finding (rule, file, line) and, on the reviewed apply, records your acceptance for exactly '+
+      'these bytes. It needs the owner\'s interactive confirmation (terminal prompt or UI); a non-interactive call fails with '+
+        'owner-confirmation-required and names the command in its hint.',
     'Activation and installation block unaccepted High findings. Success names the written workspace root and the agent folders it installed into.'
   ],
   provenance:[
@@ -242,7 +247,10 @@ const HELP_DETAILS={
     'Approval scans proposal files or the current sync-request Skill first. Approving a proposal writes its files into '+
       'the Skill (new Skills stage as inbox); a high scan finding blocks the apply unless --allow-findings records a reason. '+
       'An install-source request runs the reviewed add <source> --install <targets> plan on approval; High findings block until you approve with --accept-findings. '+
-      'Other kinds record the decision and the receipt names the command to run next; --strict also blocks missing/stale sync-request receipts.'
+      'Approving an activate, deactivate, sync, unsync or remove request shows the plan of that change and applies it in the same step; '+
+      'the request then reads completed: true, result: applied. Scripts apply with --yes --expect <plan_ref>. --strict also blocks '+
+        'missing/stale sync-request receipts.',
+    '--accept-findings and --allow-findings need the owner\'s interactive confirmation; see owner-confirmation-required.'
   ],
   diff:[
     'pitbox diff <name> --target <target> [--json]',
@@ -258,7 +266,7 @@ const HELP_DETAILS={
     'pitbox project install --source <owner/repo|GitHub URL|source-id> [--target <t>] [--json]',
     'pitbox project status [--project-dir <dir>] [--json]',
     'pitbox project remove <name...> [--target <t>] [--project-dir <dir>] [--force] [--json]',
-    'Copies reviewed Active Skills from the workspace into the project: Claude Code reads .claude/skills, '+
+    'Copies Active Skills from the workspace into the project: Claude Code reads .claude/skills, '+
       'Codex, OpenCode, Pi and Grok Build read .agents/skills (codex, opencode, pi and grok-build map to agents). '+
       'The project is the Git top level of the current folder or --project-dir, or that folder itself without Git. Without --target, existing agent folders, '+
       'CLAUDE.md or AGENTS.md decide. Preview first, then apply with --yes --expect <plan_ref>.',
@@ -266,12 +274,26 @@ const HELP_DETAILS={
       'under registry/_backups. Copies never contain skill.yaml. status reports current, differs, not-in-pitbox or invalid with the next command.'
   ],
   remove:[
-    'pitbox remove <name...> [--json]',
+    'pitbox remove <name...> [--keep-installed] [--json]',
     'pitbox remove --source <owner/repo|GitHub URL|source-id> [--json]',
     'Preview first, then apply with --yes --expect <plan_ref>. One plan uninstalls every managed copy, deletes the workspace folder '+
       'under skills/ and drops the Skills from Packs; an emptied Pack stays with a warning.',
-    'A Bundle member is removed with its Bundle root. Copies that differ from the workspace, links and junctions block the plan. '+
-      'Committed versions stay in Git history.'
+    'Each deleted folder is backed up first; the output names the backup and the restore command (data.restore[]). '+
+      '--keep-installed removes only the workspace Skill and leaves the agent copies. Project copies may remain.',
+    'A Bundle member is removed with its Bundle root. Copies that differ from the workspace, links and junctions block the plan.'
+  ],
+  restore:[
+    'pitbox restore <backup> [--replace] [--json] [--yes --expect <plan_ref>]',
+    'Puts the saved bytes of a backup that Pitbox printed back at their original path. Preview first, then apply.',
+    'If the original path holds other content, restore refuses and names --replace, which saves the current content first. A backup '+
+      'that fails its integrity check is refused.'
+  ],
+  settings:[
+    'pitbox settings show [--effective] [--json]',
+    'pitbox settings set <key> <value> [--check] [--json]',
+    'preferences.history.auto_commit (true for new workspaces): one Git commit per command that writes Skill bytes.',
+    'preferences.approval.high_findings: interactive (default) or agent; a project file may only restrict it.',
+    'preferences.integration.session_reminder: the short registry reminder at agent session start.'
   ],
   'deactivate-selected':[
     'pitbox deactivate-selected --skills <name,...> [--harness <target,...>] [--json]',
@@ -285,8 +307,11 @@ const HELP_DETAILS={
     'Installation blocks unaccepted High findings. --strict also checks for missing or changed scan hashes.'
   ],
   update:[
-    'Preview prints source path, changed files, a short SKILL.md diff and workspace-newer or direction-unknown warnings; every installed-copy apply requires --yes --expect <data.plan_ref>. Multiple divergent harness sources require review.',
-    'Use --from <installed-copy-folder> --no-sync to keep a reviewed installed copy without refreshing other copies. Lifecycle stays unchanged.',
+    'Preview prints source path, changed files, a short SKILL.md diff and workspace-newer or content-diverged warnings; '
+      +'every installed-copy apply requires --yes --expect <data.plan_ref>. When two agents hold different edits, '
+      +'keep one with --from <target id>.',
+    'Keep an edited installed copy with --from <target id> (claude-code, agents, ...) or --from <folder>; '
+      +'--no-sync leaves the other copies. Lifecycle stays unchanged.',
     'pitbox update <name> [--from <source>] [--check] [--json] [--yes --expect <plan_ref>]',
     '--check only reads: it runs on uncommitted changes and warns that the apply will refuse them.',
     'pitbox update <name> --restore-snapshot [--force] --json previews a snapshot and plan_ref; non-interactive restore requires --yes --expect <plan_ref>.',
@@ -297,7 +322,7 @@ const HELP_DETAILS={
     'Strict mode blocks High findings before the workspace update. Re-sync always blocks unaccepted High findings. --no-strict overrides the workspace setting.'
   ],
   search:[
-    'pitbox search <query> [--k N] [--all] [--library <id>] [--layer <layer>] [--json]',
+    'pitbox search <query> [--k N] [--all] [--layer <layer>] [--json]',
     '--all includes Inbox and retired Skills and lists every matching ungoverned installation.'
   ],
   'duplicate-audit':[
@@ -332,8 +357,11 @@ const HELP_DETAILS={
 
 export function printHelp(command,asJson=false){
   const scanHelp='Scan output: --severity high|medium|low (default high; includes levels above), --sort severity|name|path. JSON reports suppressed counts; gates still inspect all findings.';
-  if(['scan','adopt','ingest-from','add','update','sync','sync-all','harness','library','pack'].includes(command)&&!HELP_DETAILS[command].some(line=>line.endsWith(scanHelp)))HELP_DETAILS[command].push(({'harness':'harness sync only: ', 'library':'library install only: ', 'pack':'pack export only: '}[command]||'')+scanHelp);
-  const matches=([name])=>!command||name.split(/\s|\[/)[0]===command;
+  if(['scan','adopt','ingest-from','add','update','sync','sync-all','harness','pack'].includes(command)&&!HELP_DETAILS[command].some(line=>line.endsWith(scanHelp)))HELP_DETAILS[command].push(({'harness':'harness sync only: ', 'pack':'pack export only: '}[command]||'')+scanHelp);
+  // pitbox --help lists the stable commands; pitbox help all lists every command; pitbox help <command> one.
+  const all=command==='all';
+  const top=name=>name.split(/\s|\[/)[0];
+  const matches=([name])=>all||(command?top(name)===command:COMMAND_TIERS[top(name)]==='stable'||top(name)==='help');
   const sections=Object.entries(HELP_SECTIONS)
     .map(([group,commands])=>({group,commands:commands.filter(matches)}))
     .filter(section=>section.commands.length);
@@ -360,24 +388,29 @@ export function printHelp(command,asJson=false){
   };
   console.log('Pitbox  ·  the pit crew for your coding agents\n');
   console.log('Usage: pitbox <command> [options]\n');
-  console.log(wrap(`${harnessLabels.join(', ')}: global skill sync, plus project installs from your workspace (pitbox project)`,0));
-  console.log('');
-  console.log(wrap('General agents (~/.agents/skills) serves Codex, Grok Build, OpenCode and Pi together. Claude Code and available harness-own folders are separate targets.',0));
-  console.log('');
-  console.log(wrap('v0.1 uses --copy. Use --target agents for the shared group and deactivate <name> --harness agents to remove it together.',0));
+  console.log(wrap('Gives reviewed Skills a home you own and lets you carry them across coding agents: '+
+    `${harnessLabels.join(', ')}, globally or per project.`,0));
+  if(all){
+    console.log('');
+    console.log(wrap('General agents (~/.agents/skills) serves Codex, Grok Build, OpenCode and Pi together. Claude Code and available '+
+      'harness-own folders are separate targets.',0));
+  }
   for(const section of sections){
     console.log(`\n${section.group.toUpperCase()}\n`);
     for(const [syntax,text] of section.commands){
-      const tier=COMMAND_TIERS[syntax.split(/\s/)[0]];
-      const description=tier==='advanced'?text:`${tier[0].toUpperCase()+tier.slice(1)}: ${text}`;
+      const tier=COMMAND_TIERS[top(syntax)];
+      // The short help lists stable commands only, so it names the tier once instead of per row.
+      const description=tier==='advanced'||!command?text:`${tier[0].toUpperCase()+tier.slice(1)}: ${text}`;
       if(syntax.length>syntaxWidth)console.log(`${wrap(syntax,2)}\n${wrap(description,4)}`);
       else console.log(`  ${syntax.padEnd(syntaxWidth)}  ${wrap(description,syntaxWidth+4).trimStart()}`);
     }
   }
-  console.log('\nExamples:\n\n  pitbox search animation\n  pitbox sync <skill> --target agents\n  pitbox update gsap --check\n');
-  console.log(wrap('Use --brief for a compact JSON summary or --json for the structured envelope. Use --yes only after reviewing the plan.',0));
-  console.log('\nUnmarked commands are advanced.');
-  console.log(wrap('Tiers: Stable carries the compatibility promise; Advanced is supported but may change in any '+
+  if(all)console.log('\nExamples:\n\n  pitbox search animation\n  pitbox sync <skill> --target agents\n  pitbox update gsap --check');
+  console.log('');
+  console.log(wrap('Preview first, then apply with --yes --expect <plan_ref>. --brief prints one JSON line, --json the envelope.',0));
+  if(!command)console.log(wrap('These commands are stable. pitbox help all lists every command.',0));
+  if(command)console.log(wrap('Unmarked commands are advanced. Tiers: Stable carries the compatibility promise; Advanced is supported '+
+    'but may change in any '+
     'release; Experimental may change or be removed. See https://github.com/elmokirk/pitbox/blob/main/docs/site/reference/json-contract.md.',0));
   if(command&&HELP_DETAILS[command]){
     console.log('\nUsage and behavior:\n');

@@ -1,4 +1,6 @@
 import {expect,it} from 'vitest';
+import os from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {scanReport,scanDisplay,scanOptions,configureScanDisplay,cliScanDisplay,resetScanDisplay} from '../scripts/lib/scan-report.mjs';
 const findings=['low','medium','high'].map((severity,i)=>({type:'scan-finding',skill:'sample',severity,rule:severity,file:'SKILL.md',line:i+1,excerpt:'example'}));
 it('filters display only, counts hidden levels and separates sections',()=>{
@@ -38,8 +40,13 @@ it('resets display state between command invocations',()=>{
  expect(cliScanDisplay({findings}).findings).toHaveLength(3);
 });
 
-it.each(['harness sync','library install','pack export'])('configures nested scan route %s', async command => {
+it.each(['harness sync','pack export'])('configures nested scan route %s', async command => {
  const {execFileSync}=await import('node:child_process');
- let output='';try { output=execFileSync(process.execPath,['scripts/skillctl.mjs',...command.split(' '),'--severity','invalid','--json'],{encoding:'utf8',stdio:['ignore','pipe','pipe']}); } catch(error) { output=String(error.stdout)+String(error.stderr); }
+ const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
+ let output='';
+ try{
+   output=execFileSync(process.execPath,[cli,...command.split(' '),'--severity','invalid','--json'],
+     {cwd:os.tmpdir(),encoding:'utf8',stdio:['ignore','pipe','pipe']});
+ }catch(error){output=String(error.stdout)+String(error.stderr);}
  expect(output).toContain('--severity must be high|medium|low');
 });

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
+import {removePath} from '../scripts/lib/fs-safe.mjs';
 import {createWorkspaceFixture} from './fixtures/workspace.mjs';
 
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
@@ -17,12 +18,11 @@ function invoke(...args){
 }
 
 describe('read-only CLI JSON contract',()=>{
-  it('reports version, registry checks and library lists as envelopes',()=>{
+  it('reports version and registry checks as envelopes',()=>{
     expect(invoke('version').response.data.version).toBeTruthy();
     const registry=invoke('registry','check');
     expect(registry.status).not.toBe(0); // projections have not been built in the fixture
     expect(registry.response.errors.length).toBeGreaterThan(0);
-    expect(invoke('library','list').response.data.libraries).toEqual([]);
   },20000);
   it('wraps preferences and provenance without prose',()=>{
     expect(invoke('settings','show').response.data.settings.preferences).toEqual({});
@@ -117,12 +117,45 @@ describe('read-only CLI JSON contract',()=>{
     const report=invoke('harness','audit').response.data.router_guarantee;
     expect(report).toEqual({checked:1,violations:[{name:'sample-library',reason:'fail:no-skills-dir'}]});
     const text=spawnSync(process.execPath,[cli,'harness','audit'],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}});
-    expect(text.stdout).toContain('LIBRARY CHECKS\n  1 bundle(s) checked, 1 violation(s): sample-library: fail:no-skills-dir');
+    expect(text.stdout).toContain('BUNDLE CHECKS\n  1 bundle(s) checked, 1 violation(s): sample-library: fail:no-skills-dir');
   },20000);
-  it('reports a governed folder without SKILL.md as invalid and refuses alignment',()=>{
+  it('shows version and content differences together and names the refresh backup',()=>{
+    const name='sample-skill';
+    const dir=path.join(workspace,'.agents','skills',name);
+    const file=path.join(dir,'SKILL.md');
+    const original=fs.readFileSync(path.join(workspace,'skills','active','meta',name,'SKILL.md'),'utf8');
+    const description='Installed description 🎯';
+    fs.mkdirSync(dir,{recursive:true});
+    fs.writeFileSync(file,original.replace('version: 1.0.0','version: 0.9.0')
+      .replace(/^description:.*$/m,'description: '+description)+'\nInstalled edit.\n');
+    try{
+      const data=invoke('harness','audit').response.data;
+      const target=data.skills.find(skill=>skill.name===name).targets.agents;
+      const drift={kind:'version',direction:'behind',content_changed:true};
+      expect(target).toMatchObject({state:'older_copy',drift});
+      expect(data.storage_groups.find(group=>group.id==='agents').load_estimate)
+        .toEqual({skills:1,description_chars:[...description].length});
+      const diff=invoke('diff',name,'--target','agents').response.data;
+      expect(diff.drift).toMatchObject(drift);
+      expect(diff.files.find(entry=>entry.path==='SKILL.md').hunks.join('\n')).toContain('+Installed edit.');
+      const text=spawnSync(process.execPath,[cli,'diff',name,'--target','agents'],{
+        encoding:'utf8',timeout:30000,env:{...process.env,PITBOX_ROOT:workspace,HOME:workspace,USERPROFILE:workspace}
+      });
+      expect(text.stdout).toContain('Older copy installed + content differs');
+      expect(text.stdout).toContain('Backup: registry/_backups/sample-skill/agents-');
+      const refresh=invoke('harness','sync','--target','agents').response;
+      expect(refresh.plan.find(entry=>entry.target===name+' -> agents')).toMatchObject({
+        type:'refresh',backup_dir:expect.stringContaining('registry/_backups/sample-skill/agents-')
+      });
+      expect(refresh.warnings).toContainEqual(expect.objectContaining({type:'refresh-content'}));
+    }finally{removePath(dir,{recursive:true,force:true});}
+  },20000);
+  it.each([undefined,'no frontmatter here'])('reports invalid SKILL.md (%s) in audit, sync and registry views',text=>{
     const installed=path.join(workspace,'.agents','skills','sample-skill');
     fs.mkdirSync(installed,{recursive:true});
-    fs.rmSync(path.join(installed,'SKILL.md'),{force:true});
+    const skillFile=path.join(installed,'SKILL.md');
+    if(text===undefined)removePath(skillFile,{force:true});
+    else fs.writeFileSync(skillFile,text);
     const audit=invoke('harness','audit');
     expect(audit.response.data.skills.find(skill=>skill.name==='sample-skill').status).toBe('invalid-install');
     const preview=invoke('harness','sync','--target','codex');

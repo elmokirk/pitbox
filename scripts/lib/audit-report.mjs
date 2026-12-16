@@ -15,25 +15,26 @@ function readHarnessAuditProjection(root){
   try{
     const data=JSON.parse(raw);
     if(!data||data.schema_version!==2||!Array.isArray(data.skills))return {status:'stale-schema',projection:null};
-    if(data.generated!==undefined&&data.generated!==null&&data.generated!==''){
-      const generated=Date.parse(String(data.generated));
-      if(!Number.isFinite(generated)||Date.now()-generated>25*60*60*1000)return {status:'stale-age',projection:null};
-    }
+    const generated=Date.parse(data.generated);
+    if(!Number.isFinite(generated)||Date.now()-generated>25*60*60*1000)return {status:'stale-age',projection:null};
     return {status:'fresh',projection:data};
   }catch{return {status:'stale-schema',projection:null};}
 }
 
 function projectedGroups(projection){
   const skills=Array.isArray(projection.skills)?projection.skills:[];
-  const driftRows=skills.filter(s=>s&&s.drift).map(s=>[WITHHELD,s.drift.direction,s.drift.kind]).sort(byFirstCell);
+  // Old snapshots used 'behind' for content drift. The recorded kind supplies its direction.
+  const driftRows=skills.filter(s=>s?.drift)
+    .map(({drift})=>[WITHHELD,drift.kind==='content'?'diverged':drift.direction,drift.kind])
+    .sort(byFirstCell);
   const ungovernedRows=skills.filter(s=>s&&s.status==='ungoverned').map(()=>[WITHHELD]).sort(byFirstCell);
-  const staleRows=skills.filter(s=>s&&s.status==='stale').map(()=>[WITHHELD]).sort(byFirstCell);
+  const staleRows=skills.filter(s=>s?.registry?.lifecycle==='inbox'&&Object.values(s.targets||{}).some(target=>
+    !target?.reason&&['copy','junction'].includes(target?.kind)
+  )).map(()=>[WITHHELD]).sort(byFirstCell);
   const driftCounts={behind:0,ahead:0,content:0};
-  for(const s of skills){
-    if(!s?.drift)continue;
-    if(s.drift.direction==='behind')driftCounts.behind++;
-    if(s.drift.direction==='ahead')driftCounts.ahead++;
-    if(s.drift.kind==='content')driftCounts.content++;
+  for(const [,direction,kind] of driftRows){
+    if(kind==='content')driftCounts.content++;
+    else if(kind==='version'&&(direction==='behind'||direction==='ahead'))driftCounts[direction]++;
   }
   return {driftRows,ungovernedRows,staleRows,driftCounts};
 }
@@ -56,8 +57,9 @@ function privacyGroups(records){
 
 function gapDetail(status){
   return status==='missing'
-    ?'Coverage gap: registry/harness-audit.json is missing. Run pitbox harness audit to build it; no counts are invented here.'
-    :`Coverage gap: registry/harness-audit.json is unreadable, an older schema or older than 25h. Run pitbox harness audit to refresh it; no counts are invented here.`;
+    ?'Coverage gap: registry/harness-audit.json is missing. Run pitbox harness audit --json to build it; no counts are invented here.'
+    :`Coverage gap: registry/harness-audit.json is unreadable, incompatible, undated or older than 25h. `+
+      'Run pitbox harness audit --json to refresh it; no counts are invented here.';
 }
 
 export function buildAuditReport({root}){
@@ -88,9 +90,9 @@ export function buildAuditReport({root}){
     {id:'summary',title:'Summary',status:'ok',summary:'Read-only deterministic audit. Values marked as coverage gaps have no current source; counts are never invented.',head:['Count','Value'],rows:[
       ['governed skills',counts.skills],
       ['duplicate-audit scanned skills',counts.scanned],
-      ['install drift findings',counts.drift?counts.drift.behind+counts.drift.ahead:null],
+      ['install drift findings',counts.drift?counts.drift.behind+counts.drift.ahead+counts.drift.content:null],
       ['ungoverned skills',counts.ungoverned],
-      ['stale skills',counts.stale],
+      ['Inbox Skills installed',counts.stale],
       ['exact duplicate groups',counts.duplicates.exact_groups],
       ['shared-source groups',counts.duplicates.shared_source_groups],
       ['unscanned during duplicate audit',counts.duplicates.unscanned],
@@ -99,11 +101,14 @@ export function buildAuditReport({root}){
     ]},
     {id:'drift',title:'Install drift',status:projected?'ok':'gap',summary:projected?'Copy-kind installs diverging from the registry (version or bundle content).':gapDetail(projectionRead.status),head:['Skill','Direction','Kind'],rows:projected?projected.driftRows:[]},
     {id:'ungoverned',title:'Ungoverned installs',status:projected?'ok':'gap',summary:projected?'Installed harness skills with no governed registry entry.':gapDetail(projectionRead.status),head:['Skill'],rows:projected?projected.ungovernedRows:[]},
-    {id:'stale',title:'Stale installs',status:projected?'ok':'gap',summary:projected?'Governed skills installed while their registry lifecycle is inbox.':gapDetail(projectionRead.status),head:['Skill'],rows:projected?projected.staleRows:[]},
+    {id:'stale',title:'Installed Inbox Skills',status:projected?'ok':'gap',head:['Skill'],rows:projected?projected.staleRows:[],
+      summary:projected?'Governed Skills with a readable installed copy and Inbox lifecycle.':gapDetail(projectionRead.status)},
     {id:'duplicates',title:'Exact duplicate candidates',status:'ok',summary:'Normalized SKILL.md content plus relative references hash alike. Evidence for manual review only; nothing is deleted.',head:['Digest','Skills'],rows:duplicates.exact.map(group=>[`<redacted-digest>`,`<redacted> x${group.skills.length}`])},
     {id:'shared-sources',title:'Shared upstream sources',status:'ok',summary:'Skills recorded with the same origin URL/ref. Source grouping, not a duplicate finding.',head:['Origin','Skills'],rows:duplicates.shared_sources.map(group=>[WITHHELD,`<redacted> x${group.skills.length}`])},
     {id:'privacy',title:'Privacy redactions',status:'ok',summary:'Skill names are placeholders (L2 redaction); only which flags apply. Flag names are metadata, never skill bodies.',head:['Skill','Flags'],rows:privacy.rows},
-    {id:'coverage',title:'Coverage gaps',status:projected?'ok':'gap',summary:projected?'All read sources available. Drift, ungoverned and stale groups use the current harness-audit projection.':gapDetail(projectionRead.status),head:[],rows:[]}
+    {id:'coverage',title:'Coverage gaps',status:projected?'ok':'gap',head:[],rows:[],summary:projected
+      ?'Drift, ungoverned and stale groups use the saved harness audit snapshot.'
+      :gapDetail(projectionRead.status)}
   ];
   return {generated:new Date().toISOString(),counts,findings,sections};
 }

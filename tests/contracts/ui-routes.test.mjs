@@ -210,8 +210,19 @@ describe.skipIf(!built)('built UI deep links and action routes', () => {
     const {plan_ref, items} = await preview.json();
     expect(items).toEqual([expect.objectContaining({skill: 'pitbox', status: 'failed'})]);
     const applied = await post('execute', {intent, plan_ref});
-    expect(applied.status).toBe(200);
-    const {data} = await applied.json();
+    expect([200, 202]).toContain(applied.status);
+    let {data} = await applied.json();
+    if (applied.status === 202) {
+      expect(data.pending).toBe(true);
+      const status = new URL('/api/actions/activation-status', running.url);
+      status.searchParams.set('id', data.run_id);
+      await expect.poll(async () => {
+        const receipt = await fetch(status);
+        expect(receipt.status).toBe(200);
+        ({data} = await receipt.json());
+        return Boolean(data.pending);
+      }, {timeout: 10000}).toBe(false);
+    }
     expect(data.items).toEqual([
       {skill: 'batch-candidate', status: 'succeeded'},
       expect.objectContaining({skill: 'pitbox', status: 'failed', error: expect.objectContaining({

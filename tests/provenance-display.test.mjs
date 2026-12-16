@@ -3,6 +3,7 @@ import path from 'node:path';
 import YAML from 'yaml';
 import {expect, it} from 'vitest';
 import {addDirectory, callCli, json, tool, workspace, yaml} from './contracts/fixture.mjs';
+import {recordReviewed} from './fixtures/reviewed.mjs';
 
 const privatePath = '/opt/provenance-path-canary/private';
 const token = 'pitbox-provenance-token-canary';
@@ -15,6 +16,9 @@ function sample(meta) {
   const manifest = yaml(f, file);
   Object.assign(manifest.provenance_meta, meta);
   fs.writeFileSync(path.join(f.root, file), YAML.stringify(manifest));
+  // MCP serves Skill metadata only for an Active, reviewed Skill (plan 0.1.1 E5).
+  f.apply(['activate', 'sample-skill']);
+  recordReviewed(f.root, ['sample-skill']);
   return f;
 }
 

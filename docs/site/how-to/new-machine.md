@@ -26,6 +26,8 @@ Clone the Git repository that holds your workspace:
 git clone <your-workspace-remote> ~/pitbox
 ```
 
+Automatic history starts off in the clone because the machine-local settings do not travel with Git. To enable it, follow [Workspace history](../guide/workspace-history.md).
+
 The default `~/pitbox` is found from anywhere after cloning. If you clone somewhere else, run `pitbox init <folder>` once: it changes no Skills and makes the clone the default workspace. Alternatively, point `PITBOX_ROOT` at the folder in your shell profile:
 
 ```bash
@@ -49,11 +51,13 @@ pitbox status
 
 `doctor` validates the workspace and checks Node, Git and the installer pin offline. `status` lists your governed Skills with their versions.
 
+Only committed files travel with the clone. Before you leave the old machine, run `git -C ~/pitbox status --ignored --short skills/`. Lines marked `??` or `M` are not committed yet: run `pitbox validate`, then commit and push them. Lines marked `!!` are files Git ignores: copy each such Skill file to the same path in the new clone, then run `pitbox validate` and `pitbox scan --all` before you sync.
+
 ### Recreate machine-local state
 
 These gitignored files do not travel with git clone:
 
-- `registry/pitbox.settings.json`: missing settings use built-in defaults. Review `pitbox settings show`, then recreate supported preferences with `pitbox settings set <key> <value> --json` and repeat with `--yes --json` after reviewing the plan.
+- `registry/pitbox.settings.json`: missing settings use built-in defaults. Review `pitbox settings show`, then recreate supported preferences with `pitbox settings set <key> <value> --check` and run the printed apply command.
 - `registry/packs.yaml`: Pack definitions are git-ignored by default, so cloning alone does not restore your selections. Restore a deliberate private backup as described below, or recreate each selection with `pitbox pack create <name> --members <skill,other-skill> --json`, then repeat with `--expect PLAN_REF --yes --json` after review. An exported Pack repository does not restore this local selection.
 - Scan receipts in `registry/scan-state.json`: run `pitbox scan --all` to recreate hashes from this machine's Skill bytes and review findings before sync. Old scan receipts are not needed.
 - Pending agent requests and decision history in `registry/_requests/` do not travel. Review `pitbox requests list` on the old machine before moving; resolve pending requests there or ask agents to file any still-needed requests again on the new machine.

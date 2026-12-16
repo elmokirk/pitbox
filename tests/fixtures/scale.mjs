@@ -17,10 +17,6 @@ export function createScaleFixture({updateCount=2, blockedInbox=true}={}) {
     const skillText = fs.readFileSync(path.join(template, 'SKILL.md'), 'utf8');
     fs.rmSync(seed, {recursive: true, force: true});
     const libraries = Array.from({length: 6}, (_, i) => `scale-library-${i + 1}`);
-    fs.writeFileSync(path.join(fixture.root, 'registry', 'libraries.yaml'), YAML.stringify({
-      schema_version: 1,
-      libraries: Object.fromEntries(libraries.map(id => [id, {description: 'Synthetic scale library'}]))
-    }));
     const inbox = [];
     const updateSkills = [];
     let inboxUpstream;
@@ -37,7 +33,7 @@ export function createScaleFixture({updateCount=2, blockedInbox=true}={}) {
       fs.mkdirSync(dir, {recursive: true});
       fs.writeFileSync(path.join(dir, 'SKILL.md'), text);
       fs.writeFileSync(path.join(dir, 'skill.yaml'), YAML.stringify({
-        ...manifest, name, lifecycle, ...(i >= 520 ? {enabled: false} : {}), library: libraries[i % libraries.length],
+        ...manifest, name, lifecycle, ...(i >= 520 ? {enabled: false} : {}), bundle: libraries[i % libraries.length],
         provenance_meta: hasOrigin ? {layer: 'external', origin_url: updateOrigin} : {layer: 'local'}
       }));
       if (lifecycle === 'inbox') inbox.push(name);

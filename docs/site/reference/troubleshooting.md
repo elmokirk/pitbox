@@ -122,14 +122,14 @@ and skips Skills with High findings. The preview marks them
 `will_skip: "scan-high"`, the apply exits 1 and lists them as `skipped`, and
 brief output names `done` and `skipped`, and its `next` carries both recovery
 commands in order. The skipped Skills stay in the Inbox.
-Show the findings to the owner. If they accept, run
-`pitbox activate <name> --accept-findings`, apply that plan, then
+Show the findings to the owner and hand over the printed command. To accept, the owner
+runs `pitbox activate <name> --accept-findings` in a terminal, applies that plan, then
 `pitbox sync <name> --target <targets>`. Do not repeat `pitbox add`; the imported
 names would collide. For a fresh Source, preview
 `pitbox add <source> --install <targets> --accept-findings` instead and apply
 that plan once. If brief output says `Nothing to apply`, every Skill is blocked:
-ask the owner before you add `--accept-findings`. See
-[Install a Skill library](../how-to/install-a-skill-library.md).
+hand the owner the command. Adding `--accept-findings` needs an interactive confirmation in a terminal; without one the command fails with `owner-confirmation-required`. See
+[Install a whole Source](../how-to/install-a-whole-source.md).
 
 ## Source scope is empty or changed (`not-found`, `plan-stale`)
 
@@ -147,7 +147,7 @@ writing when it finds either case. Review the target-specific removal commands
 shown in the hint. For a legacy copy, review manual removal from the reported
 target. Then preview global deactivation again.
 
-## Removing a Skill is refused (`unmanaged-copy`, `unsafe-path`, `bundle-member`)
+## Removing a Skill is refused (`unmanaged-copy`, `unsafe-path`, `bundle-member`, `required-by`)
 
 `pitbox remove` deletes only registered folders under `skills/` and only
 agent copies whose bytes match the workspace. A copy you edited in an agent
@@ -155,6 +155,14 @@ folder, a link or junction inside the Skill folder, or a bundle member named
 alone stops the plan before anything changes. Compare the copy with
 `pitbox diff <name> --target <id>`, remove the link, or remove the bundle
 root. See [Remove a Skill](../how-to/remove-a-skill.md).
+
+A Skill that another Skill requires (a `dependencies` entry without
+`optional: true` in its `skill.yaml`) is refused with `required-by`: removing
+it would leave the workspace invalid, and Pitbox would then refuse further
+writes until you repaired it. The message names the Skills that require it.
+Preview the command the hint prints, which removes them together (with
+`--brief` it is `next`), remove those Skills first, or edit their
+`skill.yaml` so they no longer require it.
 
 If `pitbox remove` stops partway, for example because a file is locked, the
 Skills it already removed stay removed and the failed Skill keeps its folder.
@@ -167,7 +175,7 @@ to preview again and apply that plan.
 
 - `targets-required`: No `--target`, and the project has no `.claude/skills`, `.agents/skills`, `.claude`, `.agents`, `CLAUDE.md` or `AGENTS.md`. Fix: Add `--target claude-code` or `--target agents`
 - `unsupported-target`: The target is not `claude-code`, `agents`, `codex`, `opencode`, `pi`, `cursor` or `grok-build` (for example `hermes`). Fix: Use `claude-code` or `agents`
-- `project-dir-invalid`: The folder is missing, the home folder, the workspace or the package folder, or a project Skill folder is also a global install folder. Fix: Run inside a real project or pass `--project-dir <dir>`; use `pitbox sync` for global installs
+- `project-dir-invalid`: Choose an existing local project outside the home folder itself, the workspace and package, configured agent folders, and the home's `AppData` and `Library` folders. Use `pitbox sync` for global installs. If a project copy already exists in a reserved location, save it and manage it by hand.
 - `unsafe-path`: A link, junction or special file in the Skill or in `.claude/skills` / `.agents/skills`. Fix: Replace it with ordinary files after review, then preview again
 - `skip-differs` (exit 1): The project copy differs from the workspace Skill. Fix: Install: preview the diff with `--replace`. Remove: review, then `--force`. Both keep a backup under `registry/_backups`
 - `plan-stale`: The Skill or the project copy changed after the preview. Fix: Preview again and apply the new `plan_ref`
@@ -210,6 +218,24 @@ Check `origin_kind` when `origin_url` is null. Local paths and unsafe values are
 See [Troubleshooting tasks](../how-to/troubleshoot.md),
 [Skill lifecycle](../guide/skill-lifecycle.md) and [Commands](./commands.md).
 
+## Workspace history warnings
+
+These are warnings of a write; the change is applied in every case. See [Workspace history](../guide/workspace-history.md) and the [JSON contract](./json-contract.md#restore-steps-history-and-confirmation-records).
+
+- `history-not-committed`: the command wrote, moved, replaced or deleted a file that had uncommitted changes before it (yours, or an earlier Pitbox write that was not committed), so Pitbox made no commit and left your Git index as it was. Run the printed commands, which commit only the files named, or commit yourself. To keep a file out of the history, move it out of the workspace instead. The next Pitbox write commits again.
+- Skill changes in the Git index, index flags or missing Git identity can prevent Pitbox from suggesting `git add` and `git commit`. Inspect the named paths and follow the explanation in the warning. A later write checks the conditions again.
+- `history-left-out` with the registry can name another Skill folder whose uncommitted files hold up the registry. Inspect them with the printed status command. A later write records the registry after you deal with those files. If you added your own version of a generated file to the Git index, the write has already replaced the copy on disk. Use the printed diff to inspect your version in the index. Redirect the printed show command into a file to keep it.
+- `commit-index-stale`: the commit was made, but the Git index update failed. Inspect the paths with the printed status command. The next Pitbox write repairs the entries that still match their state before the commit and keeps entries you added to the index afterwards (`history-index-repaired`).
+- `commit-failed` "the commit would fail pitbox validate": the Skills this commit changes are not consistent. Run `pitbox validate`. If it passes, the inconsistency is in files on disk that are not committed (`git status` lists them) or in the last commit: run `pitbox doctor` and read `last-commit`.
+- `skill-env-file`: a `.env` file in a Skill folder is installed into agent and project folders and recorded in the history like every other Skill file. Keep secrets out of Skill folders and ship an example file such as `.env.example`.
+
+## Write warnings (`workspace-not-default`, `workspace-upgraded`)
+
+These are entries in the `warnings` array of a write, not errors; the command still ran.
+
+- `workspace-not-default`: the current folder selected a different workspace from the recorded default. Run from the intended workspace or set `PITBOX_ROOT` explicitly. Text output prints the chosen workspace first. See [workspaces](../guide/workspaces.md).
+- `workspace-upgraded`: this write converted the registry to 0.1.1. Upgrade any CLI, plugin or MCP entry still using 0.1.0; see [Upgrade Pitbox](../how-to/upgrade.md). It appears once, on the write that converts.
+
 ## Error code lookup
 
 The message in a receipt may describe the specific failure in more detail. Use
@@ -223,7 +249,9 @@ the code to find the next step.
 | `candidate-collision` | A Skill already uses this name. | Compare the existing and incoming copies before choosing a unique name. |
 | `candidate-review-failed` | Pitbox could not prepare an imported Skill for review. | Check the Skill files with pitbox validate and preview again. |
 | `clone-failed` | Pitbox could not retrieve the upstream repository. | Verify that the repository and revision are reachable with your Git credentials. |
+| `copy-unverified` | A copy Pitbox made does not match its source, or a link in the source could not be recreated as a link (Pitbox copies links as links and never follows them), so Pitbox stopped before using the copy; the source is unchanged. | Check free disk space and programs that change files during a copy (antivirus, sync tools), then run the command again. For a link on Windows: enable Developer Mode, or replace the link with the folder or file it points to. |
 | `deactivation-failed` | Pitbox could not finish removing a Skill. | Preview removal again and review the current copy and target. |
+| `delete-unverified` | A path Pitbox deleted is still there, so it was not reported as deleted. | Close programs that hold files in it (editor, antivirus, file indexer), then run the command again. |
 | `discovery-failed` | Pitbox could not find or read Skills in a source. | Check that the source is readable and contains a SKILL.md. |
 | `discovery-incomplete` | Pitbox checked only part of the installation catalog. | Review the reported sources, then reload the catalog before making a selection. |
 | `doctor-mcp` | The local MCP server did not answer the health check. | Run pitbox connect for your agent and retry pitbox doctor. |
@@ -260,8 +288,6 @@ the code to find the next step.
 | `leak-l2-path` | The export references a private instance location. | Remove the private reference from the reported file before exporting again. |
 | `leak-secret` | The export contains text that resembles a secret. | Remove the credential from the file and replace it in the issuing system if it is real. |
 | `legacy-layout` | The workspace still uses the former Skill layout. | Move files to the current layout described above and run pitbox validate. |
-| `library-conflicts` | The legacy Bundle preview found conflicting Skill names. | Review the conflicts and select a smaller set of units or resolve the names. |
-| `library-install-failed` | Pitbox could not finish installing the selected Bundle. | Inspect the per-item receipt, then preview installation for the affected Skills. |
 | `license-required` | The selected source has no usable license evidence. | Verify the upstream license and record it before previewing again. |
 | `linked-target` | The destination resolves to an agent folder with shared storage. | Choose the owning destination shown by pitbox harness audit and preview again. |
 | `lock-io` | Pitbox could not access the workspace lock. | Check access to the workspace lock directory and retry. |
@@ -290,6 +316,7 @@ the code to find the next step.
 | `registry-out-of-date` | The stored registry differs from the current workspace. | Run pitbox registry build after validating the workspace. |
 | `repo-map-out-of-date` | The stored repository map differs from the current workspace. | Run pitbox registry build to refresh the generated map. |
 | `request-not-found` | The MCP request ID has no matching entry in the local queue. | Check the ID returned by lifecycle_request or propose_skill. |
+| `required-by` | `remove` refused a Skill that another Skill outside this removal requires; removing it would leave the workspace invalid. | Remove the Skills that require it in the same command (the hint prints it) or first, or edit their `skill.yaml` so they no longer require it, then preview again. |
 | `scan-high` | The exact bytes have High findings without a recorded approval. Activation and installation are blocked for this Skill. | Review the flagged files and resolve the findings. At intake or with `pitbox activate your-skill --accept-findings`, explicitly accept reviewed findings and apply a fresh plan. |
 | `scan-limit` | The source exceeded a scan size, count or depth limit. | Split or reduce the source, then run the preview again. |
 | `scan-missing` | The Skill has no scan receipt. | Run a scan or preview again to obtain findings for the current files. |
@@ -329,3 +356,23 @@ the code to find the next step.
 | `skill-swapping` | The requested Skill is being replaced. | Retry the Skill read shortly. If the writer crashed, the Skill comes back on the next write. Run `pitbox validate` to check the workspace, or run a write to restore the Skill. |
 | `workspace-swapping` | A Skill changed while reading the workspace. | Retry shortly to load a coherent result. |
 | `workspace-io-error` | Pitbox could not read or write a workspace location. | Check that the reported location has the required type and permissions. |
+| `backup-failed` | Pitbox could not save or verify the backup, so nothing was deleted or replaced. | Check free disk space and access to `registry/_backups`, then preview the command again. |
+| `backup-invalid` | The named backup has no integrity record, its record is damaged, or its bytes changed after it was saved; nothing was written. | Choose another backup that Pitbox printed for the same path, or inspect the backup folder yourself. |
+| `delete-blocked` | A program holds a file in the folder, so nothing was deleted (or the folder was put back as it was). | Close the agent, editor, antivirus or indexer that uses the folder, then run the command again. |
+| `restore-conflict` | The original path holds other content, its parent folder is gone, or the workspace already holds a Skill of that name; nothing was written. | Run the printed `pitbox restore` command with `--replace` (the current content is saved first), recreate the parent folder, or remove the other Skill. |
+| `restore-unverified` | The restored copy did not match the backup record, so nothing was written to the original path; the backup stays. | Check free disk space and programs that change files during a copy (antivirus, sync tools), then run the command again. |
+| `owner-confirmation-required` | A run tried to accept High scan findings (`--accept-findings`, `--allow-findings`) without a terminal prompt or a UI confirmation; nothing was written. | Run the command from the hint yourself in a terminal and type yes at the prompt. To return to the 0.1.0 behaviour, set `preferences.approval.high_findings` to `agent` in a terminal (see the [trust model](../guide/trust-model.md)). |
+| `plan-not-displayed` | Local UI only: the confirmed plan is not one this UI window displayed; nothing changed. | Review the action again in the window, then confirm the plan you see. |
+| `ui-confirmation-unavailable` | Local UI only: this window cannot confirm High findings, because only the window that `pitbox ui` opened holds the session key; nothing changed. | Run `pitbox ui` (without `--no-open`) and confirm in the window it opens, or run the same command in a terminal and confirm the prompt. |
+| `one-step-refused` | `add <source> --install <target> --yes` without `--expect` did not apply in one step (more than one Skill, a name conflict, a High or Medium finding, or `--require-plan`); nothing was written and the preview names the reason. | Review the preview, then apply it with `--yes --expect` and the `plan_ref` the preview printed. |
+| `foreign-installer-entry` | Pitbox could not verify the original installer's lock entry for this Skill and target. It left the copy and entry in place. | Review the installation with its original installer. Pitbox has verified examples from skills 1.7.4 and 1.11.0 and accepts matching Git tree hashes. Preview sync again after resolving the mismatch. |
+| `file-not-served` | MCP `skill_detail`: the path is not an installable file of a reviewed Skill (a management file such as `skill.yaml`, a nested Skill or a missing file). | Choose a path from the `files` list of `skill_detail` with `full: true`. |
+| `file-unavailable` | MCP `skill_detail`: the file could not be read inside the Skill folder (gone, a link, or outside the folder). | Choose a path from the `files` list of `skill_detail` with `full: true`. |
+| `file-too-large` | MCP `skill_detail`: the file is over the reader limit (256 KiB of text or 1 MiB for an image). | Ask the owner to open the file in Pitbox. |
+| `file-unsupported` | MCP `skill_detail`: the file is neither text nor a recognized image, so it is not served. | Ask the owner to open the file in Pitbox. |
+| `skill-too-large` | MCP `skill_detail` with `full: true`: the Skill has more than 512 files or a depth over 8. | Use `skill_detail` with `file` to read single files. |
+| `divergent-copies` | Two agent copies hold different edits; the update stops until you keep one. | Compare each copy with the `pitbox diff` commands in the hint, then run one printed keep command. |
+| `edited-copy` | Batch item: an agent copy holds an edit that the refresh would replace, so `update --all` left the Skill out. | Run the printed keep command (`--from` with the agent's target id) to keep the edit, or `pitbox update <name>` to replace it after a backup. |
+| `local-changes` | Batch item: the workspace has local changes and its upstream is unchanged; there is nothing to update. | Review the local changes when you want to commit them; no update is needed. |
+| `no-update-source` | The Skill has no recorded upstream and the command named no `--from`. | Use `--from` with a target id, a zip, a folder or a GitHub URL, or run the printed keep command. |
+| `replaces-local-changes` | Batch item: the upstream changed and the workspace has local changes, so `update --all` left the Skill out. | Preview it alone with `pitbox update <name>`; the preview says that it replaces the local changes. |

@@ -9,16 +9,20 @@ export const settingsFiles={
   local:'.pitbox/settings.local.json'
 };
 export const defaultSettings=()=>({schema_version:1,preferences:{}});
+// Workspaces created by 0.1.1 or later commit each Pitbox write; existing workspaces keep history off until the owner opts in.
+export const newWorkspaceSettings=()=>({schema_version:1,preferences:{history:{auto_commit:true}}});
+// interactive: a decision on High findings needs a terminal prompt or a local UI confirmation; agent: the 0.1.0 behaviour.
+export const HIGH_FINDINGS_MODES=['interactive','agent'];
 
 const globalDefaults={
-  'ingest.prefix_with_library_name':false,
-  'ingest.library_ask_on_rootless':true,
+  'ingest.prefix_with_bundle_name':false,
   'scan.strict':false,
   'requests.rate_limit_per_agent':5,
   'requests.rate_limit_global':20,
   'propose.rate_limit_per_agent':5,
   'propose.rate_limit_global':20,
-  'propose.ttl_days':7
+  'propose.ttl_days':7,
+  'history.auto_commit':false
 };
 const bindingHint='Set PITBOX_PROJECT to one existing, real project directory in the trusted agent registration.';
 const object=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
@@ -108,17 +112,29 @@ export function resolveSettings(root,binding){
     effective['preferences.'+key]=valid
       ?{value:normalized,source:'global',file:settingsFiles.global}:{value,source:'default'};
   }
+  const approval=global.preferences.approval?.high_findings;
+  effective['preferences.approval.high_findings']=HIGH_FINDINGS_MODES.includes(approval)
+    ?{value:approval,source:'global',file:settingsFiles.global}:{value:'interactive',source:'default'};
   for(const key of integrationKeys)effective['preferences.integration.'+key]={value:true,source:'default'};
   for(const source of ['global','project','local']){
     const layer=source==='global'?global:readSettingsFile(binding.dir,source).settings;
     const {preferences}=layer;
     const integration=preferences.integration;
     if(source!=='global'&&(Object.keys(layer).some(key=>!['schema_version','preferences','updated_at'].includes(key))
-      ||Object.keys(preferences).some(key=>key!=='integration')
-      ||Object.keys(integration??{}).some(key=>!integrationKeys.includes(key)))){
+      ||Object.keys(preferences).some(key=>!['integration','approval'].includes(key))
+      ||Object.keys(integration??{}).some(key=>!integrationKeys.includes(key))
+      ||(preferences.approval!==undefined&&(!object(preferences.approval)
+        ||Object.keys(preferences.approval).some(key=>key!=='high_findings'))))){
       warnings.push({type:'settings-keys-ignored',source,message:'Unsupported settings ignored in '+settingsFiles[source]+'.',
-        hint:'Keep only the two integration booleans in project and local files.'});
+        hint:'Keep only the two integration booleans and preferences.approval.high_findings in project and local files.'});
     }
+    // A project may only restrict: it can require interactive confirmation, never allow agent decisions.
+    const projectApproval=source==='global'?undefined:preferences.approval?.high_findings;
+    if(projectApproval==='interactive'&&effective['preferences.approval.high_findings'].value!=='interactive')
+      effective['preferences.approval.high_findings']={value:'interactive',source,file:settingsFiles[source]};
+    else if(projectApproval!==undefined&&projectApproval!=='interactive')warnings.push({type:'settings-keys-ignored',source,
+      message:'preferences.approval.high_findings in '+settingsFiles[source]+' can only be interactive; the value was ignored.',
+      hint:'Only the owner can let agents decide, in the workspace settings, in a terminal.'});
     for(const key of integrationKeys){
       const entry='preferences.integration.'+key;
       const value=integration?.[key];
@@ -138,6 +154,12 @@ export function requireIntegration(settings){
       'Review effective settings with pitbox settings show --effective, then ask the owner to enable integration if intended.',
       {project,source:enabled.source});
   }
+}
+
+// The approval mode for High findings. An unreadable project binding or settings file counts as interactive (fail closed).
+export function highFindingsMode(root,{cwd=process.cwd(),env=process.env}={}){
+  try{return resolveSettings(root,projectBinding({cwd,env})).effective['preferences.approval.high_findings'].value;}
+  catch{return 'interactive';}
 }
 
 export function reminderEnabled(settings){

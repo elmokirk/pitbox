@@ -69,11 +69,11 @@ it('shows a blocked proposal diff and high findings without approving the reques
   await expect(api.runSkillctl([...(await api.actionArgs(intent)).args, '--require-plan', '--json'])).rejects.toMatchObject({ statusCode: 422 })
 })
 
-it.each(['activate', 'sync', 'unsync', 'deactivate'])('approves %s then returns the exact separate follow-up without applying it', async action => {
+// Approval applies the reviewed change in the same step (plan 0.1.1 D3); the order builds on the previous state.
+it.each(['activate', 'sync', 'unsync', 'deactivate'])('approves %s and applies it in one step', async action => {
   const id = 'req-' + action
-  const targets = ['pi', 'claude-code']
+  const targets = ['agents', 'claude-code']
   await writeFile(path.join(root, 'registry/_requests/' + id + '.json'), JSON.stringify({ id, kind: 'lifecycle_request', action, skill: 'demo', targets, status: 'pending', requested_by: 'test-agent', requested_at: new Date().toISOString() }))
-  const before = await readFile(path.join(root, 'skills/inbox/misc/demo/skill.yaml'), 'utf8')
   const intent = { kind: 'requestDecision', id, decision: 'approve' }
   const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as any
   vi.stubGlobal('readBody', async () => ({ intent }))
@@ -82,18 +82,23 @@ it.each(['activate', 'sync', 'unsync', 'deactivate'])('approves %s then returns 
   vi.stubGlobal('readBody', async () => ({ intent, plan_ref: plan.plan_ref }))
   const execute = (await import('../../server/api/actions/execute.post')).default
   const result = await execute(event)
-  const expected = action === 'activate' ? { kind: 'activate', name: 'demo' } : action === 'deactivate' ? { kind: 'deactivate', names: ['demo'] } : { kind: action === 'sync' ? 'manageInstall' : 'manageRemove', names: ['demo'], targets }
-  expect(result.data.follow_up.intent).toEqual(expected)
-  expect((await api.actionArgs(result.data.follow_up.intent)).intent).toEqual(expected)
-  expect(await readFile(path.join(root, 'skills/inbox/misc/demo/skill.yaml'), 'utf8')).toBe(before)
-})
+  expect(result.data.request).toMatchObject({ status: 'approved', completed: true, result: 'applied' })
+  expect(result.data.follow_up).toBeUndefined()
+  expect(JSON.stringify(result.actions)).toContain('Your approval applied the reviewed change.')
+  const stored = JSON.parse(await readFile(path.join(root, 'registry/_requests/' + id + '.json'), 'utf8'))
+  expect(stored).toMatchObject({ status: 'approved', completed: true, result: 'applied' })
+  const ops = (await readFile(path.join(root, 'registry/operations.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line))
+  expect(ops.filter(entry => entry.request_id === id && entry.via === 'request-approval').length).toBeGreaterThan(0)
+  await expect(execute(event)).rejects.toMatchObject({ statusCode: 409 })
+}, 60000)
 
 it('re-fetches approved lifecycle requests from disk after a page reload', async () => {
   const handler = (await import('../../server/api/requests.get')).default
   const event = { node: { req: { socket: { remoteAddress: '127.0.0.1' } } } } as any
   for (let reload = 0; reload < 2; reload++) {
     const result = await handler(event)
-    expect(result.decided).toContainEqual(expect.objectContaining({ id: 'req-unsync', status: 'approved', skill: 'demo', targets: ['pi', 'claude-code'] }))
+    const approved = { id: 'req-unsync', status: 'approved', completed: true, skill: 'demo', targets: ['agents', 'claude-code'] }
+    expect(result.decided).toContainEqual(expect.objectContaining(approved))
     expect(result.pending.some((request: any) => request.id === 'req-unsync')).toBe(false)
   }
 })

@@ -67,9 +67,10 @@ it.each([false,true])('keeps installer failures actionable after activation (jso
   expect(fs.existsSync(path.join(f.home,'.agents/skills/journey-tool'))).toBe(false);
 });
 
-it('requires a reviewed plan reference before non-interactive install',()=>{
-  const f=fixture(),result=f.run(['--install','agents','--yes','--json']);
-  expect(result.status).toBe(1);expect(JSON.parse(result.stdout).errors[0].message).toContain('--expect');
+it('returns the preview with its reason when --require-plan asks for a reviewed plan',()=>{
+  const f=fixture(),result=f.run(['--install','agents','--yes','--require-plan','--json']);
+  const out=JSON.parse(result.stdout);
+  expect(out.data.plan_ref).toMatch(/^[0-9a-f]{64}$/);expect(out.data.reason).toContain('--require-plan');
   expect(fs.readdirSync(path.join(f.root,'skills/inbox'),{recursive:true,withFileTypes:true}).filter(entry=>!entry.isDirectory()&&entry.name!=='.gitkeep')).toEqual([]);
 });
 

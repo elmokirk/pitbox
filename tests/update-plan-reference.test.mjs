@@ -193,23 +193,16 @@ readline.createInterface=()=>{
   }finally{f.cleanup();}
 },120000);
 
-it.each(['add junction','add same path','add after staging','library --yes','harness sync','sync-all'])('preserves both targets when %s changes the reviewed destination',scenario=>{
+it.each(['add junction','add same path','add after staging','harness sync','sync-all'])('preserves both targets when %s changes the reviewed destination',scenario=>{
   const f=isolatedCli();
   try{
     const name='example-tool',source=path.join(f.base,name);
     writeSkill(source,name);
     f.apply(['init',f.root]);
-    const library=scenario.startsWith('library');
     const bulk=['harness sync','sync-all'].includes(scenario);
-    if(library||bulk){
+    if(bulk){
       f.apply(['ingest-from',source]);
       f.apply(['activate',name]);
-    }
-    if(library){
-      fs.writeFileSync(path.join(f.root,'registry','libraries.yaml'),'libraries:\n  example-library:\n    description: Test library\n');
-      const manifest=path.join(f.root,'skills','active','knowledge',name,'skill.yaml');
-      fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace(/^library: null$/m,'library: example-library'));
-      f.apply(['registry','build']);
     }
     const destination=path.join(f.home,'.agents','skills');
     const first=path.join(f.base,'target-a'),second=path.join(f.base,'target-b'),original=path.join(f.base,'original');
@@ -231,16 +224,16 @@ readline.createInterface=()=>({
   async question(question){this.outer=question.startsWith(${JSON.stringify(prompt)});return 'yes';},
   close(){if(this.outer){${afterStaging?'':change}}}
 });
-if(${library||afterStaging}){
+if(${afterStaging}){
   const log=console.log;
   let changed=false;
   console.log=(...args)=>{
-    if(!changed&&String(args[0]).startsWith(${JSON.stringify(library?'PLAN install:':'PLAN sync:')})){changed=true;${change}}
+    if(!changed&&String(args[0]).startsWith('PLAN sync:')){changed=true;${change}}
     log(...args);
   };
 }
 `);
-    const args=library?['library','install','example-library','--yes']:bulk
+    const args=bulk
       ?[...scenario.split(' '),'--target',scenario==='harness sync'?'codex':'agents']
       :['add',source,'--install','agents'];
     const result=spawnSync(process.execPath,['--import',pathToFileURL(hook).href,cli,...args],{

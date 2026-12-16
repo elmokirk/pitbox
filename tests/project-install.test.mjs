@@ -94,6 +94,22 @@ it('remove binds files Pitbox never writes: a copy with extra hidden files needs
   expect(fs.existsSync(path.join(f.root,applied.actions[0].backup_dir,'node_modules/keep.js'))).toBe(true);
 });
 
+it('an interrupted run: old staging is swept, an old swap folder stays and is named for review',()=>{
+  const f=workspace();active(f,'demo');
+  const dir=git(path.join(f.base,'app')),skills=path.join(dir,'.claude/skills');
+  const hoursAgo=new Date(Date.now()-2*3600000);
+  for(const name of ['.pitbox-install-old1','.pitbox-swaps-old1']){
+    fs.mkdirSync(path.join(skills,name,'demo'),{recursive:true});
+    fs.writeFileSync(path.join(skills,name,'demo','SKILL.md'),'replaced copy\n');
+    fs.utimesSync(path.join(skills,name),hoursAgo,hoursAgo);
+  }
+  const preview=callCli(f,['project','install','demo','--target','claude-code','--project-dir',dir]);
+  const applied=callCli(f,['project','install','demo','--target','claude-code','--project-dir',dir,'--yes','--expect',preview.data.plan_ref]);
+  expect(fs.existsSync(path.join(skills,'.pitbox-install-old1'))).toBe(false);
+  expect(fs.readFileSync(path.join(skills,'.pitbox-swaps-old1','demo','SKILL.md'),'utf8')).toBe('replaced copy\n');
+  expect(applied.warnings).toContainEqual(expect.objectContaining({type:'project-leftover',hint:expect.stringContaining('Delete that folder after review')}));
+});
+
 it('warns when the Skill is also installed globally for the same agent',()=>{
   const f=workspace();active(f,'demo');f.apply(['sync','demo','--target','claude-code']);
   const dir=git(path.join(f.base,'app'));

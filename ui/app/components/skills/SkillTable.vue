@@ -20,7 +20,7 @@ import { useTableColumns } from '../../composables/view/useTableColumns'
 import type { AuditLoadState } from '../../composables/useAuditObservation'
 
 const props = defineProps<{
-  hideLibrary?: boolean
+  hideBundle?: boolean
   facetRows?: RegistrySkill[]
   facets?: SkillFacets
   rows: RegistrySkill[]
@@ -45,7 +45,7 @@ const props = defineProps<{
   /** The background check gave up; the user refreshes to ask again. */
   findingsStalled?: boolean
 }>()
-const emit = defineEmits<{ facets: [value: SkillFacets]; sort: [value: SkillSort]; group: [value: 'library' | 'lifecycle']; toggle: [skill: RegistrySkill]; toggleAll: [rows: RegistrySkill[]]; install: [skill: RegistrySkill]; action: [intent: ActionIntent]; read: [name: string] }>()
+const emit = defineEmits<{ facets: [value: SkillFacets]; sort: [value: SkillSort]; group: [value: 'bundle' | 'lifecycle']; toggle: [skill: RegistrySkill]; toggleAll: [rows: RegistrySkill[]]; install: [skill: RegistrySkill]; action: [intent: ActionIntent]; read: [name: string] }>()
 
 const selectionScope = computed(() => props.selectionRows || props.rows)
 const checked = computed(() => {
@@ -53,7 +53,7 @@ const checked = computed(() => {
   return count === 0 ? false : count === selectionScope.value.length ? true : 'indeterminate' as const
 })
 const { columns: configuredColumns } = useTableColumns(props.review)
-const columns = computed(() => props.hideLibrary ? configuredColumns.value.filter(column => column !== 'library') : configuredColumns.value)
+const columns = computed(() => props.hideBundle ? configuredColumns.value.filter(column => column !== 'bundle') : configuredColumns.value)
 const auditByName = computed(() => new Map((props.auditRows || []).map(audit => [audit.name, audit])))
 
 const MENU_OMITTED_LABELS = ['Install in agents', 'Turn off in all agents']
@@ -115,10 +115,10 @@ function read(event: MouseEvent, name: string) {
               </div>
               <LifecycleBadge v-else-if="column === 'lifecycle'" :lifecycle="skill.lifecycle" :enabled="skill.enabled" />
               <span v-else-if="column === 'labels'" class="cell-plain">{{ skill.labels?.length ? skill.labels.join(', ') : '-' }}</span>
-              <UTooltip v-else-if="column === 'library' && bundleName(skill)" :text="bundleName(skill)">
-                <span class="cell-plain provenance-text library-name" tabindex="0">{{ bundleName(skill) }}</span>
+              <UTooltip v-else-if="column === 'bundle' && bundleName(skill)" :text="bundleName(skill)">
+                <span class="cell-plain provenance-text bundle-name" tabindex="0">{{ bundleName(skill) }}</span>
               </UTooltip>
-              <span v-else-if="column === 'library'" class="cell-plain">-</span>
+              <span v-else-if="column === 'bundle'" class="cell-plain">-</span>
               <span v-else-if="column === 'author'" class="cell-plain provenance-text" :title="skill.declared_author">{{ skill.declared_author }}</span>
               <span v-else-if="column === 'source_owner' || column === 'prefix'" class="cell-plain provenance-text" :title="skill[column]">{{ skill[column] }}</span>
               <span v-else-if="column === 'source_date'" class="cell-plain whitespace-nowrap"><time :datetime="skill.changed_at || skill.ingested_at">{{ sourceDate(skill).date }}</time> <UBadge v-if="sourceDate(skill).imported" color="neutral" variant="subtle" size="sm">imported</UBadge></span>

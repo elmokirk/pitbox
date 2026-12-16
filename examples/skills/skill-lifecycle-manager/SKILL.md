@@ -1,6 +1,6 @@
 ---
 name: skill-lifecycle-manager
-description: Operate the full Skill lifecycle in a Pitbox workspace as a standard operating procedure - intake, ingest, review, activation, harness sync, deactivation, and retirement. Use when the user says to ingest, activate, deactivate, sync, unsync, review, or retire a skill or skill library, asks what is installed where, or wants to move skills between harnesses and the workspace.
+description: Operate the full Skill lifecycle in a Pitbox workspace as a standard operating procedure - intake, ingest, review, activation, harness sync, deactivation, and retirement. Use when the user says to ingest, activate, deactivate, sync, unsync, review, or retire a skill or a whole Source, asks what is installed where, or wants to move skills between harnesses and the workspace.
 metadata:
   author: pitbox
   version: 1.3.0
@@ -29,9 +29,9 @@ intake (ingest/raw) -> inbox -> active (synced) -> deprecated
 ## SOP: ingest new skills
 
 1. Bring the source in with `pitbox ingest-from <source>` (Git URL, archive or local path). `pitbox status` lists the staged Skills as `inbox`; review each, then `pitbox activate <name>` after its preview.
-2. Detect duplicates before accepting: the same skill name twice (across or inside sources) -> resolve with the user, rename with a family prefix (for example `your-library-`), document the rename. `pitbox duplicate-audit` lists existing collisions.
-3. Placement: standalone skills land in `skills/inbox/<category>/<name>`; a library whose members reference parent-relative files (`../../shared/`) stays a nested tree. Never flatten a library whose links would break.
-4. Every skill gets a `skill.yaml` with `lifecycle: inbox` and `publication: private`; category and library match `registry/libraries.yaml`.
+2. Detect duplicates before accepting: the same skill name twice (across or inside sources) -> resolve with the user, rename with a family prefix (for example `your-bundle-`), document the rename. `pitbox duplicate-audit` lists existing collisions.
+3. Placement: standalone skills land in `skills/inbox/<category>/<name>`; a Bundle whose members reference parent-relative files (`../../shared/`) stays a nested tree. Never flatten a Bundle whose links would break.
+4. Every skill gets a `skill.yaml` with `lifecycle: inbox` and `publication: private`; the category is one of the eight storage categories.
 5. Validate: `pitbox validate`, then mirror frontmatter with `pitbox metadata-sync <skill|--all>`. Stop and report on any error.
 
 ## SOP: provenance tagging
@@ -53,7 +53,7 @@ Rules: `layer` = ownership (whose skill family), `origin` = how it was produced 
 Commands:
 
 - `pitbox provenance list` - audit view.
-- `pitbox provenance set <name|--all|--library L|--group P> --layer internal --origin hand-written --handle your-handle --labels core,daily` - preview, then `--yes`.
+- `pitbox provenance set <name|--all|--group P> --layer internal --origin hand-written --handle your-handle --labels core,daily` - preview, then `--yes`.
 - Afterwards `pitbox registry build` refreshes the projections; `pitbox registry report --json` exposes layer, origin, labels and custom fields per skill.
 
 ## SOP: review and activation
@@ -65,12 +65,12 @@ Commands:
 ## SOP: harness sync (install)
 
 - Sync one skill: `pitbox sync <skill> --target <harness>`; several: `pitbox sync-all --skills a,b --target <ids>`. Harness ids: `claude-code`, `codex`, `opencode`, `pi`.
-- Whole libraries only when members share parent-relative references: sync the bundle root, never a lone member (`pitbox library install <library>`).
+- Whole Bundles only when members share parent-relative references: sync the bundle root, never a lone member (`pitbox sync <bundle-root>`).
 - After sync, `pitbox harness audit` must show the skill in every requested harness.
 
 ## SOP: deactivation (remove from harnesses)
 
-1. Confirm the skill or library and whether it is a bundle member (removing one member of a synced bundle means re-syncing the bundle without it, or moving the member out first).
+1. Confirm the skill or Bundle and whether it is a bundle member (removing one member of a synced bundle means re-syncing the bundle without it, or moving the member out first).
 2. Remove everywhere: `pitbox deactivate <skill>`; from one harness only: `pitbox deactivate <skill> --harness <harness>`; several: `pitbox deactivate-selected --skills a,b`. Never delete harness folders by hand.
 3. Confirm with `pitbox harness audit` and `pitbox registry check`.
 4. Commit the state change with Git; the workspace stays the single source of truth.
@@ -78,7 +78,7 @@ Commands:
 ## SOP: status inspection
 
 - `pitbox status` - workspace view: versions and lifecycle.
-- `pitbox registry report` - table of name, version, lifecycle, library and synced targets (`--json` for machines).
+- `pitbox registry report` - table of name, version, lifecycle, Bundle and synced targets (`--json` for machines).
 - `pitbox harness audit` - what each harness actually holds, including drift.
 - `pitbox ops log [n]` - what changed recently.
 

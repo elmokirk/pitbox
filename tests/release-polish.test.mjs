@@ -14,7 +14,8 @@ it.each(['text','--json','--brief'])('reports safe intake diagnostics (%s)',form
     const check=(args,message,hint,input=source)=>{
       const {status,stdout,stderr}=invoke(f,['add',input,...args,...(format==='text'?[]:[format])]);
       expect(status,stdout+stderr).toBe(1);
-      expect(stdout+stderr).not.toMatch(/pitbox-ingest|pitbox-isolated|source-fixture|private-fixture-yaml/);
+      // Text names the chosen workspace first (plan 0.1.1); the check is about the source and temporary folders.
+      expect((stdout+stderr).replace(/^Workspace: .*$/m,'')).not.toMatch(/pitbox-ingest|pitbox-isolated|source-fixture|private-fixture-yaml/);
       if(format==='--json'){
         const body=JSON.parse(stdout);
         expect(body.errors[0]).toMatchObject({message,...(hint?{hint:expect.stringContaining(hint)}:{})});
@@ -41,7 +42,9 @@ it.each(['text','--json','--brief'])('reports safe intake diagnostics (%s)',form
     check([],'skills/second-unit/members/shared-tool/SKILL.md: description must be a non-empty string');
     writeSkill(member,'shared-tool');
     writeSkill(path.join(first,'members/shared-tool'),'shared-tool');
-    check(['--yes'],'pre-stage check: "shared-tool" in "second-tool" (skills/second-unit/SKILL.md) collides with the registry or another Skill; aborting before any copy');
+    // add --yes without --install applies only a reviewed plan (plan 0.1.1 D4): the collision is caught on that apply.
+    const reviewed=JSON.parse(invoke(f,['add',source,'--json']).stdout).data?.plan_ref;
+    check(['--yes','--expect',String(reviewed)],'pre-stage check: "shared-tool" in "second-tool" (skills/second-unit/SKILL.md) collides with the registry or another Skill; aborting before any copy');
     const inbox=path.join(f.root,'skills/inbox');
     expect(fs.readdirSync(inbox,{recursive:true}).filter(file=>file.endsWith('SKILL.md'))).toEqual([]);
   }finally{f.cleanup();}

@@ -60,7 +60,7 @@ describe('pitbox adopt --all',()=>{
       const skipped=new Map(first.data.skipped.map(skip=>[skip.name,skip]));
       expect(skipped.get('split-skill').reason).toBe('divergent-copies');
       expect(skipped.get('split-skill').paths).toHaveLength(2);
-      expect(skipped.get('split-skill').hint).toContain('pitbox adopt --path <folder>');
+      expect(skipped.get('split-skill').hint).toContain('pass the chosen folder to adopt with the --path option');
       expect(skipped.get('sample-skill').reason).toBe('already-governed');
       const applied=invoke(['adopt','--all','--require-plan','--expect',first.data.plan_ref,'--yes','--json'],env);
       expect(applied.status,applied.stdout+applied.stderr).toBe(0);
@@ -69,7 +69,7 @@ describe('pitbox adopt --all',()=>{
       expect(second.data.items).toEqual(expect.arrayContaining([
         {skill:'alpha-one',status:'succeeded'},
         expect.objectContaining({skill:'split-skill',status:'skipped',error:expect.objectContaining({
-          code:'selection-conflict',hint:expect.stringContaining('pitbox adopt --path')
+          code:'selection-conflict',hint:expect.stringContaining('with the --path option')
         })}),
         expect.objectContaining({skill:'sample-skill',status:'skipped'})
       ]));
@@ -156,7 +156,7 @@ describe('pitbox init adoption offer',()=>{
       expect(fs.existsSync(path.join(base,'ws'))).toBe(false);
     }finally{fs.rmSync(base,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
   },60000);
-  it('offers default No in a terminal and leaves the second adoption confirmation enabled',()=>{
+  it('RISK-F4U-03: declining the terminal offer prints a runnable preview and accepting keeps confirmation enabled',()=>{
     for(const answer of ['n','y']){
       const {base,home,env}=prepare();
       try{
@@ -176,7 +176,17 @@ describe('pitbox init adoption offer',()=>{
         expect(result.status,result.stdout+result.stderr).toBe(0);
         expect(result.stdout).toContain('Found 1 Skill installed in your agents. Bring them into Inbox now? [y/N]');
         if(answer==='y')expect(result.stdout).toContain('"adopt","--all"]');
-        else expect(result.stdout).not.toContain('ADOPT ');
+        else{
+          expect(result.stdout).not.toContain('ADOPT ');
+          const later=result.stdout.match(/^Later: (.+)$/m)?.[1];
+          expect(later).toBeDefined();
+          expect(later).not.toMatch(/<[^>]+>/);
+          const command=later.match(/^(pitbox adopt --all)(?=\s+previews\b|$)/)?.[1];
+          expect(command).toBeDefined();
+          const preview=invoke(command.split(' ').slice(1),{...env,PITBOX_ROOT:target});
+          expect(preview.status,preview.stdout+preview.stderr).toBe(0);
+          expect(preview.stdout).toContain('installed-one');
+        }
         expect(fs.existsSync(path.join(target,'skills/inbox/knowledge/installed-one'))).toBe(false);
       }finally{fs.rmSync(base,{recursive:true,force:true});fs.rmSync(home,{recursive:true,force:true});}
     }

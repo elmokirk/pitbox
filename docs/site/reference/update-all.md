@@ -36,6 +36,22 @@ pitbox update --all --yes --expect PLAN_REF # replace PLAN_REF with the value pr
 5. **Skips** unchanged skills with a warning (no unnecessary version bumps)
 6. **Skips** Skills whose sources cannot be checked or have blocking scan findings and reports the reason per Skill
 
+## Local changes and the upstream
+
+Pitbox compares three things, each from a record: the bytes it last took from the upstream (`provenance_meta.source_digest`, and from 0.1.1 intake or update on also `taken_digest`, the same bytes in workspace form), the workspace now, and the upstream now. `pitbox update <name>` and `pitbox update --all` always compare against the recorded upstream, so both give the same answer for the same Skill. JSON carries the result as `direction` on each `check-update` plan item and as `data.state`, `data.upstream_changed` and `data.local_changes` on a single-Skill update.
+
+| Upstream | Workspace | `update <name>` | `update --all` |
+|---|---|---|---|
+| unchanged | unchanged | no changes | unchanged |
+| unchanged | local changes | `local changes, upstream unchanged`: nothing to update | skipped with `local-changes`, counted as unchanged |
+| changed | unchanged | an update as usual (`direction: update`) | included |
+| changed | local changes | the preview's first line says `This update replaces local changes`, lists the files, and applies only with `--yes --expect PLAN_REF`; the backup and its restore step are printed | left out with `replaces-local-changes` and the command `pitbox update <name>` |
+| changed | no record | the preview says that Pitbox cannot tell the direction (`local-changes-unknown`) | included, with the same warning |
+
+A kept edit (`pitbox update <name> --from <target id>`) counts as a local change.
+
+Installed copies follow the same rule. A copy holds an edit only when its bytes match none of the states Pitbox wrote or holds (the workspace, the bytes last taken, the versions the last 20 updates replaced, the recorded workspace state or the last commit when the rest of the folder is unchanged). An older or untouched copy is named as `older-copy` with the step that refreshes it (a `pitbox sync` command only when the workspace has no local changes, since sync refuses those), never offered as something to keep, and never blocks. When the refresh after an upstream change would replace an edited copy, `update --all` leaves the Skill out (`edited-copy`, with `pitbox update <name> --from <target id>` to keep the edit or `pitbox update <name>` to replace it), and `pitbox update <name>` says first that it replaces an edited installed copy, needs `--yes --expect PLAN_REF`, and prints the copy's restore step. Without `taken_digest`, for a GitHub upstream Pitbox checks out the recorded revision and compares against it; without that evidence the direction is reported as unknown, never guessed. `--force` skips only the uncommitted-change guard; a batch never replaces local changes.
+
 GitHub imports record `provenance_meta.upstream_name` and `upstream_path` before applying `--rename`, plus `origin_branch` for a selected branch. Batch and single-Skill updates use that exact source identity while keeping the governed local name. A name change alone is ignored during comparison; upstream instruction and companion-file changes still appear normally. Repositories on different recorded branches are fetched separately.
 
 Legacy imports without those fields can use a recorded GitHub single-Skill folder URL (or the same repository's recorded ingest folder URL). An exact unrenamed match remains supported. An unresolved rename produces `source-mapping-required`; no approximate name is selected. Repair its mapping with the actual repository, branch and Skill folder:
@@ -62,11 +78,11 @@ pitbox update your-skill --from "<installed-copy-folder>" --no-sync --json
 pitbox update your-skill --from "<installed-copy-folder>" --no-sync --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-Replace PLAN_REF with the preview's value. Review the changed file list, short SKILL.md diff and security findings. A workspace-newer warning means applying replaces newer workspace content; unknown direction is also explained. Every installed-copy apply requires a matching reference, even when its version is ahead. Source or workspace changes invalidate it.
+Replace PLAN_REF with the preview's value. Review the changed file list, short SKILL.md diff and security findings. A `workspace-newer` warning means applying replaces newer workspace content; a `content-diverged` warning means the installed copy and the workspace differ and neither can be shown to be newer. Every installed-copy apply requires a matching reference, even when its version is ahead. Source or workspace changes invalidate it.
 
 Material updates bump the version, preserve lifecycle and record a scan. Identical content keeps its version but still provides a verifiable plan and records the scan on apply. `--no-sync` leaves installed copies for a separate installation review. The local UI's **Keep this installed version** accepts only a fresh audited realpath for that Skill. Ordinary CLI folder sources remain supported.
 
-Recovering an audited installed copy of the same Skill preserves its upstream origin, URL, base revision and path mapping. The existing [change history](../guide/change-history.md) records the recovery as `upstream:harness-copy`, and the update ledger records the installed source path. GitHub Skills remain in `update --all` scope. The next source update may show a divergence from the recovered local edit; review its diff before applying. A deliberate replacement from another external source keeps the existing replacement behavior and previews **Source tracking changes from … to …** before confirmation.
+Recovering an installed copy of the same Skill (`--from <target id>` or its folder) never changes which upstream the Skill tracks: origin, URL, base revision, path mapping and `source_digest` stay, and `provenance_meta.kept_edit` records the target the bytes came from. The [change history](../guide/change-history.md) records the recovery as `upstream:harness-copy`, and the update ledger records the installed source path with `origin: harness-copy`. Without `--from`, `update` never takes an installed copy; it names each copy with a different edit and the command that keeps it. When two agent copies hold different edits, `update <name>` stops with `divergent-copies` and prints one keep command per copy; keep one first. GitHub Skills remain in `update --all` scope; see [Local changes and the upstream](#local-changes-and-the-upstream) for what the next update does with the kept edit. A deliberate replacement from another external source keeps the existing replacement behavior and previews **Source tracking changes from … to …** before confirmation.
 
 ### Troubleshooting installed recovery
 

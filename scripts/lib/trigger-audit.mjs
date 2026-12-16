@@ -171,7 +171,7 @@ export function recordsToAuditInput(records){
       const fm = parseFrontmatterLoose(md);
       description = fm.description || '';
     } catch {}
-    out.push({ name: r.manifest.name, description, library: r.manifest.library || null, category: r.manifest.category || null });
+    out.push({ name: r.manifest.name, description, bundle: r.manifest.bundle || null, category: r.manifest.category || null });
   }
   return out;
 }

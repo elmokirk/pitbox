@@ -26,7 +26,8 @@ function skillArchive(){
 
 describe('CLI acceptance',()=>{
   it('exposes the Pitbox command groups and the single pitbox bin',()=>{
-    const result=run('--help');
+    // pitbox --help lists the stable commands (plan 0.1.1 E1); help all lists every command group.
+    const result=run('help','all');
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('Usage: pitbox <command>');
     expect(result.stdout).toContain('update <name>|--all');
@@ -58,7 +59,7 @@ describe('CLI acceptance',()=>{
     expect(result.stderr).toBe('');
   });
   it('rejects recognized flags on the wrong command and conflicting scopes',()=>{
-    const wrong=run('library','list','--target','codex','--yes','--json');
+    const wrong=run('pack','list','--target','codex','--yes','--json');
     expect(wrong.status).not.toBe(0);
     expect(JSON.parse(wrong.stdout).errors[0].message).toContain('--target is not supported');
     const conflicting=run('update','sample-skill','--all','--json');

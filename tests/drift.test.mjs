@@ -19,17 +19,27 @@ describe('detectDrift',()=>{
   });
   it('ahead: installed version > registry version (excluded from refresh)',()=>{
     const d=detectDrift({installedVersion:'2.0.0',registryVersion:'1.9.9',installedSkillSha:sha('b'),registrySkillSha:sha('a')});
-    expect(d).toEqual({direction:'ahead',kind:'version',installed_version:'2.0.0',registry_version:'1.9.9'});
+    expect(d).toEqual({direction:'ahead',kind:'version',installed_version:'2.0.0',registry_version:'1.9.9',content_changed:true});
   });
-  it('ahead wins over behind on equal versions (defensive)',()=>{
-    // equal versions can never produce a direction conflict; guard the branch anyway
+  it('keeps version direction and records the independent content difference',()=>{
     const d=detectDrift({installedVersion:'1.1.0',registryVersion:'1.0.0',installedSkillSha:sha('x'),registrySkillSha:sha('y')});
     expect(d.direction).toBe('ahead');
     expect(d.kind).toBe('version');
+    expect(d.content_changed).toBe(true);
   });
   it('content drift: same version, different SKILL.md sha (edit-without-bump, RT2-01)',()=>{
+    // Plan 0.1.1 AC-C1: equal versions with changed content have no version
+    // direction, so the direction is diverged; behind and ahead exist only for
+    // version differences.
     const d=detectDrift({installedVersion:'1.0.0',registryVersion:'1.0.0',installedSkillSha:sha('old'),registrySkillSha:sha('new')});
-    expect(d).toEqual({direction:'behind',kind:'content',installed_version:'1.0.0',registry_version:'1.0.0'});
+    expect(d).toEqual({direction:'diverged',kind:'content',installed_version:'1.0.0',registry_version:'1.0.0'});
+  });
+  it('does not infer version direction from an absent or malformed version',()=>{
+    for(const installedVersion of [null,'','unknown']){
+      const input={installedVersion,registryVersion:'2.0.0',installedSkillSha:sha('old'),registrySkillSha:sha('new')};
+      expect(detectDrift(input)).toMatchObject({kind:'content',direction:'diverged'});
+      expect(detectDrift({...input,installedSkillSha:sha('new')})).toBeNull();
+    }
   });
   it('no content drift when shas match',()=>{
     expect(detectDrift({installedVersion:'1.0.0',registryVersion:'1.0.0',installedSkillSha:sha('same'),registrySkillSha:sha('same')})).toBeNull();

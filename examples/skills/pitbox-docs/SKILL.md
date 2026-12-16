@@ -15,7 +15,7 @@ Documentation skill for contributors to the Pitbox product. Docs are part of the
 
 - User documentation lives in `docs/site/`: `getting-started/` (install, first workspace), `guide/` (concepts), `reference/` (commands, JSON contract, settings, MCP tools) and `how-to/` (tasks). `docs/site/index.md` lists every page.
 - Pages stay Markdown-native: frontmatter with `title`, `description` and `navigation` (`group`, `order`), relative Markdown links, no HTML blobs, no generated artifacts.
-- Examples use placeholders (`your-workspace`, `your-skill`, `your-library`), never real names, handles or paths.
+- Examples use placeholders (`your-workspace`, `your-skill`, `your-bundle`), never real names, handles or paths.
 - Never hand-edit generated files (`registry/skills.yaml`, `REPO_MAP.md`, `registry/install-status.json`); document the command that regenerates them instead.
 
 ## 2. Per-change Definition of Done

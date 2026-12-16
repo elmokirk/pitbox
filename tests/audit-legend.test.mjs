@@ -16,7 +16,7 @@ it('groups the harness audit summary with standalone tips',()=>{
       'INSTALLATION STATES',
       '  Not installed yet=2',
       '',
-      'LIBRARY CHECKS',
+      'BUNDLE CHECKS',
       '  0 bundle(s) checked, 0 violation(s)',
       '',
       'TIP: Use --json for full names and versions.',

@@ -24,20 +24,20 @@ Project folders are separate: see [Project Skills](project-skills.md). `pitbox p
 
 ## Other agents that read General agents
 
-`~/.agents/skills` is a shared convention, not a Pitbox folder. Besides the four supported readers, these agents read it according to their own docs (checked 2026-12-04): [Amp](https://ampcode.com/docs/customize/skills), [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md), [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/customize-copilot/add-skills), [Goose](https://block.github.io/goose/docs/guides/context-engineering/using-skills), [Junie](https://junie.jetbrains.com/docs/agent-skills.html), [Kimi Code CLI](https://www.kimi.com/code/docs/en/kimi-code-cli/customization/skills.html), [Kiro CLI](https://kiro.dev/docs/skills/) (3.7.1 and later), [Roo Code](https://docs.roocode.com/features/skills), [Warp](https://docs.warp.dev/agents/capabilities/skills), [Windsurf](https://docs.windsurf.com/windsurf/cascade/skills) and [Zed](https://zed.dev/docs/ai/skills). A Skill you sync to `agents` can therefore appear in these agents too. Pitbox does not test them and does not show them as targets; removing a Skill from `agents` also removes it for them.
+`~/.agents/skills` is a shared convention, not a Pitbox folder. Besides the four supported readers, [GitHub Copilot](https://docs.github.com/en/copilot/concepts/agents/about-agent-skills) and [Gemini CLI](https://geminicli.com/docs/cli/skills/) read it according to their own docs (checked 2026-12-15). [Antigravity CLI](https://antigravity.google/docs/cli/gcli-migration/) reads `.agents/skills` only inside a project; its global folders are under `~/.gemini/` (checked 2026-12-15), so a Skill in `~/.agents/skills` does not reach it. Other agents appear with this folder in the third-party agent table of the `skills` installer; Pitbox has not checked their docs. A Skill you sync to `agents` can therefore appear in these agents too. Pitbox does not test them and does not show them as targets; removing a Skill from `agents` also removes it for them.
 
 ## Shared folder or the agent's own folder
 
-Pi reads `~/.agents/skills` (General agents) natively, so every Skill synced there
+Pitbox counts Pi as a reader of `~/.agents/skills` (General agents; source in [Supported agents](../reference/harnesses.md)), so every Skill synced there
 already works in Pi. Use `~/.pi/agent/skills` only for Pi-only Skills, such as testing
 a Skill specifically in Pi. Pitbox creates that Skills subfolder on the first
 installation when `~/.pi` exists; otherwise the Pi target is unavailable.
 OpenCode and Grok Build likewise have optional own-folder targets,
 available when their config folders exist; General agents already serves them.
 
-A Skill in both folders is visible twice. Pi keeps the first discovered Skill and
-warns about the name collision, as described in its
-[Skills documentation](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/skills.md).
+A Skill in both folders is visible twice. How Pi handles the duplicate name is not
+checked here; its [Skills documentation](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md) lists both folders (seen through a
+search result on 2026-12-15, not re-read).
 Pitbox warns with `double-visibility` in the plan for any of these own folders plus
 General agents. Choose one destination for a Skill. Never join these folders with
 a junction or symlink.
@@ -54,7 +54,7 @@ removal: untick the destination, review the shared-folder warning, then confirm.
 Run `pitbox doctor --json` to check links without changing them. If the agent
 already reads the shared folder, remove only the directory junction with `rmdir`
 on Windows, or only the link with `rm` on POSIX after checking its destination.
-Pi reads `~/.agents/skills` natively. Never recursively delete the shared folder.
+Pitbox counts Pi as a reader of `~/.agents/skills`. Never recursively delete the shared folder.
 
 ## Install in Pi only
 
@@ -63,7 +63,7 @@ pitbox sync your-skill --target pi --json
 pitbox sync your-skill --target pi --yes --expect PLAN_REF --json # replace PLAN_REF with the value printed above
 ```
 
-Own-folder installation uses a bounded local copy, without the upstream installer. Shared and Claude Code installations continue to use the pinned installer. `data.invocation` is empty for local copies. Without `--target`, batch sync keeps the compatible enabled shared-folder defaults. Bundle install (`library install`) and alignment across agent folders keep those defaults too.
+Own-folder installation uses a bounded local copy, without the upstream installer. Shared and Claude Code installations continue to use the pinned installer. `data.invocation` is empty for local copies. Without `--target`, batch sync keeps the compatible enabled shared-folder defaults. Alignment across agent folders keeps those defaults too.
 
 ## Install or remove a selection
 

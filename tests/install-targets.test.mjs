@@ -35,12 +35,10 @@ function workspace(){
 // Fake installer: claude-code writes .claude/skills, every universal agent .agents/skills.
 function runner(root){
   const bin=path.join(root,'fake-bin');fs.mkdirSync(bin);fs.writeFileSync(path.join(bin,'package.json'),'{}');
-  const npx=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  const npx=path.join(bin,'npx-cli.js');
   fs.writeFileSync(npx,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const a=process.argv.slice(process.argv[2]==='--prefix'?4:2),home=process.env.USERPROFILE||process.env.HOME;const end=a.findIndex((x,i)=>i>a.indexOf('-a')&&x.startsWith('-'));const targets=a.slice(a.indexOf('-a')+1,end<0?a.length:end);fs.appendFileSync(path.join(home,'calls.jsonl'),JSON.stringify(targets)+'\\n');for(const target of targets)for(const name of a.includes('--skill')?[a[a.indexOf('--skill')+1]]:a.slice(a.indexOf('-s')+1,a.indexOf('-a'))){const folder={'claude-code':'.claude/skills'}[target]||'.agents/skills';const dest=path.join(home,folder,name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.rmSync(dest,{recursive:true,force:true});fs.cpSync(a.includes('--skill')?a[2]:path.join(a[2],name),dest,{recursive:true});}\n");
-  if(process.platform!=='win32')fs.chmodSync(npx,0o755);
-  fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.7.4"));\n');
-  if(process.platform!=='win32')fs.chmodSync(path.join(bin,'npm'),0o755);
-  return process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`};
+  fs.writeFileSync(path.join(bin,'npm-cli.js'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.11.0"));\n');
+  return {PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
 }
 function cli2run(root,homeDir,extraEnv={}){
   const env={...process.env,PITBOX_ROOT:root,HOME:homeDir,USERPROFILE:homeDir,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',DISABLE_TELEMETRY:'1',DO_NOT_TRACK:'1',npm_config_offline:'true',...extraEnv};
@@ -189,6 +187,25 @@ describe('double visibility and divergent copies',()=>{
     // A second sync into pi alone still warns: the copy in agents stays.
     const again=run(['sync','sample-skill','--target','pi']);
     expect(again.body.warnings.some(w=>w.type==='double-visibility')).toBe(true);
+  });
+  it('copies the same runtime files to native and installer targets',()=>{
+    const root=workspace(),homeDir=home(),run=cli2run(root,homeDir,runner(root));
+    fs.mkdirSync(ownTargetConfigDir('pi',homeDir),{recursive:true});
+    const source=path.join(root,'skills','active','meta','sample-skill');
+    const excluded=['skill.yaml','assets/metadata.json','.gitkeep','.git/log','__pycache__/file',
+      '__pypackages__/file','node_modules/dependency.txt','assets/tool.pyc'];
+    for(const relative of [...excluded.slice(1),'assets/runtime.txt']){
+      const file=path.join(source,relative);
+      fs.mkdirSync(path.dirname(file),{recursive:true});
+      fs.writeFileSync(file,relative);
+    }
+    const result=run(['sync','sample-skill','--target','pi,agents','--yes']);
+    expect(result.status,result.stdout+result.stderr).toBe(0);
+    for(const dir of [ownTargetDir('pi',homeDir),path.join(homeDir,'.agents','skills')]){
+      const copy=path.join(dir,'sample-skill');
+      expect(fs.readFileSync(path.join(copy,'assets','runtime.txt'),'utf8')).toBe('assets/runtime.txt');
+      for(const relative of excluded)expect(fs.existsSync(path.join(copy,relative)),relative).toBe(false);
+    }
   });
   it('keeps the workspace version with --replace-divergent after a reviewed plan',()=>{
     const root=workspace(),homeDir=home(),run=cli2run(root,homeDir,runner(root));

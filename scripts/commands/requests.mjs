@@ -1,19 +1,27 @@
 import {projectionPlan,refreshProjections} from './registry.mjs';
-// Approving a proposal applies its files after the reviewed plan; other kinds record the decision and name the command.
+// Approving a request applies it in one reviewed step: a proposal writes its files, a lifecycle request runs its command,
+// an install-source request runs add --install. A deny records the decision only.
 import fs from 'node:fs';
+import {copyPath,removePath} from '../lib/fs-safe.mjs';
 import os from 'node:os';
 import path from 'node:path';
 import {stampManifest,writeManifest,assertManifestCurrent} from '../lib/manifest.mjs';
-import {resolveActor} from '../lib/actor.mjs';
+import {CONFIRMATION_ENV,confirmationChannel,isInteractive,resolveActor,resolveVia} from '../lib/actor.mjs';
+import {childConfirmation,ownerCommand} from '../lib/review-gate.mjs';
+import {unknownInstallTargetIds} from '../lib/harness-paths.mjs';
+import {scanReport} from '../lib/scan-report.mjs';
 import {installSourceInput,sourceIdFor} from '../lib/source-id.mjs';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
-import {emitFailure,root,fail,nowIso,records,skill,planReference,checkPlanReference,actionLock,opsAppend,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {SKILL_NAME_PATTERN,actionLock,checkPlanReference,confirm,fail,nowIso,opsAppend,planReference,previewOrConfirm,records,
+  report,root,textPlanLines,
+  skill} from '../lib/cli/core.mjs';
 import {atomicWriteFile,withWorkspaceRead} from '../lib/concurrency.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
 import {parseRequest,triagePlan,applyDecision,sortForTriage,staleness,requestCompleted} from '../lib/requests.mjs';
 import {CATEGORIES,sha256,validateWorkspace,writeYaml,syncMirrors,recordForDir} from '../lib/workspace.mjs';
-import {exactScanHash,findingsApprovals,inspectSkill,withScanFingerprint,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
+import {assertAcceptedFindings,exactScanHash,findingsApprovals,inspectSkill,withScanFingerprint,recordScans,scanBlocked,
+  scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
 import {validateProposal} from '../lib/proposal-paths.mjs';
 import {scanHarnessInstallations} from '../lib/harness-paths.mjs';
 import {assertUnlinkedPath,compareSides,directorySide,inMemorySide} from '../lib/copy-diff.mjs';
@@ -23,6 +31,7 @@ import {copyTree,manifestTemplate,normalizedCandidate,candidateUnit,inspectUnit,
 import {sanitizeFolder} from '../lib/naming.mjs';
 import {walkFiles} from '../lib/hashing.mjs';
 import {replaceDirectoryFromCopy} from '../lib/directory-swap.mjs';
+import {saveBackup} from '../lib/safe-delete.mjs';
 import {batchError} from '../lib/batch-receipt.mjs';
 import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
 
@@ -137,12 +146,12 @@ function prepareProposal(request){
       if(validation.errors.length)fail(`Invalid proposal: ${validation.errors.join('; ')}`);
     }else{
       const normalized=normalizedCandidate({dir:sourceDir,name:request.skill},{category:proposalCategory(request),prov:proposalProvenance(request),tpl:manifestTemplate(),ingestedAt});
-      try{dir=candidateUnit({dir:sourceDir,name:request.skill},normalized).dir;fs.cpSync(dir,path.join(temp,'normalized'),{recursive:true});}
-      finally{fs.rmSync(normalized,{recursive:true,force:true});}
+      try{dir=candidateUnit({dir:sourceDir,name:request.skill},normalized).dir;copyPath(dir,path.join(temp,'normalized'),{recursive:true});}
+      finally{removePath(normalized,{recursive:true,force:true});}
       dir=path.join(temp,'normalized');
     }
     return {temp,dir,sourceDir,rec,entries,version,ingestedAt,originalHash,unit:inspectUnit({dir,name:request.skill})};
-  }catch(error){fs.rmSync(temp,{recursive:true,force:true});throw error;}
+  }catch(error){removePath(temp,{recursive:true,force:true});throw error;}
 }
 
 // Only called with the candidate prepared under writeRequestDecision's still-held writer lock.
@@ -168,7 +177,9 @@ function applyProposal(request,opts,prepared,acceptance){
   const manifest=loadRecord(dir).manifest;
   manifest.provenance_meta=withScanFingerprint(manifest.provenance_meta,unit);
   delete manifest.provenance_meta.reviewed.approved_at;
-  if(acceptance)manifest.provenance_meta.reviewed.approved_at=acceptance.approved_at;
+  delete manifest.provenance_meta.reviewed.via;
+  if(acceptance)Object.assign(manifest.provenance_meta.reviewed,
+    {approved_at:acceptance.approved_at,via:confirmationChannel()||resolveVia()});
   const nextManifest=stampManifest(manifest,proposalActor(request),ingestedAt);
   writeManifest(loadRecord(dir),nextManifest,undefined,{stamp:false});
   const approvals=acceptance?findingsApprovals(unit,acceptance):[];
@@ -179,10 +190,13 @@ function applyProposal(request,opts,prepared,acceptance){
   const stagingRoot=path.join(root,'private','local','swaps');
   assertUnlinkedPath(stagingRoot);
   const files=new Set([...entries.map(([relative])=>relative),'SKILL.md','skill.yaml']);
+  // The folder is saved before the proposal replaces it (plan 0.1.1 statement 1); no backup, no write.
+  const saved=saveBackup(root,{path:rec.dir,name:request.skill,label:'workspace'});
+  const restore=saved?[{...saved,origin:rec.relDir,command:`${saved.command} --replace`}]:[];
   replaceDirectoryFromCopy({
     source:dir,destination:rec.dir,stagingRoot,readRoot:root,
     copy(source,destination){
-      fs.cpSync(rec.dir,destination,{recursive:true,verbatimSymlinks:true});
+      copyPath(rec.dir,destination,{recursive:true,verbatimSymlinks:true});
       for(const relative of files){
         const target=path.join(destination,...relative.split('/'));
         assertUnlinkedPath(target);
@@ -198,7 +212,7 @@ function applyProposal(request,opts,prepared,acceptance){
       for(const approval of approvals)opsAppend(approval);
     }
   });
-  return {target:rec.relDir,files:entries.map(([rel])=>rel),new_skill:false,lifecycle:rec.manifest.lifecycle,version_from:String(rec.manifest.version),version_to:version,installed_copies_older:installed};
+  return {target:rec.relDir,files:entries.map(([rel])=>rel),new_skill:false,lifecycle:rec.manifest.lifecycle,version_from:String(rec.manifest.version),version_to:version,installed_copies_older:installed,restore};
 }
 
 function approvalScan(request,opts){
@@ -214,7 +228,7 @@ function readApprovalScan(request,opts){
   if(!isProposal(request))return {units:[],review:scanReview([],opts)};
   const prepared=prepareProposal(request);
   try{return preparedApprovalScan(prepared,opts);}
-  finally{fs.rmSync(prepared.temp,{recursive:true,force:true});}
+  finally{removePath(prepared.temp,{recursive:true,force:true});}
 }
 
 function preparedApprovalScan({rec,unit,originalHash},opts){
@@ -257,12 +271,13 @@ export function requestDecisionRef(id,decision,text,answers,reason,skillHash=nul
 
 export function writeRequestDecision(id,decision,answers=[],reason='',opts={}){
   requireRequestId(id);
-  const lock=actionLock('request-decisions.lock');
+  const lock=opts.decisionLock||actionLock('request-decisions.lock');
   let workspaceLock=null,prepared=null;
   try{
     if(decision==='approved')workspaceLock=actionLock();
     const {request,text}=readRequestDraft(id);
     if(request.status!=='pending')fail(`request ${id} is already ${request.status}`);
+    if(opts.alreadyActive&&activeActivationRef(request)!==opts.alreadyActive)throw staleApproval();
     if(decision==='approved'&&request.action==='unsync'&&!request.targets?.length)fail('Ask the agent to re-request with targets; reject this request.');
     if(decision==='approved'&&isProposal(request))prepared=prepareProposal(request);
     const {units,review}=prepared?preparedApprovalScan(prepared,opts):decision==='approved'?approvalScan(request,opts):{units:[],review:scanReview([],opts)};
@@ -275,72 +290,244 @@ export function writeRequestDecision(id,decision,answers=[],reason='',opts={}){
     const acceptance=prepared?.unit.scan.summary.high&&opts.allowFindings!==undefined?
       {command:'requests approve',plan_ref:planRef,approved_at:nowIso()}:null;
     const applied=prepared?applyProposal(request,opts,prepared,acceptance):null;
-    const d={...applyDecision(request,decision,{answers,decided_by:'workspace-owner',reason}),...opts.decisionFields};
+    const d={...applyDecision(request,decision,{answers,decided_by:'workspace-owner',reason}),...opts.decisionFields,
+      ...(applied?{completed:true,result:'applied'}:{})};
     if(applied&&opts.allowFindings!==undefined)d.findings_override=String(opts.allowFindings).trim();
     atomicWriteFile(path.join(REQUESTS_DIR(),id+'.json'),JSON.stringify(d,null,2));
     // Resolved requests free pending slots; their filenames retain the daily quota.
     atomicWriteFile(path.join(REQUESTS_DIR(),id+'.resolved'),'');
     const warnings=[];
     if(applied)refreshProjections(warnings);
-    opsAppend({command:'requests '+(decision==='approved'?'approve':'deny'),skill:request.skill,harnesses:[],result:0,...(applied?{actor:proposalActor(request)}:{}),request:id,answers});
+    opsAppend({command:'requests '+(decision==='approved'?'approve':'deny'),skill:request.skill,harnesses:[],result:0,
+      ...(applied?{actor:proposalActor(request)}:{}),request_id:id});
     return {decision:d,applied,warnings};
   }finally{
-    try{if(prepared)fs.rmSync(prepared.temp,{recursive:true,force:true});}
-    finally{try{workspaceLock?.release();}finally{lock.release();}}
+    try{if(prepared)removePath(prepared.temp,{recursive:true,force:true});}
+    finally{try{workspaceLock?.release();}finally{if(!opts.decisionLock)lock.release();}}
   }
 }
 
 const CLI=fileURLToPath(new URL('../skillctl.mjs',import.meta.url));
-function addInstall(args){
-  const run=spawnSync(process.execPath,[CLI,...args,'--json'],{cwd:root,env:{...process.env,PITBOX_ROOT:root,PITBOX_OUTPUT:'normal'},encoding:'utf8',timeout:15*60*1000,maxBuffer:64*1024*1024,shell:false});
-  try{return {status:run.status,result:JSON.parse(run.stdout)};}
-  catch{fail('The reviewed installation did not return a result. Preview the approval again.');}
+const staleApproval=()=>Object.assign(new Error('The approval plan changed.'),
+  {code:'plan-stale',hint:'Preview the approval again and review the current plan.'});
+// Runs one reviewed Pitbox command as a child process. The parent holds no workspace lock meanwhile (no nested lock).
+// An apply child gets --yes --expect <its previewed plan> and a one-time confirmation token for exactly that plan,
+// which carries this run's channel and the request id (lib/actor.mjs).
+function runChild(args,{requestId,planRef}={}){
+  const env={...process.env,PITBOX_ROOT:root,PITBOX_OUTPUT:'normal'};
+  delete env[CONFIRMATION_ENV];
+  const token=planRef?childConfirmation(root,planRef,{requestId}):null;
+  try{
+    const argv=planRef?[...args,'--yes','--expect',planRef]:args;
+    const run=spawnSync(process.execPath,[CLI,...argv,'--json'],{cwd:root,env:{...env,...token?.env},encoding:'utf8',
+      timeout:15*60*1000,maxBuffer:64*1024*1024,shell:false});
+    try{return {status:run.status,result:JSON.parse(run.stdout)};}
+    catch{fail('The reviewed change did not return a result. Preview the approval again.');}
+  }finally{token?.dispose();}
 }
+function ownerApprovalLine(){
+  const command=ownerCommand();
+  return command?`Next: Ask the owner to run ${command} in a terminal and confirm.`
+    :'Ask the owner to repeat the preview in a terminal and confirm.';
+}
+
+// In a terminal the owner sees the plan and answers once; scripts and agents use --yes --expect <plan_ref>.
+async function approvalDecision(opts,lines,planRef,question){
+  if(opts.yes){
+    if(opts.expect!==planRef)throw staleApproval();
+    return true;
+  }
+  if(opts.json||!isInteractive()){
+    const preview=opts.acceptFindings?[...lines,ownerApprovalLine()]:textPlanLines(opts.result,lines);
+    report(opts,opts.result,preview);
+    return false;
+  }
+  for(const line of lines)console.log(line);
+  return confirm(question);
+}
+function reportBlockedApproval(opts,errors,{plan=[],warnings=[],request}={}){
+  const findings=warnings.filter(warning=>warning.type==='scan-finding'&&warning.severity==='high');
+  report(opts,{command:'requests approve',errors,plan,warnings,...(request?{data:{request}}:{})},
+    [...(findings.length?scanReport(findings,opts).lines:[]),
+      ...errors.map(error=>`${error.code}: ${error.message}${error.hint?'\nTIP: '+error.hint:''}`)]);
+  process.exitCode=1;
+}
+
 // The owner's approval runs the reviewed add --install plan; High findings need --accept-findings here, never in the request (S8).
+// When not every Skill installs, the request reads approved with completed: false and result: partial, and lists installed.
 async function approveInstallSource(pending,text,answers,opts){
   const source=installSourceInput(pending.source),targets=pending.targets||[];
   if(!source||!targets.length)fail('This install-source request has no valid GitHub source or targets; deny it.');
   const args=['add',source,'--install',targets.join(','),...(opts.acceptFindings?['--accept-findings']:[])];
-  const {result:preview}=addInstall(args);
-  if(!preview.ok){
-    emitFailure('requests approve',preview.errors,{plan:preview.plan,warnings:preview.warnings});
-    if(!opts.json)for(const error of preview.errors)console.error(`${error.code}: ${error.message}${error.hint?'\nTIP: '+error.hint:''}`);
-    return;
-  }
-  const planRef=requestDecisionRef(pending.id,'approved',text,answers,opts.reason||'',preview.data.plan_ref,opts.acceptFindings?'accept-findings':null);
+  const {result:preview}=runChild(args);
+  if(!preview.ok)return reportBlockedApproval(opts,preview.errors,{plan:preview.plan,warnings:preview.warnings});
+  const planRef=requestDecisionRef(pending.id,'approved',text,answers,opts.reason||'',preview.data.plan_ref,
+    opts.acceptFindings?'accept-findings':null);
   const request={id:pending.id,skill:pending.skill,action:pending.action,source,targets,reason:pending.reason};
   const risky=preview.plan.filter(step=>step.will_skip==='scan-high').map(step=>step.target);
-  const findings=preview.warnings.filter(warning=>warning.type==='scan-finding'&&warning.severity==='high').map(({skill,rule,file,line})=>`  ${skill}: ${rule} ${file}:${line}`);
+  const findings=preview.warnings.filter(warning=>warning.type==='scan-finding'&&warning.severity==='high')
+    .map(({skill,rule,file,line})=>`  ${skill}: ${rule} ${file}:${line}`);
   if(risky.length){
     const error=batchError('scan-high',`${risky.length} Skill${risky.length===1?' has':'s have'} High findings: ${risky.join(', ')}.`,
-      'Review the findings. To install them, approve again with --accept-findings; otherwise deny the request.');
-    if(opts.json)return emitFailure('requests approve',[error],{plan:preview.plan,warnings:preview.warnings,data:{request}});
-    console.error([...findings,`BLOCK ${error.message}`,`TIP: ${error.hint}`].join('\n'));
-    process.exitCode=1;
-    return;
+      'Ask the owner to review the findings and approve in a terminal with --accept-findings, or deny the request.');
+    return reportBlockedApproval(opts,[error],{plan:preview.plan,warnings:preview.warnings,request});
   }
-  if(opts.yes&&opts.expect!==planRef)throw Object.assign(new Error('The approval plan changed.'),{code:'plan-stale',hint:'Preview the approval again and review the current plan.'});
   const result={command:'requests approve',plan:preview.plan,warnings:preview.warnings,data:{plan_ref:planRef,request}};
-  const accept=opts.acceptFindings?' --accept-findings':'';
-  if(!opts.yes){
-    report(opts,result,[`Approve ${pending.id}: install ${source} in ${targets.join(', ')}.`,
-      ...preview.plan.filter(step=>['stage','install'].includes(step.type)).map(step=>`PLAN ${step.type}: ${step.target}`),
-      ...(opts.acceptFindings&&findings.length?['ACCEPT High findings for these bytes:',...findings]:[]),
-      `Next: pitbox requests approve ${pending.id}${accept} --yes --expect ${planRef}`]);
-    return;
-  }
-  const {status,result:applied}=addInstall([...args,'--yes','--expect',preview.data.plan_ref]);
+  const lines=[`Approve ${pending.id}: install ${source} in ${targets.join(', ')}.`,
+    ...preview.plan.filter(step=>['stage','install'].includes(step.type)).map(step=>`PLAN ${step.type}: ${step.target}`),
+    ...(opts.acceptFindings&&findings.length?['ACCEPT High findings for these bytes:',...findings]:[])];
+  const question=`Approve and install now?${opts.acceptFindings&&findings.length?' This accepts the High findings above.':''}`;
+  if(!await approvalDecision({...opts,result},lines,planRef,question))return;
+  const {status,result:applied}=runChild(args,{requestId:pending.id,planRef:preview.data.plan_ref});
   const items=applied.data?.items||[];
+  const {warnings,suggestions}=applied;
+  const notices=appliedNoticeLines(warnings,suggestions);
   if(status!==0||!applied.ok){
-    report(opts,{command:'requests approve',actions:applied.actions,errors:applied.errors.length?applied.errors:[batchError('failed','The installation did not finish.','Review the result and preview the approval again.')],warnings:applied.warnings,data:{request,items}},
-      applied.errors.map(error=>`${error.code}${error.skill?' '+error.skill:''}: ${error.message}`));
+    const errors=applied.errors.length?applied.errors
+      :[batchError('failed','The installation did not finish.','Review the result and preview the approval again.')];
+    report(opts,{command:'requests approve',actions:applied.actions,errors,warnings,suggestions,data:{request,items}},
+      [...errors.map(error=>`${error.code}${error.skill?' '+error.skill:''}: ${error.message}`),...notices]);
     process.exitCode=1;
     return;
   }
   const installed=items.filter(item=>item.status==='succeeded').map(item=>item.skill);
-  const {decision:d}=writeRequestDecision(pending.id,'approved',answers,opts.reason||'',{decisionFields:{installed}});
-  report(opts,{command:'requests approve',actions:[{type:'decision',target:pending.id,result:d.status},...applied.actions],warnings:applied.warnings,data:{request:d,items}},
-    [`PASS ${pending.id} -> approved`,`PASS installed ${installed.length} Skill${installed.length===1?'':'s'} from ${source} in ${targets.join(', ')}.`]);
+  const complete=installed.length>0&&installed.length===items.length;
+  const {decision:d}=writeRequestDecision(pending.id,'approved',answers,opts.reason||'',
+    {decisionFields:{installed,...(complete?{completed:true,result:'applied'}:{completed:false,result:'partial'})}});
+  report(opts,{command:'requests approve',actions:[{type:'decision',target:pending.id,result:d.status},...applied.actions],
+    warnings,suggestions,data:{request:d,items}},
+    [`PASS ${pending.id} -> approved`,
+      `PASS installed ${installed.length} Skill${installed.length===1?'':'s'} from ${source} in ${targets.join(', ')}.`,...notices]);
+}
+
+// The commands an approved lifecycle request runs; unsync removes one target folder per command.
+function lifecycleCommands({action,skill:name,targets=[]},opts){
+  // A hand-edited request must not turn its Skill name or targets into options of the child command.
+  if(!SKILL_NAME_PATTERN.test(String(name)))fail('This request names an invalid Skill; deny it.');
+  if(!Array.isArray(targets)||targets.some(id=>typeof id!=='string'||!/^[a-z0-9-]+$/.test(id))||unknownInstallTargetIds(targets).length)
+    fail('This request names an unknown target; deny it.');
+  const strict=opts.strict?['--strict']:opts.noStrict?['--no-strict']:[];
+  if(action==='sync')return [['sync',name,...(targets.length?['--target',targets.join(',')]:[]),...strict]];
+  if(action==='unsync')return targets.map(target=>['deactivate',name,'--harness',target]);
+  return [[action,name]];
+}
+const LIFECYCLE_ACTIONS=new Set(['activate','deactivate','sync','unsync','remove']);
+const childError=(result,fallback)=>result?.errors?.length?result.errors
+  :[batchError('failed',fallback,'Review the request and preview the approval again.')];
+const stepsOf=result=>JSON.stringify((result.plan||[]).map(step=>[step.type,step.target]));
+
+// Records on a pending request which commands of a failed approval were applied, so the owner sees the partial state.
+function recordPartial(id,applied){
+  const {request}=readRequestDraft(id);
+  atomicWriteFile(path.join(REQUESTS_DIR(),id+'.json'),JSON.stringify({...request,partial:{applied,at:nowIso()}},null,2));
+}
+
+function activeActivationRef({action,skill:name}){
+  if(action!=='activate')return null;
+  const record=records().find(entry=>entry.manifest?.name===name);
+  if(record?.manifest.lifecycle!=='active'||record.manifest.enabled===false)return null;
+  const hash=exactScanHash(record.dir);
+  assertAcceptedFindings(record.dir,name,{expectedHash:hash});
+  return planReference('already-active',{folder:record.relDir,hash});
+}
+
+function appliedNoticeLines(warnings,suggestions){
+  return [...warnings.map(warning=>`WARN ${warning.message}`),
+    ...suggestions.filter(suggestion=>suggestion.type==='history-commit').map(({target,payload})=>
+      `Committed ${payload.paths} path(s) as ${target.slice(0,12)} (${payload.message}).`)];
+}
+
+// Approving a lifecycle request shows the reviewed plan and applies it in the same step (terminal: one prompt; scripts:
+// --yes --expect). One plan_ref binds the request file, the answers, the reason and the plan of every command it runs.
+async function approveLifecycle(pending,text,answers,opts){
+  const commands=lifecycleCommands(pending,opts);
+  const alreadyActive=pending.action==='activate'?withWorkspaceRead(root,()=>activeActivationRef(pending)):null;
+  const reviewed=(alreadyActive?[]:commands).map(args=>{
+    const {result}=runChild(args);
+    const itemError=result?.data?.items?.find(item=>item.error)?.error;
+    if(itemError)return {args,errors:[itemError],result};
+    if(!result?.ok||!result.data?.plan_ref)return {args,errors:childError(result,'The change has no applicable plan.'),result};
+    if(args[0]==='sync'&&result.warnings.some(warning=>warning.type==='scan-finding'&&warning.severity==='high')){
+      try{
+        withWorkspaceRead(root,()=>{
+          const record=skill(pending.skill,records());
+          assertAcceptedFindings(record.dir,pending.skill);
+        });
+      }catch(error){
+        if(error.code!=='scan-high')throw error;
+        return {args,errors:[batchError('scan-high',error.message,
+          `Ask the owner to review with pitbox scan ${pending.skill} and resolve the findings, then preview this request again.`)],result};
+      }
+    }
+    return {args,planRef:result.data.plan_ref,result};
+  });
+  const request={id:pending.id,skill:pending.skill,action:pending.action,targets:pending.targets||[],reason:pending.reason};
+  const blocked=reviewed.find(child=>child.errors);
+  if(blocked){
+    let warnings=blocked.result?.warnings||[];
+    let errors=blocked.errors;
+    if(pending.action==='activate'&&errors.some(error=>error.code==='scan-high')){
+      warnings=withWorkspaceRead(root,()=>{
+        const record=skill(pending.skill,records());
+        const unit=inspectSkill(record.dir,pending.skill);
+        return scanReview([unit],{...opts,locationsOnly:true}).warnings.filter(warning=>warning.severity==='high');
+      });
+      errors=errors.map(error=>error.code==='scan-high'?{...error,
+        hint:`Resolve the findings and preview again, or the owner runs pitbox activate ${pending.skill} --accept-findings in a terminal `
+          +`and then previews pitbox requests approve ${pending.id} to record the completed activation.`}:error);
+    }
+    return reportBlockedApproval(opts,errors,{plan:blocked.result?.plan,warnings,request});
+  }
+  // A later command of a multi-target unsync runs after the earlier ones changed the folders, so its plan_ref moves;
+  // the approval binds the first plan by reference and every later plan by its steps (type and target).
+  const childRefs=alreadyActive??reviewed.map((child,index)=>index?stepsOf(child.result):child.planRef).join(',');
+  const planRef=requestDecisionRef(pending.id,'approved',text,answers,opts.reason||'',childRefs);
+  const decision={type:'decision',target:pending.id,detail:alreadyActive?`record ${pending.skill} as already active`
+    :`approve ${pending.action} ${pending.skill}`};
+  const plan=[...reviewed.flatMap(child=>child.result.plan||[]),decision];
+  const warnings=reviewed.flatMap(child=>child.result.warnings||[]);
+  const findings=warnings.filter(warning=>warning.type==='scan-finding');
+  const lines=[
+    `Approve ${pending.id}: ${pending.action} ${pending.skill}${request.targets.length?' for '+request.targets.join(', '):''}.`
+      +(alreadyActive?' Approving records the existing activation.':' Approving applies it.'),
+    ...plan.map(step=>`PLAN ${step.type||'write'}: ${step.target||step.name}${step.detail?': '+step.detail:''}`),
+    ...(findings.length?scanReport(findings,opts).lines:[])];
+  const result={command:'requests approve',plan,warnings,data:{plan_ref:planRef,request}};
+  const question=alreadyActive?'Record the completed activation?':'Approve and apply now?';
+  if(!await approvalDecision({...opts,result},lines,planRef,question))return;
+  const decisionLock=actionLock('request-decisions.lock');
+  try{
+    if(readRequestDraft(pending.id).text!==text)throw staleApproval();
+    const actions=[],restore=[],appliedWarnings=[],suggestions=[];
+    const stop=errors=>{
+      if(actions.length)recordPartial(pending.id,actions);
+      report(opts,{command:'requests approve',actions,errors,warnings:appliedWarnings,suggestions,
+        data:{request,...(restore.length?{restore}:{})}},
+        [...errors.map(error=>`${error.code}: ${error.message}${error.hint?'\nTIP: '+error.hint:''}`),
+          ...appliedNoticeLines(appliedWarnings,suggestions),
+          `The request stays pending${actions.length?'; part of the change was applied and is listed in the request':''}.`]);
+      process.exitCode=1;
+    };
+    for(const [index,child] of reviewed.entries()){
+      const current=index?runChild(child.args).result:child.result;
+      if(index&&(!current?.data?.plan_ref||stepsOf(current)!==stepsOf(child.result)))return stop([staleApproval()]);
+      const {status,result:applied}=runChild(child.args,{requestId:pending.id,planRef:current.data.plan_ref});
+      actions.push(...applied?.actions||[]);
+      restore.push(...applied?.data?.restore||[]);
+      appliedWarnings.push(...applied?.warnings||[]);
+      suggestions.push(...applied?.suggestions||[]);
+      if(status!==0||!applied?.ok)return stop(childError(applied,'The approved change did not finish.'));
+    }
+    const {decision:d}=writeRequestDecision(pending.id,'approved',answers,opts.reason||'',
+      {decisionLock,alreadyActive,decisionFields:{completed:true,result:alreadyActive?'already-active':'applied'}});
+    const combined=[...new Map([...warnings,...appliedWarnings].map(warning=>[JSON.stringify(warning),warning])).values()];
+    report(opts,{command:'requests approve',actions:[{type:'decision',target:pending.id,result:d.status},...actions],
+      warnings:combined,suggestions,
+      data:{request:d,...(restore.length?{restore}:{})}},
+    [`PASS ${pending.id} -> ${alreadyActive?`approved: ${pending.skill} already active`
+      :`approved and applied: ${pending.action} ${pending.skill}`}`,
+      ...appliedNoticeLines(appliedWarnings,suggestions),...restore.map(step=>`Restore: ${step.command}`)]);
+  }finally{decisionLock.release();}
 }
 
 export async function requestsCommand(sub,rest,opts){
@@ -374,7 +561,9 @@ export async function requestsCommand(sub,rest,opts){
         id:r.id,skill:r.skill,action:r.action,targets:r.targets,reason:r.reason,
         questions_count:r.questions?.length||0,files_count:r.files?.length||0,
         requested_by:r.requested_by,requested_at:r.requested_at,age_days:staleness(r,Date.now(),ttl).age_days,
-        completed:requestCompleted(r,root,completion)
+        completed:requestCompleted(r,root,completion),
+        // A failed or partial approval stays visible in the list, not only in the receipt of the failing run.
+        ...(r.result?{result:r.result}:{}),...(r.partial?{partial:r.partial}:{})
       });
       const pending=sortForTriage(plan.fresh).map(summary);
       const decided=all.filter(r=>['approved','denied'].includes(r.status)).map(r=>({...summary(r),status:r.status,decided_at:r.decided_at||null,decision_reason:r.decision_reason||''}));
@@ -405,6 +594,10 @@ export async function requestsCommand(sub,rest,opts){
     if(sub==='approve'&&pending.action==='unsync'&&!pending.targets?.length)fail('Ask the agent to re-request with targets; reject this request.');
     const answers=String(opts.answers||'').split(',').map(x=>x.trim()).filter(Boolean);
     if(sub==='approve'&&pending.action==='install-source')return approveInstallSource(pending,text,answers,opts);
+    if(sub==='approve'&&!isProposal(pending)&&LIFECYCLE_ACTIONS.has(pending.action)){
+      if(opts.acceptFindings||opts.allowFindings!==undefined)fail('Findings options apply only to install-source and proposal requests.');
+      return approveLifecycle(pending,text,answers,opts);
+    }
     if(opts.acceptFindings)fail('--accept-findings applies only to install-source requests.');
     const decision=sub==='approve'?'approved':'denied';
     const proposal=sub==='approve'&&isProposal(pending);
@@ -435,6 +628,10 @@ export async function requestsCommand(sub,rest,opts){
     }
     const preview={command:'requests '+sub,plan,warnings:mergedReview.warnings,data:{plan_ref:planRef,request}};
     if(scanBlocked('requests '+sub,opts,mergedReview,plan,preview.data))return;
+    if(proposal&&opts.allowFindings!==undefined&&!opts.yes&&!opts.json&&!isInteractive()){
+      report(opts,preview,[...textPlanLines(preview,review.lines,{applied:true}),ownerApprovalLine()]);
+      return;
+    }
     if(await previewOrConfirm(opts,preview,`${sub} ${pending.action} ${pending.skill} (${id})?${review.question}`,review.lines)!=='apply')return;
     const {decision:d,applied,warnings}=writeRequestDecision(id,decision,answers,opts.reason||'',{...opts,yes:true,expect:planRef});
     const lines=[`PASS ${id} -> ${d.status}${answers.length?` (answers: ${answers.join(' | ')})`:''}`];
@@ -442,7 +639,8 @@ export async function requestsCommand(sub,rest,opts){
     let data={request:d};
     if(applied){
       actions.push({type:'apply',target:pending.skill,result:`${applied.files.length} file(s) written into ${applied.target}`});
-      data={request:d,applied:{...applied}};
+      data={request:d,applied:{...applied},restore:applied.restore||[]};
+      for(const step of applied.restore||[])lines.push(`RESTORE ${step.origin}: ${step.command}`);
       lines.push(`PASS ${pending.skill}: ${applied.files.length} file(s) written into ${applied.target}${applied.new_skill?' (new Skill, lifecycle inbox)':` (in place, lifecycle ${applied.lifecycle} unchanged)`}`);
       if(applied.version_to&&applied.version_to!==applied.version_from)lines.push(`PASS ${pending.skill}: version ${applied.version_from} -> ${applied.version_to}`);
       if(applied.installed_copies_older){data.notice='Installed copies are now older than the workspace; review them under Installations.';lines.push(data.notice);}

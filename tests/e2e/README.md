@@ -57,7 +57,7 @@ backup and removes a Skill through reviewed CLI plans for all five physical
 targets. Unsync leaves an active declared target `missing`; a separate reviewed
 Turn off verifies `not_installed`. Each target duration is printed and appended
 to the stress JSONL log. Use `npm run test:e2e -- --disableConsoleIntercept`
-if your reporter hides output from passing tests. One separate case runs the pinned local `skills` 1.7.4
+if your reporter hides output from passing tests. One separate case runs the pinned local `skills` 1.11.0
 package directly, with telemetry disabled and networking blocked. It skips only
 if a required network connection is refused, printing and logging the reason;
 the fake external installer remains covered by the matrix. Connect tests use

@@ -28,7 +28,8 @@ it('AC9 removes a named Skill: managed copies, folder and Pack membership in one
     ['uninstall','skill-a -> claude-code'],['delete-folder','skills/active/meta/skill-a'],['pack-update','solo'],['pack-update','team'],
     ['projection','registry/skills.yaml'],['projection','REPO_MAP.md']]);
   expect(preview.warnings).toEqual([expect.objectContaining({type:'pack-empty'})]);
-  expect(preview.data).toMatchObject({selection:['skill-a'],folders:['skills/active/meta/skill-a'],history:expect.stringMatching(/Git history/)});
+  expect(preview.data).toMatchObject({selection:['skill-a'],folders:['skills/active/meta/skill-a']});
+  expect(preview.data).not.toHaveProperty('history');
   expect(JSON.stringify(preview)).not.toContain(f.root.replaceAll('\\','\\\\'));
   f.apply(['pack','update','solo','--members','skill-a,skill-b','--description','Solo']);
   const stale=callCli(f,['remove','skill-a','--yes','--expect',preview.data.plan_ref],1);
@@ -59,7 +60,9 @@ it('AC9 removes a whole Source with its bundles in one receipt and refuses a bun
   const preview=callCli(f,['remove','--source','acme/tools']);
   expect(preview.data).toMatchObject({selection:['bundle-root','skill-c'],skills:['bundle-root','member-one','skill-c'],packs:[{name:'mixed',dropped:['member-one'],empty:false}]});
   const applied=callCli(f,['remove','--source','acme/tools','--yes','--expect',preview.data.plan_ref]);
-  expect(applied.data.items).toEqual([{skill:'bundle-root',status:'succeeded'},{skill:'skill-c',status:'succeeded'}]);
+  expect(applied.data.items).toMatchObject([{skill:'bundle-root',status:'succeeded'},{skill:'skill-c',status:'succeeded'}]);
+  // Every deleted folder of a batch carries its restore step (plan 0.1.1).
+  for(const item of applied.data.items)expect(item.restore[0].command).toMatch(/^pitbox restore "/);
   expect(JSON.parse(read(f,`private/local/sync-runs/${applied.data.run_id}.json`))).toMatchObject({kind:'remove',selection:['bundle-root','skill-c']});
   for(const name of ['bundle-root','skill-c'])expect(fs.existsSync(path.join(f.root,'skills/inbox/meta',name))).toBe(false);
   expect(fs.existsSync(path.join(f.root,'skills/inbox/meta/skill-d'))).toBe(true);
@@ -90,7 +93,7 @@ it('recovers from a removal that fails midway with a fresh preview of the remain
   f.env.PITBOX_REMOVE_FAIL='skill-h';
   const failed=callCli(f,['remove','skill-g','skill-h','--yes','--expect',preview.data.plan_ref],1);
   delete f.env.PITBOX_REMOVE_FAIL;
-  expect(failed.data.items).toEqual([{skill:'skill-g',status:'succeeded'},expect.objectContaining({skill:'skill-h',status:'failed'})]);
+  expect(failed.data.items).toEqual([expect.objectContaining({skill:'skill-g',status:'succeeded'}),expect.objectContaining({skill:'skill-h',status:'failed'})]);
   expect([fs.existsSync(path.join(f.root,'skills/active/meta/skill-h')),fs.existsSync(installed(f,'skill-h'))]).toEqual([true,false]);
   expect(packs(f)).toEqual({pair:['skill-h']});
   const retry=callCli(f,['remove','skill-h']);

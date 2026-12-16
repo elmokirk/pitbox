@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import {createInterface} from 'node:readline';
-import {fail,opsLogFile,previewOrConfirm,report} from '../lib/cli/core.mjs';
+import {fail,opsAppend,opsLogFile,previewOrConfirm,report} from '../lib/cli/core.mjs';
 import {MAX_OPERATION_DETAIL_BYTES} from '../lib/cli/operation-detail.mjs';
 import {envelope,emit} from '../lib/json-envelope.mjs';
 import {assertUnlinkedPath} from '../lib/copy-diff.mjs';
@@ -64,6 +64,8 @@ export async function opsCommand(sub,argsRest,opts){
     const preview={command:'ops clear',plan:[{type:'truncate',target:'registry/operations.jsonl',detail:`${count} entries`}]};
     if(await previewOrConfirm(opts,preview,`Truncate registry/operations.jsonl (${count} entries)?`)!=='apply')return;
     fs.writeFileSync(opsLogFile(),'','utf8');
+    // The log is a local file; clearing it leaves one entry that says so, with how many entries, when and via what.
+    opsAppend({command:'ops clear',skill:null,harnesses:[],result:0,cleared:count});
     report(opts,
       {command:'ops clear',actions:[{type:'truncate',target:'registry/operations.jsonl',result:`${count} entries removed`}]},
       'PASS operations.jsonl truncated'

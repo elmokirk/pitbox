@@ -44,8 +44,8 @@ for (const [profile, size] of [['standard', 105], ['large', 500]]) {
         .filter(([name]) => name.endsWith('skill.yaml'))
         .map(([name, bytes]) => [name, bytes.toString('utf8')])
       assert.equal(manifests.length, size)
-      for (let library = 1; library <= 5; library++) {
-        const members = manifests.filter(([file, data]) => file.split(path.sep).length === 5 && data.includes(`library: fixture-library-${library}\n`))
+      for (let sourceNo = 1; sourceNo <= 5; sourceNo++) {
+        const members = manifests.filter(([file, data]) => file.split(path.sep).length === 5 && data.includes(`bundle: fixture-source-${sourceNo}\n`))
         assert.equal(members.length, 20)
         for (const [file, data] of members) {
           const lifecycle = file.split(path.sep)[1]

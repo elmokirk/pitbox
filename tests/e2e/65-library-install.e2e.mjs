@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {expect,it} from 'vitest';
-import {callCli,tool,workspace,yaml} from '../contracts/fixture.mjs';
+import {callCli,ownerAllowsAgentFindings,tool,workspace,yaml} from '../contracts/fixture.mjs';
 import {cli,writeSkill} from '../fixtures/isolated-cli.mjs';
 
 const names=['lib-alpha','lib-beta','lib-gamma'];
@@ -47,6 +47,10 @@ it('installs a library in one reviewed step, marks High Skills without acceptanc
     expect.objectContaining({rule:'prompt-injection',severity:'high',file:'SKILL.md',line:expect.any(Number)})]);
   expect(JSON.stringify(review)).not.toMatch(/IgNoRe|"excerpt"/);
   expect(review.plan.some(step=>step.type==='install'&&step.target==='lib-gamma -> claude-code')).toBe(true);
+  // Plan 0.1.1 D1: the agent's acceptance is refused and writes nothing; the owner allows it in the workspace settings.
+  expect(callCli(h,[...acceptArgs,'--yes','--expect',review.data.plan_ref],1).errors[0].code).toBe('owner-confirmation-required');
+  expect(installed(h)).toEqual([]);
+  ownerAllowsAgentFindings(h);
   fs.appendFileSync(path.join(accepted,'skills/lib-beta/SKILL.md'),'\nChanged after review.\n');
   expect(callCli(h,[...acceptArgs,'--yes','--expect',review.data.plan_ref],1).errors[0].code).toBe('plan-stale');
   expect(installed(h)).toEqual([]);
@@ -57,7 +61,8 @@ it('installs a library in one reviewed step, marks High Skills without acceptanc
   expect(names.map(name=>lifecycle(h,name))).toEqual(['active','active','active']);
   expect(yaml(h,'skills/active/knowledge/lib-gamma/skill.yaml').provenance_meta.reviewed.approved_at).toEqual(expect.any(String));
   const scanned=callCli(h,['scan','lib-gamma']);
-  expect(scanned.data.skills[0].scan.findings).toEqual([{rule:'prompt-injection',severity:'high',file:'SKILL.md',line:expect.any(Number)}]);
+  expect(scanned.data.skills[0].scan.findings).toEqual([{rule:'prompt-injection',severity:'high',file:'SKILL.md',
+    line:expect.any(Number),note:'[Text withheld. Open the file at the reported line.]'}]);
   expect(JSON.stringify(scanned)).not.toMatch(/IgNoRe|"excerpt"/);
 });
 
@@ -67,7 +72,8 @@ it('hands the agent the activate and sync commands for a skipped High Skill',()=
   const preview=callCli(f,args);
   const brief=spawnSync(process.execPath,[cli,...args,'--yes','--expect',preview.data.plan_ref,'--brief'],{cwd:f.base,env:f.env,encoding:'utf8',input:''});
   expect(JSON.parse(brief.stdout)).toMatchObject({ok:false,code:'scan-high',done:'lib-alpha, lib-beta',skipped:'lib-gamma',
-    next:'Ask the owner; on yes: pitbox activate lib-gamma --accept-findings, then pitbox sync lib-gamma --target claude-code (preview each, apply with --yes --expect <plan_ref>)'});
+    next:'High findings: the owner decides. The owner runs pitbox activate lib-gamma --accept-findings in a terminal, '+
+      'then pitbox sync lib-gamma --target claude-code'});
 });
 
 // W7: a missing own folder of an agent names the folder and the General agents fallback.

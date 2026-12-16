@@ -1,6 +1,6 @@
 {
   "name": "pitbox",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Operate Pitbox from Claude Code: the pitbox operator Skill plus the Pitbox MCP server (registry search, Skill details, approval-gated requests). Requires the pitbox CLI.",
   "author": {
     "name": "Kirk Kleinau"

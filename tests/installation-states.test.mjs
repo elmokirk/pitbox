@@ -11,7 +11,9 @@ describe('explicit installation classification',()=>{
     [{kind:'copy',governed:true},'in_sync'],
     [{kind:'copy',governed:true,drift:detectDrift({installedVersion:'1.0',registryVersion:'2.0'})},'older_copy'],
     [{kind:'copy',governed:true,drift:detectDrift({installedSkillSha:'old',registrySkillSha:'new',registryVersion:'2.0'})},'differs'],
-    [{kind:'copy',governed:true,drift:detectDrift({installedVersion:'2.0',registryVersion:'2.0',installedSkillSha:'old',registrySkillSha:'new'})},'changed'],
+    [{kind:'copy',governed:true,drift:detectDrift({
+      installedVersion:'2.0',registryVersion:'2.0',installedSkillSha:'old',registrySkillSha:'new'
+    })},'diverged'],
     [{kind:'copy',governed:true,drift:detectDrift({installedVersion:'3.0',registryVersion:'2.0'})},'changed'],
     [{kind:'broken'},'broken'],[{kind:'invalid'},'invalid'],
     [{declared:true},'missing'],[{},'not_installed'],[{kind:'copy'},'foreign']

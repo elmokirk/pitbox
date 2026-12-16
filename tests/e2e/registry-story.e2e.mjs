@@ -78,7 +78,8 @@ it('central registry: ingest once, discover, install independently, remove and r
     expect(cliSearch[0].name).toBe(name);
     expect(cliSearch[0].score).toBeGreaterThan(0);
     const search=()=>freshMcp(f,'registry_search',{query,k:5}).data.results;
-    expect(search()).toEqual(cliSearch.map(hit=>({...hit,origin_url:null,origin_kind:'local',source_id:expect.stringMatching(/^folder:[0-9a-f]{16}$/),source_label:'source',scope:'registry',copies:[]})));
+    // MCP rounds the score to one decimal (plan 0.1.1, parity with the plugin search).
+    expect(search()).toEqual(cliSearch.map(hit=>({...hit,score:Math.round(hit.score*10)/10,origin_url:null,origin_kind:'local',source_id:expect.stringMatching(/^folder:[0-9a-f]{16}$/),source_label:'source',scope:'registry',copies:[]})));
 
     const claude=path.join(f.home,'.claude','skills',name);
     const pi=path.join(f.home,'.pi','agent','skills',name);

@@ -6,6 +6,7 @@ import {expect, it} from 'vitest';
 import YAML from 'yaml';
 import {spawnSync} from 'node:child_process';
 import {addDirectory, callCli, golden, tool, workspace} from './fixture.mjs';
+import {recordReviewed} from '../fixtures/reviewed.mjs';
 
 const results = golden('mcp-results');
 const codes = golden('error-codes');
@@ -104,41 +105,48 @@ it('returns live lookup results, review requests, audit results and errors over 
   expect(tool(f, 'drift_report')).toMatchObject({schema_version: 2, stale: true});
 });
 
-it('AC9 queues remove for the owner; approval alone deletes nothing', () => {
+it('AC9 queues remove for the owner; nothing is deleted before the approval, which applies it', () => {
   const f = workspace();
   addDirectory(f);
   const folder = path.join(f.root, 'skills/inbox/meta/sample-skill');
   const queued = tool(f, 'lifecycle_request', {skill: 'sample-skill', action: 'remove'});
   expect(queued).toMatchObject({queued: true});
-  const approved = f.apply(['requests', 'approve', queued.request_id]);
-  expect(JSON.stringify(approved)).toContain('pitbox remove sample-skill');
   expect(fs.existsSync(folder)).toBe(true);
-  expect(tool(f, 'request_status', {id: queued.request_id})).toMatchObject({status: 'approved', completed: false});
-  f.apply(['remove', 'sample-skill']);
-  expect(tool(f, 'request_status', {id: queued.request_id})).toMatchObject({completed: true, next_step: expect.stringContaining('removed from the workspace')});
+  expect(tool(f, 'request_status', {id: queued.request_id})).toMatchObject({status: 'pending', completed: false});
+  // Plan 0.1.1: approving applies the reviewed removal in the same step; request_status reports the outcome.
+  f.apply(['requests', 'approve', queued.request_id]);
+  expect(fs.existsSync(folder)).toBe(false);
+  expect(tool(f, 'request_status', {id: queued.request_id})).toMatchObject({status: 'approved', completed: true, result: 'applied',
+    next_step: expect.stringContaining('removed from the workspace')});
 });
 
 it('reports Off in MCP status, detail and search', () => {
   const f = workspace();
   f.apply(['deactivate', 'pitbox']);
-  const off = {name: 'pitbox', lifecycle: 'active', enabled: false};
-  expect(tool(f, 'registry_status', {name: 'pitbox'})).toMatchObject({skills: [off]});
-  expect(tool(f, 'skill_detail', {name: 'pitbox'})).toMatchObject(off);
-  expect(tool(f, 'registry_search', {query: 'pitbox'})).toMatchObject({data: {results: [off]}});
+  // Plan 0.1.1 E5: an Off Skill is not servable; every read names it with its state and carries no text or metadata.
+  const off = {name: 'pitbox', state: 'off', servable: false};
+  expect(tool(f, 'registry_status', {name: 'pitbox'}).skills).toEqual([{...off, installed_in: expect.any(Array)}]);
+  expect(tool(f, 'skill_detail', {name: 'pitbox'})).toEqual({...off, note: expect.any(String)});
+  expect(tool(f, 'registry_search', {query: 'pitbox'}).data.results).toEqual([off]);
+  f.apply(['activate', 'pitbox']);
+  expect(tool(f, 'skill_detail', {name: 'pitbox'})).toMatchObject({name: 'pitbox', state: 'active', lifecycle: 'active', enabled: true,
+    skill_md_excerpt: expect.stringContaining('# Pitbox')});
 });
 
-it('returns origin_url and verified scope for Inbox and Off Skills', () => {
+it('returns name and state only for Inbox and Off Skills', () => {
   const f = workspace();
   addDirectory(f);
   f.apply(['deactivate', 'pitbox']);
-  const inbox = results.targetSearch.inbox;
-  expect.soft(searchReply(f, {query: 'sample-skill'})).toMatchObject({data: {results: [inbox]}});
+  // Plan 0.1.1 E5: Inbox and Off Skills are not servable, so search, status and detail carry name and state only:
+  // no origin, scope, copies or text.
+  expect.soft(searchReply(f, {query: 'sample-skill'}).data.results).toEqual([{name: 'sample-skill', state: 'inbox', servable: false}]);
   const status = tool(f, 'registry_status', {name: 'sample-skill'});
-  expect(status.skills[0]).toMatchObject({origin_url: null, origin_kind: 'local'});
+  expect(status.skills[0]).toEqual({name: 'sample-skill', state: 'inbox', servable: false, installed_in: []});
   expectNoMachinePaths(f, status);
-  expect.soft(tool(f, 'registry_search', {query: 'pitbox'})).toMatchObject({data: {results: [results.targetSearch.off]}});
-  expect.soft(tool(f, 'skill_detail', {name: 'sample-skill'})).toMatchObject({lifecycle: 'inbox'});
-  expect.soft(tool(f, 'skill_detail', {name: 'pitbox'})).toMatchObject({lifecycle: 'active', enabled: false});
+  expect.soft(tool(f, 'registry_search', {query: 'pitbox'}).data.results).toEqual([{name: 'pitbox', state: 'off', servable: false}]);
+  expect.soft(tool(f, 'skill_detail', {name: 'sample-skill'})).toEqual({name: 'sample-skill', state: 'inbox', servable: false,
+    note: expect.any(String)});
+  expect.soft(tool(f, 'skill_detail', {name: 'pitbox'})).toEqual({name: 'pitbox', state: 'off', servable: false, note: expect.any(String)});
 });
 
 function searchReply(f, args) {
@@ -346,12 +354,14 @@ it('verifies bundles and separates physical copies while keeping canonical detai
   fs.cpSync(source, divergent, {recursive: true});
   fs.writeFileSync(path.join(divergent, 'companion.txt'), 'divergent companion');
   fs.writeFileSync(path.join(divergent, 'skill.yaml'), YAML.stringify({
-    name: 'pitbox', library: fixtures.divergent.library,
+    name: 'pitbox', bundle: fixtures.divergent.bundle,
     provenance_meta: {origin_url: fixtures.divergent.origin_url}
   }));
   const alias = path.join(f.home, '.pi/agent/skills/pitbox');
   fs.mkdirSync(path.dirname(alias), {recursive: true});
   fs.symlinkSync(exact, alias, 'junction');
+  // The canonical Skill changed above; record its review so the gate serves it (plan 0.1.1 E5).
+  recordReviewed(f.root, ['pitbox']);
 
   const search = () => searchReply(f, {query: 'pitbox', k: 1}).data.results;
   const [hit, ...others] = search();
@@ -384,7 +394,7 @@ it('verifies bundles and separates physical copies while keeping canonical detai
 function writeRankedSkill(f, name, lifecycle, overrides = {}) {
   const dir = path.join(f.root, 'skills', lifecycle, 'meta', name);
   writeSkill(dir, name);
-  fs.writeFileSync(path.join(dir, 'skill.yaml'), YAML.stringify({name, lifecycle, category: 'meta', version: '1.0.0', library: null, ...overrides}));
+  fs.writeFileSync(path.join(dir, 'skill.yaml'), YAML.stringify({name, lifecycle, category: 'meta', version: '1.0.0', bundle: null, ...overrides}));
   return dir;
 }
 
@@ -393,10 +403,12 @@ it('excludes Retired before scoring Active, Inbox and Off', () => {
   writeRankedSkill(f, 'quartz-active', 'active');
   writeRankedSkill(f, 'quartz-inbox', 'inbox');
   writeRankedSkill(f, 'quartz-off', 'active', {enabled: false});
+  recordReviewed(f.root, ['quartz-active']);
   const lookup = () => searchReply(f, {query: 'quartz', k: 3}).data.results;
   const before = lookup();
-  expect(before.map(hit => [hit.name, hit.lifecycle, hit.enabled])).toEqual([
-    ['quartz-active', 'active', undefined], ['quartz-inbox', 'inbox', undefined], ['quartz-off', 'active', false]
+  // Plan 0.1.1 E5: only the reviewed Active Skill carries its lifecycle; Inbox and Off rows carry name and state.
+  expect(before.map(hit => [hit.name, hit.lifecycle ?? hit.state, hit.enabled]).sort()).toEqual([
+    ['quartz-active', 'active', undefined], ['quartz-inbox', 'inbox', undefined], ['quartz-off', 'off', undefined]
   ]);
   writeRankedSkill(f, 'quartz', 'deprecated');
   expect(lookup()).toEqual(before);
@@ -408,6 +420,7 @@ it('sanitizes legacy canonical and independently discovered origins', () => {
   const copy = path.join(f.home, '.agents/skills/legacy-origin');
   fs.cpSync(source, copy, {recursive: true});
   fs.writeFileSync(path.join(copy, 'skill.yaml'), YAML.stringify({provenance_meta: {origin_url: 'https://example.test/copy?token=legacy-token#legacy-fragment'}}));
+  recordReviewed(f.root, ['legacy-origin']);
   const reply = searchReply(f, {query: 'legacy-origin'});
   expect(reply.data.results[0]).toMatchObject({origin_kind: 'unsafe', origin_url: null, copies: [{origin_url: 'https://example.test/copy'}]});
   const status = tool(f, 'registry_status', {name: 'legacy-origin'});
@@ -418,14 +431,16 @@ it('sanitizes legacy canonical and independently discovered origins', () => {
 
 it('marks omitted oversized fields and refuses an oversized total response', () => {
   const f = workspace();
-  const dir = writeRankedSkill(f, 'quartz-large', 'active', {library: 'a'.repeat(150), provenance_meta: {origin_url: 'https://example.test/' + 'b'.repeat(2100)}});
+  const dir = writeRankedSkill(f, 'quartz-large', 'active', {bundle: 'a'.repeat(150), provenance_meta: {origin_url: 'https://example.test/' + 'b'.repeat(2100)}});
   fs.cpSync(dir, path.join(f.home, '.agents/skills/quartz-large'), {recursive: true});
+  recordReviewed(f.root, ['quartz-large']);
   const reply = searchReply(f, {query: 'quartz'});
-  expect(reply.data).toMatchObject({truncated: true, results: [{library: null, origin_url: null, copies: [{library: null, origin_url: null}]}]});
+  expect(reply.data).toMatchObject({truncated: true, results: [{bundle: null, origin_url: null, copies: [{bundle: null, origin_url: null}]}]});
   for (let i = 0; i < 30; i++) {
     const dir = writeRankedSkill(f, 'quartz-' + i, 'active');
     fs.writeFileSync(path.join(dir, 'SKILL.md'), '---\nname: quartz-' + i + '\ndescription: ' + 'x'.repeat(4000) + '\n---\n');
   }
+  recordReviewed(f.root);
   const oversized = searchReply(f, {query: 'quartz', k: 50});
   expect(oversized).toEqual(results.errors.search_budget);
   expect(codes).toContain(oversized.code);
@@ -469,11 +484,18 @@ it('queues install-source requests and installs only after the owner approves th
   const blocked = callCli(f, ['requests', 'approve', id], 1);
   expect(blocked.errors[0]).toMatchObject({code: 'scan-high', hint: expect.stringContaining('--accept-findings')});
   expect(JSON.stringify(blocked)).not.toMatch(/IgNoRe|"excerpt"/);
+  // Plan 0.1.1 D1: a non-interactive acceptance is refused before anything else; the owner's setting allows it for scripts.
+  expect(callCli(f, ['requests', 'approve', id, '--accept-findings', '--yes', '--expect', 'f'.repeat(64)], 1).errors[0].code)
+    .toBe('owner-confirmation-required');
+  // Only the owner loosens the gate, in a terminal or by editing the settings file (plan 0.1.1 D1): the file edit.
+  const settingsFile = path.join(f.root, 'registry/pitbox.settings.json');
+  const current = JSON.parse(fs.readFileSync(settingsFile, 'utf8'));
+  fs.writeFileSync(settingsFile, JSON.stringify({...current, preferences: {...current.preferences, approval: {high_findings: 'agent'}}}));
   expect(callCli(f, ['requests', 'approve', id, '--accept-findings', '--yes', '--expect', 'f'.repeat(64)], 1).errors[0].code).toBe('plan-stale');
   expect(installed()).toEqual([]);
   const review = callCli(f, ['requests', 'approve', id, '--accept-findings']);
   expect(review.plan.filter(step => step.type === 'install').map(step => step.target).sort()).toEqual(['lib-clean -> claude-code', 'lib-risky -> claude-code']);
   callCli(f, ['requests', 'approve', id, '--accept-findings', '--yes', '--expect', review.data.plan_ref]);
   expect(installed()).toEqual(['lib-clean', 'lib-risky']);
-  expect(tool(f, 'request_status', {id})).toMatchObject({status: 'approved', completed: true});
+  expect(tool(f, 'request_status', {id})).toMatchObject({status: 'approved', completed: true, result: 'applied'});
 });

@@ -27,7 +27,7 @@ function fixture(){
   // Match the child env below, not the test runner's XDG_CONFIG_HOME.
   for(const folder of ['.pi','.config/opencode','.cursor'])fs.mkdirSync(path.join(dir,folder),{recursive:true});
   const bin=path.join(dir,'fake-bin');fs.mkdirSync(bin);
-  const runner=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
+  const runner=path.join(bin,'npx-cli.js');
   // A bounded fake installer verifies argv/env and models physical destinations independently of production code.
   fs.writeFileSync(runner,`#!/usr/bin/env node
 const fs=require('node:fs'),path=require('node:path');
@@ -46,11 +46,9 @@ for(const target of targets)for(const name of names){
   else {if(!a.includes('--copy'))process.exit(7);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(a.includes('--skill')?a[2]:path.join(a[2],name),dest,{recursive:true});}
 }
 `);
-  if(process.platform!=='win32')fs.chmodSync(runner,0o755);
-  fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.7.4"));\n');
-  if(process.platform!=='win32')fs.chmodSync(path.join(bin,'npm'),0o755);
+  fs.writeFileSync(path.join(bin,'npm-cli.js'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.11.0"));\n');
   const temp=path.join(dir,'tmp');fs.mkdirSync(temp);
-  const env={...process.env,PITBOX_ROOT:dir,USERPROFILE:dir,HOME:dir,TEMP:temp,TMP:temp,TMPDIR:temp,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',...(process.platform==='win32'?{PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+  const env={...process.env,PITBOX_ROOT:dir,USERPROFILE:dir,HOME:dir,TEMP:temp,TMP:temp,TMPDIR:temp,CLAUDE_CONFIG_DIR:'',XDG_CONFIG_HOME:'',PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'',npm_config_offline:'true',PITBOX_NPM_CLI_DIR:bin};
   const run=(args,extra={},json=true)=>{
     const started=Date.now();
     const r=spawnSync(process.execPath,[cli,...args,...(json?['--json']:[])],{env:{...env,...extra},encoding:'utf8',timeout:20000});
@@ -93,32 +91,34 @@ describe('verified five-harness coverage',()=>{
     const pkg=JSON.parse(fs.readFileSync(new URL('../package.json',import.meta.url),'utf8'));
     const installer=JSON.parse(fs.readFileSync(new URL('../node_modules/skills/package.json',import.meta.url),'utf8'));
     expect(pkg.devDependencies.skills).toBe(installer.version);
-    const source=fs.readFileSync(new URL('../node_modules/skills/dist/cli.mjs',import.meta.url),'utf8');
+    const source=fs.readFileSync(new URL('../node_modules/skills/dist/_chunks/discovery.mjs',import.meta.url),'utf8');
+    const placement=fs.readFileSync(new URL('../node_modules/skills/dist/_chunks/installer.mjs',import.meta.url),'utf8');
     const home=path.resolve('fixture-home');
     vi.stubEnv('CLAUDE_CONFIG_DIR','');vi.stubEnv('XDG_CONFIG_HOME','');
     for(const id of ids){
       const escaped=id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
-      const block=new RegExp(`(?:"${escaped}"|${escaped}): \\{\\s*name: "${escaped}",([\\s\\S]*?)detectInstalled:`).exec(source)?.[1];
+      const block=new RegExp(`^\\t(?:"${escaped}"|${escaped}): \\{([\\s\\S]*?)^\\t\\},?$`,'m').exec(source)?.[1];
       expect(block,id).toBeTruthy();
       const project=/skillsDir: "([^"]+)"/.exec(block)?.[1];
-      const global=/globalSkillsDir: join\((home|claudeHome|configHome), ([^)]+)\)/.exec(block);
-      expect(global,id).toBeTruthy();
-      const base=global[1]==='claudeHome'?path.join(home,'.claude'):global[1]==='configHome'?path.join(home,'.config'):home;
-      const parts=global[2].split(',').map(part=>JSON.parse(part.trim()));
-      expect(HARNESS_PATHS[id].installer_global||HARNESS_PATHS[id].global,id).toBe(path.relative(home,path.join(base,...parts)).replaceAll(path.sep,'/'));
-      const effective=project==='.agents/skills'?path.join(home,'.agents','skills'):path.join(base,...parts);
+      const config=/globalSkillsDir: \(\{ configHome \}\) => join\(configHome, "([^"]+)"\)/.exec(block)?.[1];
+      const claude=/join\(envHome\("CLAUDE_CONFIG_DIR", "([^"]+)", home\), "skills"\)/.exec(block)?.[1];
+      const global=/globalSkillsDir: "([^"]+)"/.exec(block)?.[1]
+        ?? (config?`.config/${config}`:undefined)
+        ?? (claude?`${claude}/skills`:undefined);
+      expect(global,id).toBe(HARNESS_PATHS[id].installer_global||HARNESS_PATHS[id].global);
+      const sharesGlobal=project==='.agents/skills'&&!block.includes('globalReadsCanonical: false');
+      const effective=path.join(home,sharesGlobal?'.agents/skills':global);
       expect(harnessSyncZones(home)[id],id).toBe(effective);
       expect(HARNESS_PATHS[id].project,id).toBe(project);
       expect(HARNESS_PATHS[id].docs_url).toMatch(/^https:\/\//);
     }
     expect(harnessAuditDirs(home).map(([id])=>id)).toEqual(ids);
     expect(adoptionScanDirs(home).map(([id])=>id)).toEqual(expect.arrayContaining(ids));
-    expect(source).toContain('process.env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude")');
-    expect(source).toContain('if (isUniversalAgent(agentType)) return getCanonicalSkillsDir(global, cwd)');
-    expect(source).toContain('return agents[type].skillsDir === ".agents/skills"');
-    expect(source).toContain('const configHome = xdgConfig ?? join(home, ".config")');
-    const xdg=fs.readFileSync(new URL('../node_modules/skills/dist/_chunks/libs/xdg-basedir.mjs',import.meta.url),'utf8');
-    expect(xdg).toContain('env.XDG_CONFIG_HOME || (homeDirectory ? path.join(homeDirectory, ".config")');
+    expect(source).toContain('return process.env[envVar]?.trim() || join(home, fallbackDir)');
+    expect(source).toContain('return process.env.XDG_CONFIG_HOME?.trim() || join(home, ".config")');
+    expect(source).toContain('return AGENT_SPECS[type].skillsDir === ".agents/skills"');
+    expect(source).toContain('return isUniversalAgent(type) && AGENT_SPECS[type].globalReadsCanonical !== false');
+    expect(placement).toContain('if (global ? readsCanonicalGlobally(agentType) : isUniversalAgent(agentType))');
   });
 
   it('honours installer config homes including empty values',()=>{
@@ -190,18 +190,30 @@ describe('verified five-harness coverage',()=>{
     const {dir,run}=fixture();const result=run(['sync-all','--yes']);
     expect(result.status,result.stdout).toBe(0);
     const calls=fs.readFileSync(path.join(dir,'calls.jsonl'),'utf8').trim().split('\n').map(JSON.parse);
-    expect(calls).toHaveLength(2);
-    expect(calls.every(c=>c.spec==='skills@1.7.4')).toBe(true);
+    expect(calls).toHaveLength(4);
+    for(const name of ['sample-helper','sample-skill']){
+      const snapshot=path.join(dir,'registry','_install-src',name);
+      const installs=calls.filter(call=>call.args[2]===snapshot);
+      expect(installs.map(call=>call.args[call.args.indexOf('-a')+1]).sort()).toEqual(['claude-code','codex']);
+      for(const call of installs){
+        expect(call.spec).toBe('skills@1.11.0');
+        expect(call.args.slice(3,6)).toEqual(['-g','--skill',name]);
+      }
+    }
   });
 
   it('lists the same five harnesses and honest global scope in help and docs',()=>{
     const {run}=fixture(),help=run(['--help']);
     expect(help.body.data.harnesses).toEqual(['Claude Code','Codex','Grok Build','OpenCode','Pi']);
     expect(help.body.data.scope).toBe('global skill sync, plus project installs from your workspace (pitbox project)');
-    for(const file of ['README.md','docs/site/reference/harnesses.md',...(fs.existsSync(new URL('../docs/product/public/CONTEXT.md',import.meta.url))?['docs/product/public/CONTEXT.md']:['CONTEXT.md']),'examples/skills/pitbox/SKILL.md','plugins/claude-code/skills/pitbox/SKILL.md','.github/ISSUE_TEMPLATE/bug_report.yml','docs/site/how-to/connect-agents.md']){
+    for(const file of ['README.md','docs/site/reference/harnesses.md',
+      ...(fs.existsSync(new URL('../docs/product/public/CONTEXT.md',
+        import.meta.url))?['docs/product/public/CONTEXT.md']:['CONTEXT.md']),'.github/ISSUE_TEMPLATE/bug_report.yml',
+          'docs/site/how-to/connect-agents.md']){
       const doc=fs.readFileSync(new URL('../'+file,import.meta.url),'utf8');
       for(const name of help.body.data.harnesses)expect(doc).toContain(name);
-      expect(doc).toContain(help.body.data.scope);
+      // README names the five agents; the scope sentence lives in the docs (README word budget, plan 0.1.1 AC-H3).
+      if(file!=='README.md')expect(doc).toContain(help.body.data.scope);
     }
     expect(JSON.stringify(run(['connect','cursor']).body)).toContain('claude-code');
   });
@@ -328,7 +340,8 @@ describe('verified five-harness coverage',()=>{
     expect(normalizedSkill(fs.readFileSync(path.join(dir,preview.body.plan[0].target,'SKILL.md'),'utf8'))).toBe(normalizedSkill(md));
     expect(run(['harness','audit']).body.data.skills.find(s=>s.name==='external-note').drift).toBe(null);
     const textHelp=run(['--help'],{COLUMNS:'160'},false).stdout.replace(/\s+/g,' ');
-    expect(textHelp).toContain('Claude Code, Codex, Grok Build, OpenCode, Pi: global skill sync, plus project installs from your workspace (pitbox project)');
+    // Plan 0.1.1: the text help opens with the README's one-line description; JSON keeps data.scope unchanged.
+    expect(textHelp).toContain('Claude Code, Codex, Grok Build, OpenCode, Pi');
   });
 
   it('fails doctor below Node 22.20 and accepts the minimum and Node 24',()=>{
@@ -367,7 +380,7 @@ describe('verified five-harness coverage',()=>{
   });
 
 
-  it('uses normalized bundles across sync, batch, library, alignment, audit and protected removal',()=>{
+  it('uses normalized bundles across sync, batch, alignment, audit and protected removal',()=>{
     const {dir,run}=fixture();
     const source=fs.mkdtempSync(path.join(path.dirname(dir),'pitbox-adopt-source-'));workspaces.push(source);
     const installed=path.join(dir,'.agents','skills','adopted-note');fs.mkdirSync(path.dirname(installed),{recursive:true});
@@ -387,15 +400,11 @@ describe('verified five-harness coverage',()=>{
     check();
     fs.writeFileSync(path.join(installed,'SKILL.md'),'---\ndescription: Adopted fixture.\nname: adopted-note\n---\nBody.\n');
     check();
-    const manifest=path.join(dir,adoption.body.plan[0].target.replace('inbox','active'),'skill.yaml');
-    fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('library: null','library: fixture-library'));
-    expect(run(['library','install','fixture-library']).body.plan.find(p=>p.target.endsWith(' -> agents')).type).toBe('already-installed');
     const installedFile=path.join(installed,'SKILL.md'),approved=fs.readFileSync(installedFile,'utf8');
     fs.writeFileSync(installedFile,approved.replace('name: adopted-note','name: adopted-note\nmetadata:\n  version: 9.0.0'));
     expect(run(['sync','adopted-note','--target','agents']).body.plan[0].type).toBe('skip');
     expect(run(['sync-all','--skills','adopted-note','--target','agents']).body.plan[0].assessments[0].action).toBe('skip');
     expect(run(['harness','sync','--skill','adopted-note','--target','agents']).body.plan[0].type).toContain('ahead');
-    expect(run(['library','install','fixture-library']).body.plan.find(p=>p.target.endsWith(' -> agents')).type).toContain('skip');
     expect(run(['deactivate','adopted-note','--harness','agents','--require-plan']).status).not.toBe(0);
     fs.writeFileSync(installedFile,approved);
     const preview=run(['deactivate','adopted-note','--harness','agents']);
@@ -444,7 +453,8 @@ fs.mkdtempSync=function(prefix,...args){
     const before=state();
     const failed=run(['adopt','--path',source],{NODE_OPTIONS:`--import=${pathToFileURL(preload).href}`},false);
     expect(failed.error).toBeUndefined();expect(failed.signal).toBeNull();expect(failed.status,failed.stderr).toBe(1);
-    expect(failed.stdout).toBe('');expect(failed.stderr).toBe(`${code}: injected candidate preparation failure\n`);
+    expect(failed.stdout).toBe(`Workspace: ${dir}\n`);
+    expect(failed.stderr).toBe(`${code}: injected candidate preparation failure\n`);
     expect(JSON.parse(fs.readFileSync(path.join(dir,'fault-hit.json'),'utf8'))).toEqual({code,prefix:path.join(env.TEMP,'pitbox-scan-candidate-')});
     expect(state()).toEqual(before);
     expect(fs.readdirSync(source)).toEqual(['SKILL.md']);expect(fs.readFileSync(path.join(source,'SKILL.md'),'utf8')).toBe(md);
@@ -453,7 +463,8 @@ fs.mkdtempSync=function(prefix,...args){
     let failure;
     try{assertAdoptionTextPreview(failed);}catch(error){failure=error;}
     expect(failure).toBeInstanceOf(Error);
-    const details=['Adoption text preview','"status":1','"error":null','"signal":null','"stdout":""',
+    const details=['Adoption text preview','"status":1','"error":null','"signal":null',
+      '"stdout":'+JSON.stringify(`Workspace: ${dir}\n`),
       `"stderr":"${code}: injected candidate preparation failure\\n"`];
     for(const detail of details)expect(failure.message).toContain(detail);
     expect(failure.message).toMatch(/"elapsedMs":\d+/);
@@ -503,20 +514,20 @@ fs.mkdtempSync=function(prefix,...args){
     expect(run(['adopt','--path',source,'--yes','--expect',adoption.body.data.plan_ref]).status).not.toBe(0);
     const fresh=run(['adopt','--path',source]);
     expect(run(['adopt','--path',source,'--yes','--expect',fresh.body.data.plan_ref]).status).toBe(0);
-    expect(run(['--help'],{},false).stdout).toContain('sync <skill> --target agents');
+    expect(run(['help','all'],{},false).stdout).toContain('sync <skill> --target agents');
   });
 
   it('ignores installer overrides except in debug mode and explains that in doctor',()=>{
     const {dir,run}=fixture();
     const ignored=run(['doctor'],{PITBOX_DEBUG:'0',SKILLS_CLI_SPEC:'untrusted-installer@0'});
-    expect(ignored.body.data.skills_cli).toBe('skills@1.7.4');
+    expect(ignored.body.data.skills_cli).toBe('skills@1.11.0');
     expect(ignored.body.warnings.map(w=>w.type)).toContain('installer-override-ignored');
     const syncWarning=run(['sync','sample-skill','--target','agents'],{PITBOX_DEBUG:'0',SKILLS_CLI_SPEC:'untrusted-installer@0'});
     expect(syncWarning.stderr).toContain('SKILLS_CLI_SPEC ignored; only honoured with PITBOX_DEBUG=1.');
     const active=run(['doctor'],{PITBOX_DEBUG:'1',SKILLS_CLI_SPEC:'debug-installer@1'});
     expect(active.body.data.skills_cli).toBe('debug-installer@1');
-    expect(active.body.warnings.find(w=>w.type==='installer-override-active').message).toContain('executing debug-installer@1 instead of skills@1.7.4');
-    expect(run(['sync','sample-skill','--target','agents','--yes'],{SKILLS_CLI_SPEC:'skills@1.7.4'}).status).toBe(0);
-    expect(JSON.parse(fs.readFileSync(path.join(dir,'calls.jsonl'),'utf8').trim()).spec).toBe('skills@1.7.4');
+    expect(active.body.warnings.find(w=>w.type==='installer-override-active').message).toContain('executing debug-installer@1 instead of skills@1.11.0');
+    expect(run(['sync','sample-skill','--target','agents','--yes'],{SKILLS_CLI_SPEC:'skills@1.11.0'}).status).toBe(0);
+    expect(JSON.parse(fs.readFileSync(path.join(dir,'calls.jsonl'),'utf8').trim()).spec).toBe('skills@1.11.0');
   });
 });

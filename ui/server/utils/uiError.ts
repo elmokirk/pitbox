@@ -3,8 +3,10 @@ import { redact } from '../../../scripts/lib/redact.mjs'
 const errors = new WeakMap<object, { statusMessage: string; data: Record<string, unknown> }>()
 const bodies = new WeakSet<object>()
 
-export function uiError(statusCode: number, code: string, message: string, hint: string, details?: Record<string, unknown>, internalDetails?: Record<string, unknown>) {
-  const data = redact({ ...details, code, message, hint }, { hideUrls: true })
+// keepLocator names detail fields whose local paths the user needs as they are (a restore command).
+export function uiError(statusCode: number, code: string, message: string, hint: string, details?: Record<string, unknown>,
+  internalDetails?: Record<string, unknown>, keepLocator?: (field: string) => boolean) {
+  const data = redact({ ...details, code, message, hint }, { hideUrls: true, keepLocator })
   const error = createError({ statusCode, statusMessage: data.message, data: internalDetails ? { ...data, ...internalDetails } : data })
   errors.set(error, { statusMessage: data.message, data })
   return error

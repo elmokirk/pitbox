@@ -1,7 +1,9 @@
 import {operationCancelConsumed,operationCancelledExit,operationErrors,operationShouldStop,operationSkipped,operationStep,trackOperation} from '../lib/operations.mjs';
 import {redact} from '../lib/redact.mjs';
+import {ownerConfirmationRequired} from '../lib/review-gate.mjs';
 import {batchError,batchItem} from '../lib/batch-receipt.mjs';
 import fs from 'node:fs';
+import {removePath} from '../lib/fs-safe.mjs';
 import {assertManifestCurrent,writeManifest as writeWorkspaceManifest} from '../lib/manifest.mjs';
 import {resolveActor} from '../lib/actor.mjs';
 import {beginOperation,actionLock} from '../lib/cli/core.mjs';
@@ -9,27 +11,31 @@ import path from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {spawnSync} from 'node:child_process';
 import os from 'node:os';
-import {fileURLToPath} from 'node:url';
+import {fileURLToPath,pathToFileURL} from 'node:url';
 import {GIT_BIN,GIT_CLONE_TIMEOUT_MS,checkPlanReference,fail,isLegacyInstallId,isUnusableInstall,nowIso,opsAppend,parseSkillLoose,planReference,previewCommand,previewOrConfirm,printV,records,report,requireValidWorkspace,root,textPlanLines,yes} from '../lib/cli/core.mjs';
 import {hashFile,readBoundedFile,walkFiles} from '../lib/hashing.mjs';
 import {MAX_FILES,MAX_DEPTH} from '../lib/skill-scan.mjs';
 import {materialSourceDiffFromMaps} from '../lib/source-diff.mjs';
 import {findNearCollisions} from '../lib/conflict.mjs';
 import {extractSkillName,bumpSemVer,compareSemVer,normalizeVersion,parseFrontmatterLoose,sanitizeFolder} from '../lib/naming.mjs';
-import {bundleHash,bundleManifestDigests,frontmatterText,offBundleMember,normalizedSkill,readYaml,recordForDir,sha256,syncMirrors,validateWorkspace} from '../lib/workspace.mjs';
+import {bundleHash,bundleManifestDigests,frontmatterText,offBundleMember,normalizedBundleHash,normalizedSkill,readYaml,recordForDir,sha256,
+  syncMirrors,validateWorkspace}
+  from '../lib/workspace.mjs';
 import {replaceDirectoryFromCopy} from '../lib/directory-swap.mjs';
 import {normalizeInput,sanitizeOriginUrl} from '../lib/input-normalizer.mjs';
 import {extractZipSafe} from '../lib/zip.mjs';
 import {captureSource,relativeSourcePath,sourceBytesDigest,readIngestLedger} from '../lib/ingest.mjs';
-import {directoryIdentity,scanHarnessSkills,scanHarnessInstallations,zoneFolderOf} from '../lib/harness-paths.mjs';
-import {backupPlan} from '../lib/target-install.mjs';
+import {directoryIdentity,installTargets,scanHarnessSkills,scanHarnessInstallations,targetDestination,zoneFolderOf}
+  from '../lib/harness-paths.mjs';
+import {backupPlan,installRestoreStep} from '../lib/target-install.mjs';
+import {saveBackup} from '../lib/safe-delete.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {projectionPlan,refreshProjections} from './registry.mjs';
 import {appendLedger,buildManifest,cleanupTempDir,cloneGithubSource,copyTree,inspectUnit,listMemberDirs,listSkillDirs,manifestTemplate,nowHash,relPosix,stripBomInPlace,unitNames,validateUnitFrontmatter,writeManifest} from './ingest.mjs';
 import {syncDestinationIdentities,syncSkillToHarnesses} from './sync.mjs';
 import {divergentHarnessCopies} from './harness.mjs';
-import {detectDrift,installedSkillProbe} from '../lib/drift.mjs';
-import {writeIntakeScanFingerprints,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
+import {detectDrift,installedSkillProbe,probeInstalledCopy} from '../lib/drift.mjs';
+import {findingsApprovals,writeIntakeScanFingerprints,recordScans,scanBlocked,scanFields,scanReview,scanStrict} from '../lib/scan-state.mjs';
 
 
 function fileTreeMap(dir,localName){
@@ -73,22 +79,22 @@ function prepareUpdatePreview(rec,unitDir,source,opts,comparison,inventory){
   const mirrorOnly=cls==='mirror-only';
   const oldProv=rec.manifest.provenance_meta||{};
   const previousMembers=new Map(inventory.filter(member=>member.dir.startsWith(rec.dir+path.sep)&&member.manifest)
-    .map(({manifest})=>[manifest.name,manifest]));
-  // An audited copy of this Skill supplies recovered content, not a new upstream.
+    .map(member=>[member.manifest.name,member]));
+  // An installed copy supplies kept content, never a new upstream: the upstream record (digest, ref, path) stays,
+  // and kept_edit marks that the workspace holds bytes the upstream does not have (plan 0.1.1, kept edits).
   const sourceTracking=source.harness?{}:{
     origin:source.origin,origin_url:sanitizeOriginUrl(source.originUrl),origin_ref:source.originRef||'',
     ...(source.branch||oldProv.origin_branch?{origin_branch:source.branch??null}:{}),
     ...(oldProv.origin&&oldProv.origin!==source.origin?{previous_origin:oldProv.origin}:{})
   };
-  const provenanceFor=(dir,previous,dataDir=dir)=>({
-    ...previous,...sourceTracking,
-    ...captureSource(dataDir,{
+  const provenanceFor=(dir,previous,dataDir=dir)=>{
+    const upstream={...previous};delete upstream.kept_edit;delete upstream.taken_digest;
+    if(source.harness)return {...previous,kept_edit:{from:source.keptFrom||'agent copy',digest:digestOf(dataDir)}};
+    return {...upstream,...sourceTracking,...captureSource(dataDir,{
       upstreamPath:relativeSourcePath(source.sourceRoot||source.workDir,dir),
       gitDir:source.gitDir,ref:source.originRef,url:source.originUrl,prefix:previous.prefix??null
-    }),
-    ...(source.harness?Object.fromEntries(['upstream_name','upstream_path','source_owner','changed_at']
-      .map(key=>[key,previous[key]??null])):{})
-  });
+    })};
+  };
   const captured=changed?provenanceFor(unitDir,oldProv):null;
   const nextManifest=version=>({...rec.manifest,version,provenance_meta:{
     ...captured,ingested_at:oldProv.ingested_at||nowIso(),
@@ -112,6 +118,48 @@ function prepareUpdatePreview(rec,unitDir,source,opts,comparison,inventory){
   return {scanned,newVersion,proposedClass,mirrorOnly,oldProv,previousMembers,nextManifest,provenanceFor};
 }
 
+const digestOf=dir=>({algorithm:'sha256',value:sourceBytesDigest(dir)});
+const normalizedDigestOf=dir=>({algorithm:'sha256-normalized',value:normalizedBundleHash(dir)});
+// The upstream bytes Pitbox last took, checked out from the recorded revision of the clone (a temporary index, so the
+// clone stays as it is). Evidence only when they hash to the recorded source digest.
+function recordedUpstreamChanged(rec,gitDir){
+  const provenance=rec.manifest.provenance_meta,ref=provenance.origin_ref,rel=provenance.upstream_path;
+  if(!gitDir||!/^[0-9a-f]{40}$/i.test(ref||'')||typeof rel!=='string'||!rel||rel.split('/').some(part=>!part||part==='..'))return null;
+  const temp=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-update-recorded-')),tree=path.join(temp,'tree');
+  try{
+    fs.mkdirSync(tree);
+    const checkout=spawnSync(GIT_BIN,['--literal-pathspecs','-C',gitDir,'--work-tree',tree,'checkout',ref,'--',rel],{encoding:'utf8',
+      shell:false,timeout:GIT_CLONE_TIMEOUT_MS,env:{...process.env,GIT_INDEX_FILE:path.join(temp,'index'),GIT_TERMINAL_PROMPT:'0'}});
+    const dir=path.join(tree,...rel.split('/'));
+    if(checkout.status!==0||!fs.existsSync(path.join(dir,'SKILL.md'))||sourceBytesDigest(dir)!==provenance.source_digest.value)return null;
+    return materialSourceDiff(rec.dir,dir,rec.manifest.name).changed;
+  }finally{cleanupTempDir(temp);}
+}
+// Which side moved since Pitbox last took the upstream, from recorded evidence only (plan 0.1.1, kept edits).
+// upstream: the upstream bytes now against the recorded source digest. local: the workspace against the bytes last
+// taken (with the upstream unchanged, the upstream itself; else the recorded taken digest, a kept edit, or the
+// recorded revision). null means no evidence: the output says the direction is unknown and never guesses.
+function updateDirection(rec,unitDir,comparison,gitDir,originRef){
+  const provenance=rec.manifest.provenance_meta||{},recorded=provenance.source_digest?.value;
+  const taken=provenance.taken_digest?.value;
+  const sameRevision=!taken&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i.test(originRef||'')&&
+    typeof provenance.origin_ref==='string'&&provenance.origin_ref.toLowerCase()===originRef.toLowerCase();
+  const upstream=sameRevision?false:recorded?sourceBytesDigest(unitDir)!==recorded:null;
+  const local=upstream===false?comparison.changed:provenance.taken_digest?.value
+    ?normalizedBundleHash(rec.dir)!==provenance.taken_digest.value:provenance.kept_edit?true
+    :upstream&&comparison.changed?recordedUpstreamChanged(rec,gitDir):null;
+  const state=!comparison.changed?'current':upstream===false?'local-changes':upstream&&local===false?'update'
+    :upstream&&local?'replaces-local-changes':'unknown';
+  return {state,upstream_changed:upstream,local_changes:local};
+}
+const changedFiles=({diff,effectiveChanged})=>[...diff.added,...effectiveChanged,...diff.removed];
+const fileList=files=>files.slice(0,5).join(', ')+(files.length>5?` and ${files.length-5} more`:'');
+const localChangesLine=(name,comparison)=>
+  `${name}: local changes, upstream unchanged (${fileList(changedFiles(comparison))}). Nothing to update.`;
+const replacesLocalLine=(name,comparison)=>`This update replaces local changes in ${name}: the workspace and the upstream `+
+  `both changed since Pitbox last took the upstream (files that differ: ${fileList(changedFiles(comparison))}).`;
+const unknownDirectionLine=name=>`${name}: Pitbox has no record of the bytes it last took from the upstream, so it cannot `+
+  'tell whether the difference comes from the upstream or from local changes.';
 function maxBumpClass(a,b){
   const rank={'none':0,'mirror-only':0,'metadata':1,'behavior':2,'removal':3};
   return rank[a]>=rank[b]?a:b;
@@ -123,6 +171,27 @@ function bumpClassFor(cls){
 }
 function findRecordByName(name,rs){
   return rs.find(r=>r.manifest?.name===name)||null;
+}
+// Exclude untracked and newly staged paths. Neither replaces a committed version.
+function dirtyWorkspaceFiles(dir){
+  const args=['--literal-pathspecs','status','--porcelain=v1','-z','--untracked-files=no','--no-renames','--',path.relative(root,dir)];
+  const status=spawnSync(GIT_BIN,args,{
+    cwd:root,encoding:'utf8',shell:false,timeout:10000,env:{...process.env,GIT_OPTIONAL_LOCKS:'0'}
+  });
+  if(status.error&&status.error.code!=='ENOENT')throw status.error;
+  if(status.status!==0){
+    if(status.error?.code!=='ENOENT'&&fs.existsSync(path.join(root,'.git'))){
+      fail('Git could not check tracked changes. Run git status in the workspace, or pass --force.');
+    }
+    return [];
+  }
+  return status.stdout.split('\0').filter(entry=>entry&&entry[0]!=='A').map(entry=>entry.slice(3));
+}
+function dirtyRefusalLine(relDir,files){
+  if(!files.length)return '';
+  const shown=files.slice(0,5).join(', ');
+  const more=files.length>5?` and ${files.length-5} more`:'';
+  return `${relDir} has uncommitted changes (${shown}${more}). Commit or stash your changes first, or pass --force.`;
 }
 function findBundleRootOf(record,rs){
   if(!record)return null;
@@ -150,7 +219,7 @@ function updateSnapshotDir(name){return path.join(root,'private','updates',sanit
 export function snapshotUnit(rec,name,oldVersion){
   const dest=path.join(updateSnapshotDir(name),`${new Date().toISOString().replace(/[:.]/g,'-')}-v${sanitizeFolder(oldVersion)}-${randomUUID().slice(0,8)}`);
   try{copyTree(rec.dir,dest,{rejectSymlinks:true});}
-  catch(error){fs.rmSync(dest,{recursive:true,force:true});throw error;}
+  catch(error){removePath(dest,{recursive:true,force:true});throw error;}
   return dest;
 }
 async function restoreSnapshotCommand(name,opts={}){
@@ -165,18 +234,22 @@ async function restoreSnapshotCommand(name,opts={}){
   const rec=findRecordByName(name,inventory);
   if(!rec)fail(`Unknown skill: ${name}`);
   if(!opts.force){
-    const st=spawnSync(GIT_BIN,['status','--porcelain','--',rec.dir],{cwd:root,encoding:'utf8',shell:false,timeout:10000});
-    if((st.stdout||'').trim())fail(`${rec.relDir} has uncommitted changes. Commit or stash your changes first, or pass --force.`);
+    const dirtyLine=dirtyRefusalLine(rec.relDir,dirtyWorkspaceFiles(rec.dir));
+    if(dirtyLine)fail(dirtyLine);
   }
   const snapshotRel=`private/updates/${sanitizeFolder(name)}/${snap.name}`;
   const snapshotPath=path.join(dir,snap.name);
-  const scanned=inspectUnit({dir:snapshotPath,name}),review=scanReview([scanned],opts);
-  const restoreRef=rs=>planReference('update restore-snapshot',{skill:name,snapshot:snap.name,snapshot_tree:updateTreeHash(snapshotPath),workspace_tree:updateTreeHash(rec.dir,rs)});
+  const active=rec.manifest.lifecycle==='active';
+  const scanned=inspectUnit({dir:snapshotPath,name}),review=updateReview(scanned,opts,{active});
+  const restoreRef=rs=>planReference('update restore-snapshot',{
+    skill:name,snapshot:snap.name,snapshot_tree:updateTreeHash(snapshotPath),workspace_tree:updateTreeHash(rec.dir,rs),
+    allowFindings:opts.allowFindings||null
+  });
   const planRef=restoreRef(inventory);
   const next=`Next: pitbox update ${name} --restore-snapshot${opts.force?' --force':''}${opts.strict?' --strict':opts.noStrict?' --no-strict':''} --yes --expect ${planRef}`;
   const preview={command:'update restore-snapshot',plan:[{type:'restore',target:name,detail:snapshotRel,...scanFields(scanned)},...projectionPlan],warnings:review.warnings,data:{snapshot:snap.name,plan_ref:planRef}};
+  if(updateBlocked('update restore-snapshot',opts,review,preview.plan))return;
   checkPlanReference({...opts,yes:opts.yes||opts.expect!==undefined},planRef);
-  if(scanBlocked('update restore-snapshot',opts,review,preview.plan))return;
   if(opts.yes&&!opts.expect)fail(`Snapshot restore requires --expect <plan_ref>. ${next}`);
   if(await previewOrConfirm(opts,preview,`Restore snapshot?${review.question}`,[`Will restore ${rec.relDir} from snapshot ${snapshotRel}.`,...review.lines,next])!=='apply')return;
   const workspaceLock=actionLock();
@@ -191,7 +264,13 @@ async function restoreSnapshotCommand(name,opts={}){
   }
   assertManifestCurrent(rec);
   checkPlanReference({...opts,yes:true,expect:planRef},restoreRef(records()));
+  const dirtyLine=opts.force?'':dirtyRefusalLine(rec.relDir,dirtyWorkspaceFiles(rec.dir));
+  if(dirtyLine)fail(dirtyLine);
+  const candidate=inspectUnit({dir:restoreCandidate,name});
+  requireUpdateReview(updateReview(candidate,opts,{active}));
+  const approvals=opts.allowFindings&&candidate.scan.summary.high?updateApprovals(candidate,opts,planRef):[];
   const currentSnapshot=snapshotUnit(rec,name,String(rec.manifest.version));
+  const saved=saveWorkspaceBackup(rec,name);
   try{
     swapTree(restoreCandidate,rec.dir);
     const validation=validateWorkspace(root,records());
@@ -206,12 +285,24 @@ async function restoreSnapshotCommand(name,opts={}){
   }
   const {warnings}=refreshProjections();
   opsAppend({command:'update',skill:name,harnesses:[],result:0});
+  for(const approval of approvals)opsAppend(approval);
   report(opts,
-    {command:'update restore-snapshot',warnings,actions:[{type:'restore',target:name,result:'restored'}],data:{snapshot:snap.name}},
-    `PASS restored ${name} from ${snap.name}.`
+    {command:'update restore-snapshot',warnings,actions:[{type:'restore',target:name,result:'restored'}],data:{snapshot:snap.name,restore:saved?[saved]:[]}},
+    [`PASS restored ${name} from ${snap.name}.`,...(saved?[restoreLine(saved)]:[])]
   );
   }finally{workspaceLock.release();if(restoreCandidate)cleanupTempDir(restoreCandidate);}
 }
+// Before the workspace folder is replaced: a verified backup (plan 0.1.1 statement 1). Throws backup-failed, so
+// nothing is replaced without it. The step names the folder in workspace terms; --replace because the folder then
+// holds the new bytes.
+function saveWorkspaceBackup(rec,name){
+  const step=saveBackup(root,{path:rec.dir,name,label:'workspace'});
+  return step&&{...step,origin:rec.relDir,command:`${step.command} --replace`};
+}
+const restoreLine=step=>`RESTORE ${step.origin}: ${step.command}`;
+// Agent copies a re-sync replaced: each backup with the command that puts it back.
+const resyncRestoreSteps=(name,backups)=>backups.filter(backup=>backup.backup_dir&&!backup.restored)
+  .map(backup=>installRestoreStep(backup.origin??path.join(targetDestination(backup.target),name),backup.backup_dir,{replace:true,root}));
 export function swapTree(srcDir,liveDir){
   if(!srcDir)fail('swapTree: missing source');
   const result=replaceDirectoryFromCopy({readRoot:root,source:srcDir,destination:liveDir,stagingRoot:path.join(root,'private','local','swaps'),copy:(source,destination)=>copyTree(source,destination,{rejectSymlinks:true})});
@@ -222,8 +313,8 @@ function buildUpdateCandidate(srcUnitDir,manifest,provenanceFor,previousMembers,
   const candidate=path.join(destBase||path.join(root,'ingest','raw'),`.update-candidate-${sanitizeFolder(manifest.name)}-${randomUUID()}`);
   try{
     copyTree(srcUnitDir,candidate,{rejectSymlinks:true});
-    const newProv=manifest.provenance_meta;
-    if(sourceBytesDigest(candidate)!==newProv.source_digest.value){
+    const newProv=manifest.provenance_meta,taken=newProv.kept_edit?.digest??newProv.source_digest;
+    if(sourceBytesDigest(candidate)!==taken.value){
       throw Object.assign(new Error('The source changed while preparing the update.'),{
         code:'stale-bundle',hint:'Preview the update again to review the current source.'
       });
@@ -232,7 +323,7 @@ function buildUpdateCandidate(srcUnitDir,manifest,provenanceFor,previousMembers,
       const name=extractSkillName(dir);
       const previous=previousMembers.get(name);
       const upstream=path.join(srcUnitDir,path.relative(candidate,dir));
-      const provenance=provenanceFor(upstream,previous?.provenance_meta??newProv,dir);
+      const provenance=provenanceFor(upstream,previous?.manifest.provenance_meta??newProv,dir);
       provenance.ingested_at??=newProv.ingested_at;
       provenance.updated_at=newProv.updated_at;
       provenance.updated_by=newProv.updated_by;
@@ -243,9 +334,14 @@ function buildUpdateCandidate(srcUnitDir,manifest,provenanceFor,previousMembers,
     for(const {dir:m,name:memberName,previous,provenance} of members){
       const mFm=parseSkillLoose(readBoundedFile(path.join(m,'SKILL.md'),'utf8').replace(/^\uFEFF/,''))?.frontmatter||{};
       const mManifest=buildManifest({name:memberName,fm:mFm,cat:manifest.category,prov:provenance,tpl:manifestTemplate()});
-      const state=previous?.enabled===undefined?{}:{lifecycle:previous.lifecycle,enabled:previous.enabled};
+      const before=previous?.manifest,state=before?.enabled===undefined?{}:{lifecycle:before.lifecycle,enabled:before.enabled};
+      // A member whose content changed without a higher version gets one, as the bundle root does.
+      if(before&&compareSemVer(normalizeVersion(mManifest.version),normalizeVersion(before.version))<=0
+        &&normalizedBundleHash(m)!==normalizedBundleHash(previous.dir))mManifest.version=bumpSemVer(String(before.version),'minor');
       writeManifest(m,{...mManifest,...state});
     }
+    // The bytes as taken from the upstream, in workspace form: later updates tell local changes from upstream ones.
+    if(!newProv.kept_edit)writeManifest(candidate,{...manifest,provenance_meta:{...newProv,taken_digest:normalizedDigestOf(candidate)}});
     return candidate;
   }catch(error){cleanupTempDir(candidate);throw error;}
 }
@@ -285,25 +381,56 @@ function explicitUpdateSource(src,opts){
   if(st.isDirectory())return directoryUpdateSource(src);
   throw invalidManualUpdateSource('The --from source must be a supported file or a directory.');
 }
-function newestLedgerEntry(name){
+function newestLedgerEntry(name,accept=()=>true){
   const stamp=entry=>Date.parse(entry.status_at||entry.updated_at||entry.created_at||'')||0;
-  const entries=readIngestLedger(root).entries.filter(entry=>entry.candidate_name===name);
+  const entries=readIngestLedger(root).entries.filter(entry=>entry.candidate_name===name&&accept(entry));
   return entries.reduce((newest,entry)=>(!newest||stamp(entry)>stamp(newest)?entry:newest),null);
 }
-function detectUpdateSource(name,opts){
+function ledgerSourcePath(entry){
+  const origin=sanitizeOriginUrl(entry?.source_path,{allowLocalPath:true});
+  return origin?.startsWith('file:')?fileURLToPath(origin):origin;
+}
+// `--from <target id>` names the installed copy of that agent folder; `codex` reads the shared folder.
+function targetCopySource(name,id){
+  const target=installTargets().find(entry=>entry.id===(id==='codex'?'agents':id));
+  if(!target)return null;
+  const dir=path.join(target.destination,name);
+  if(!fs.existsSync(path.join(dir,'SKILL.md')))throw invalidManualUpdateSource(`"${name}" is not installed in ${id} (expected ${dir}).`);
+  return {...directoryUpdateSource(dir),origin:'harness-copy',harness:true,keptFrom:target.id};
+}
+// The target id whose folder holds this copy, or null for a copy outside the install targets.
+function copyTargetId(name,dir){
+  const identity=directoryIdentity(dir);
+  return installTargets().find(target=>!target.linked_to&&directoryIdentity(path.join(target.destination,name))===identity)?.id||null;
+}
+const keepCopyCommand=(name,copy)=>{
+  const id=copyTargetId(name,copy.dir);
+  return `pitbox update ${name} --from ${id||`"${copy.dir}"`}`;
+};
+// An agent folder's copy of this Skill: a kept edit, never the upstream (also for ledger entries written before
+// entries recorded their origin).
+const isAgentCopy=(name,location)=>installTargets().some(target=>
+  directoryIdentity(path.join(target.destination,name))===directoryIdentity(location));
+// The same local folder or archive, written another way (case, separators, a link).
+function sameLocalOrigin(prov,source){
+  if(prov.origin!==source.origin||!['directory','zip'].includes(source.origin)||!prov.origin_url||!source.originUrl)return false;
+  const local=value=>String(value).startsWith('file:')?fileURLToPath(String(value)):String(value);
+  try{return directoryIdentity(local(prov.origin_url))===directoryIdentity(local(source.originUrl));}catch{return false;}
+}
+function detectUpdateSource(name,opts,rec){
   if(opts.from){
+    const target=targetCopySource(name,String(opts.from).trim());
+    if(target)return target;
     const source=explicitUpdateSource(String(opts.from).trim(),opts);
     if(source.origin!=='directory')return source;
-    const rec=findRecordByName(name,records());
-    const installed=rec&&scanHarnessSkills().some(copy=>copy.name===name&&directoryIdentity(copy.dir)===directoryIdentity(source.workDir));
-    return installed?{...source,origin:'harness-copy',harness:true}:source;
+    const installed=scanHarnessSkills().some(copy=>copy.name===name&&directoryIdentity(copy.dir)===directoryIdentity(source.workDir));
+    return installed?{...source,origin:'harness-copy',harness:true,keptFrom:copyTargetId(name,source.workDir)||'agent copy'}:source;
   }
-  const rec=findRecordByName(name,records());
-  const differing=rec?divergentHarnessCopies(rec):[];
-  if(differing.length>1)fail(`Multiple divergent harness copies for ${name}:\n${differing.map(copy=>copy.dir).join('\n')}\nCompare these copies with ${rec.dir}. After review, move unwanted copies out of the harness folders and preview again, or select the reviewed source with pitbox update ${name} --from "<chosen-copy-path>".`);
-  if(differing.length)return {workDir:differing[0].dir,origin:'harness-copy',originUrl:null,originRef:'',src:differing[0].dir,harness:true};
-  const origin=sanitizeOriginUrl(newestLedgerEntry(name)?.source_path,{allowLocalPath:true});
-  const srcPath=origin?.startsWith('file:')?fileURLToPath(origin):origin;
+  // Without --from the update always compares against the recorded upstream; an agent copy is taken only by name.
+  const srcPath=ledgerSourcePath(newestLedgerEntry(name,entry=>{
+    const location=ledgerSourcePath(entry);
+    return entry.origin!=='harness-copy'&&location&&(GITHUB_REPO_URL.test(location)||!isAgentCopy(name,location));
+  }));
   if(!srcPath)return null;
   if(GITHUB_REPO_URL.test(srcPath)){
     const provenance=rec?.manifest.provenance_meta,recorded=normalizeInput(provenance?.origin_url);
@@ -312,10 +439,58 @@ function detectUpdateSource(name,opts){
   }
   if(!fs.existsSync(srcPath))return null;
   const st=fs.statSync(srcPath);
-  if(st.isFile()&&ARCHIVE_FILE.test(srcPath))return {...archiveUpdateSource(srcPath),ledger:true};
-  if(st.isDirectory())return {...directoryUpdateSource(srcPath),ledger:true};
+  // The recorded folder or archive stays the tracked origin, written as intake writes it (a file URL when the path
+  // holds ? or #, which would otherwise read as a URL query or fragment).
+  const originUrl=/[?#]/.test(srcPath)?pathToFileURL(srcPath).href:srcPath;
+  if(st.isFile()&&ARCHIVE_FILE.test(srcPath))return {...archiveUpdateSource(srcPath),originUrl,ledger:true};
+  if(st.isDirectory())return {...directoryUpdateSource(srcPath),originUrl,ledger:true};
   return null;
 }
+// Normalized digests of bytes Pitbox wrote into an agent folder or holds: the workspace, the bytes last taken and the
+// versions earlier updates replaced (update snapshots). A copy equal to one of them holds no edit.
+function knownDigests(rec){
+  const known=new Set([normalizedBundleHash(rec.dir)]),taken=rec.manifest.provenance_meta?.taken_digest?.value;
+  if(taken)known.add(taken);
+  const snapshots=updateSnapshotDir(rec.manifest.name);
+  const entries=fs.existsSync(snapshots)?fs.readdirSync(snapshots,{withFileTypes:true}).filter(entry=>entry.isDirectory()):[];
+  for(const entry of entries.sort((a,b)=>b.name.localeCompare(a.name)).slice(0,20)){
+    try{known.add(normalizedBundleHash(path.join(snapshots,entry.name)));}catch{/* An unreadable snapshot proves nothing. */}
+  }
+  return known;
+}
+// Agent copies that differ from the workspace, with the audit's comparison (version order, recorded workspace state)
+// plus the known digests: edited (bytes Pitbox never wrote or holds) or older. Each carries the command that keeps it.
+const restOfSkill=dir=>normalizedBundleHash(dir,{skip:entry=>entry.name==='SKILL.md'&&
+  path.resolve(entry.parentPath??entry.path)===path.resolve(dir)});
+function agentCopies(rec){
+  let copies=[];
+  try{copies=divergentHarnessCopies(rec);}catch{/* An unreadable copy is no source. */}
+  if(!copies.length)return [];
+  const known=knownDigests(rec);
+  const previous=readYaml(path.join(root,'registry','skills.yaml')).skills?.find(skill=>skill.name===rec.manifest.name);
+  return copies.map(copy=>{
+    const sha=probeInstalledCopy({realpath:copy.dir},{withHash:true}).sha;
+    // A lower version alone proves no absence of an edit; the bytes must match a state Pitbox wrote or holds.
+    const evidence=workspaceUpdateEvidence(rec,copy.dir,previous);
+    // The commit evidence compares SKILL.md only: it counts when the rest of the copy equals the workspace.
+    const older=known.has(sha)||Boolean(evidence.message&&evidence.versionOrder!=='behind'&&
+      (evidence.scope!=='skill-md'||restOfSkill(copy.dir)===restOfSkill(rec.dir)));
+    return {dir:copy.dir,id:copyTargetId(rec.manifest.name,copy.dir),command:keepCopyCommand(rec.manifest.name,copy),sha,edited:!older};
+  });
+}
+// The refusal prints its Next line on stdout as the preview does (typed values printed back), so it runs as printed; the
+// error text names no argument value, which the router would redact.
+function requireExpect(opts,preview,what){
+  if(!opts.json)console.log(textPlanLines(preview).at(-1));
+  fail(`${what} requires --expect <plan_ref>: run the Next line printed above.`);
+}
+// Batch items left out so that local changes or an edited agent copy stay.
+const LEFT_OUT=['local-changes','replaces-local-changes','edited-copy'];
+// The sync command is printed only when it can run: with local changes in the workspace, sync refuses the Skill.
+const olderCopyWarning=(name,copy,refreshed,runnable=true)=>({type:'older-copy',message:`${copy.id||'An agent folder'} holds an older or `+
+  `untouched version (${copy.dir}); ${refreshed?'the re-sync after this update refreshes it'
+    :runnable&&copy.id?`refresh it: pitbox sync ${name} --target ${copy.id}`:'the next sync or update of this Skill refreshes it'}.`});
+const syncRuns=direction=>!['local-changes','replaces-local-changes','unknown'].includes(direction?.state);
 function updateTreeHash(dir,inventory=[]){
   const files=[...fileTreeMap(dir)].map(([file,bytes])=>[file,sha256(bytes)]).sort(([a],[b])=>a.localeCompare(b));
   return sha256(JSON.stringify([files,bundleManifestDigests(dir,inventory)]));
@@ -336,22 +511,33 @@ function updatePlanReference(workspaceHash,source,unitDir,plan,opts,resyncRef=nu
     plan,resyncRef,force:!!opts.force,strict:scanStrict(opts),allowFindings:opts.allowFindings||null
   });
 }
-function newerWorkspaceWarning(rec,source){
+function workspaceUpdateEvidence(rec,dir,previous){
+  const installed=readBoundedFile(path.join(dir,'SKILL.md'));
+  const {version}=installedSkillProbe(installed);
+  const drift=detectDrift({installedVersion:version,registryVersion:String(rec.manifest.version)});
+  if(drift?.direction==='behind')return {versionOrder:'behind',message:'The workspace version is higher than the installed version.'};
+  if(drift?.direction==='ahead')return {versionOrder:'ahead'};
+  if(previous?.content_sha256&&previous.content_sha256!==rec.contentSha256&&bundleHash(dir)===previous.content_sha256){
+    return {message:'The workspace bundle changed since the last recorded workspace state; the installed bundle matches that state.'};
+  }
+  const rel=rec.relDir+'/SKILL.md';
+  const committed=spawnSync(GIT_BIN,['show','HEAD:'+rel],{cwd:root,encoding:'utf8',shell:false,timeout:10000});
+  if(committed.status===0){
+    const recorded=normalizedSkill(committed.stdout);
+    if(recorded===normalizedSkill(installed)&&recorded!==normalizedSkill(rec.skillText)){
+      return {scope:'skill-md',message:'The workspace instructions changed since the last commit; the installed instructions match that commit.'};
+    }
+  }
+  return {};
+}
+function harnessUpdateWarning(rec,source){
   if(!source.harness)return null;
-  const installed=readBoundedFile(path.join(source.workDir,'SKILL.md'));
-  const probe=installedSkillProbe(installed);
-  const drift=detectDrift({installedVersion:probe.version,registryVersion:String(rec.manifest.version)});
-  let evidence=drift?.direction==='behind'?'workspace version is newer':null;
-  if(!evidence){
-    const previous=readYaml(path.join(root,'registry','skills.yaml')).skills?.find(skill=>skill.name===rec.manifest.name);
-    if(previous?.content_sha256&&previous.content_sha256!==rec.contentSha256&&bundleHash(source.workDir)===previous.content_sha256)evidence='workspace bundle changed since the last recorded workspace state; the installed bundle matches that state';
-  }
-  if(!evidence){
-    const committed=spawnSync(GIT_BIN,['show',`HEAD:${rec.relDir}/SKILL.md`],{cwd:root,encoding:'utf8',shell:false,timeout:10000,maxBuffer:1024*1024});
-    if(committed.status===0&&normalizedSkill(committed.stdout)===normalizedSkill(installed)&&normalizedSkill(rec.skillText)!==normalizedSkill(committed.stdout))evidence='workspace instructions changed since the last commit; the installed instructions match that commit';
-  }
-  if(evidence)return {type:'workspace-newer',message:`Workspace copy was changed after the harness copy (${evidence}). Review ${rec.dir} against ${source.workDir}; applying replaces workspace content and bumps its version.`};
-  return drift?.direction==='ahead'?null:{type:'direction-unknown',message:`Pitbox cannot tell whether ${source.workDir} is newer than ${rec.dir}. Applying replaces the workspace content with the installed copy.`};
+  const previous=readYaml(path.join(root,'registry','skills.yaml')).skills?.find(skill=>skill.name===rec.manifest.name);
+  const {versionOrder,message}=workspaceUpdateEvidence(rec,source.workDir,previous);
+  if(versionOrder==='ahead')return null;
+  const review=`Review ${rec.dir} against ${source.workDir}. Applying replaces the workspace content with the installed copy.`;
+  const divergence=versionOrder==='behind'?'':'The installed copy and the workspace copy have diverged. ';
+  return {type:message?'workspace-newer':'content-diverged',message:divergence+(message?message+' ':'')+review};
 }
 async function askUpdateQuestion(question,choices,recommended,silent=false){
   if(yes){
@@ -364,14 +550,31 @@ async function askUpdateQuestion(question,choices,recommended,silent=false){
   if(prompts.isCancel(selected))fail('Update cancelled before applying changes.');
   return selected;
 }
-function updateReview(scanned,opts){
+function updateReview(scanned,opts,{active=false}={}){
   const review=scanReview([scanned],opts);
   if(opts.allowFindings)review.errors=review.errors.filter(error=>error.code!=='scan-high');
-  else if(opts.batch&&scanned.scan.summary.high&&!review.errors.some(error=>error.code==='scan-high')){
-    review.errors.push(batchError('scan-high','High scan findings block the update.',
-      'Review the findings and repair the source before checking again.',{skill:scanned.name}));
+  else if((active||opts.batch)&&scanned.scan.summary.high){
+    const owner=ownerConfirmationRequired([...process.argv.slice(2),'--allow-findings','review reason']);
+    const error=batchError('scan-high','High findings block the update before any Skill bytes are replaced.',
+      owner.hint,{skill:scanned.name});
+    review.errors=[...review.errors.filter(error=>error.code!=='scan-high'),error];
   }
   return review;
+}
+function updateBlocked(command,opts,review,plan){
+  // The full scan report already collapses the display for the selected severity.
+  const display=opts.json?review:{...review,blockingLines:review.lines};
+  if(!scanBlocked(command,{...opts,severity:opts.severity??'high'},display,plan))return false;
+  if(!opts.json)for(const error of review.errors)console.error(`TIP: ${error.hint}`);
+  return true;
+}
+function requireUpdateReview({errors:[error]}){
+  if(error)throw Object.assign(new Error(error.message),error);
+}
+function updateApprovals(scanned,opts,planRef){
+  const approvedAt=opts.allowFindings!==undefined&&scanned.scan.summary.high?nowIso():null;
+  writeIntakeScanFingerprints(scanned,approvedAt);
+  return approvedAt?findingsApprovals(scanned,{command:'update',approved_at:approvedAt,plan_ref:planRef}):[];
 }
 function resyncReference(name,destinations){
   return planReference('update re-sync',{name,destinations});
@@ -416,7 +619,7 @@ async function updateAllCommand(opts){
     withOrigin.push({name:r.manifest.name,relDir:r.relDir,dir:r.dir,version:String(r.manifest.version),origin_url:url,repo,branch,provenance:{...provenance,origin_url:url},layer:provenance.layer||'external'});
   }
   const scopeData={total:withOrigin.length,inbox_excluded:inboxExcluded};
-  const inboxLines=inboxExcluded?[`${inboxExcluded} Inbox Skill${inboxExcluded===1?'':'s'} not included. Activate clean ones: pitbox activate --clean-inbox (or update one with pitbox update <name>)`]:[];
+  const inboxLines=inboxExcluded?[`${inboxExcluded} Inbox Skill${inboxExcluded===1?'':'s'} not included. Activate clean ones: pitbox activate --clean-inbox (to update one, run pitbox update with its name)`]:[];
   const noRefresh='Installed copies: not refreshed (--no-sync)';
   if(!withOrigin.length){
     const note='No GitHub-sourced Active or Off Skills to update.';
@@ -484,28 +687,60 @@ async function updateAllCommand(opts){
             continue;
           }
           const comparison=materialSourceDiff(governedSkill.dir,sourceDirectory,upstreamSkill.name);
+          const direction=updateDirection(governedSkill,sourceDirectory,comparison,cloneDirectory,ref);
+          const left=['local-changes','replaces-local-changes'].includes(direction.state);
           const source={origin:'github',originUrl:upstreamSkill.origin_url,originRef:ref,gitDir:cloneDirectory,sourceRoot:cloneDirectory,branch};
           const {scanned}=prepareUpdatePreview(governedSkill,sourceDirectory,source,opts,comparison,rs),review=updateReview(scanned,{...opts,batch:true});
           allWarnings.push(...review.warnings);
           if(!opts.json)for(const line of review.lines)console.log(line);
-          const resyncBackups=comparison.changed?resyncBackupPlans(governedSkill,installationsBySkill.get(upstreamSkill.name)?.perHarness||{},opts.noSync||!!offBundleMember(governedSkill,rs)):[];
+          const installed=installationsBySkill.get(upstreamSkill.name)?.perHarness||{};
+          const planned=comparison.changed&&!left
+            ?resyncBackupPlans(governedSkill,installed,opts.noSync||!!offBundleMember(governedSkill,rs)):[];
+          // An agent copy holding an edit is never replaced by a batch refresh (plan 0.1.1, same rule as local changes).
+          const editedCopies=planned.length
+            ?agentCopies(governedSkill).filter(copy=>copy.edited&&planned.some(plan=>plan.target===copy.id)):[];
+          const resyncBackups=editedCopies.length?[]:planned;
           const resyncRef=resyncReference(upstreamSkill.name,syncDestinationIdentities(upstreamSkill.name,resyncBackups.map(backup=>backup.target)));
-          checkedPlan.push({type:'check-update',target:upstreamSkill.name,...scanFields(scanned),source:repositoryUrl,from_version:upstreamSkill.version,changed:comparison.changed,added_files:comparison.diff.added.length,changed_files:comparison.effectiveChanged.length,removed_files:comparison.diff.removed.length,resync_backups:resyncBackups});
+          checkedPlan.push({type:'check-update',target:upstreamSkill.name,...scanFields(scanned),source:repositoryUrl,
+            from_version:upstreamSkill.version,changed:comparison.changed&&!left&&!editedCopies.length,
+            direction:direction.state,upstream_changed:direction.upstream_changed,local_changes:direction.local_changes,
+            added_files:comparison.diff.added.length,changed_files:comparison.effectiveChanged.length,
+            removed_files:comparison.diff.removed.length,resync_backups:resyncBackups});
           const identity={name:upstreamSkill.name,workspace:updateTreeHash(governedSkill.dir,rs),source:sourceBytesDigest(sourceDirectory),ref,branch:branch??null,resyncRef};
           identities.push(identity);
           // Same dirty-state guard as the apply path, so the check never offers a plan that cannot run.
-          const dirty=comparison.changed&&!opts.force&&(spawnSync(GIT_BIN,['status','--porcelain','--',governedSkill.dir],{cwd:root,encoding:'utf8',shell:false,timeout:10000}).stdout||'').trim();
-          if(review.errors.length){
+          const dirty=comparison.changed&&direction.state!=='local-changes'&&!opts.force?dirtyWorkspaceFiles(governedSkill.dir):[];
+          // Never an update: local changes stay; a Skill whose upstream also changed is named with its own command.
+          const leaveOut=(message,hint,code=direction.state)=>{
+            skipItem(upstreamSkill.name,code,message,hint);
+            allWarnings.push({type:code,skill:upstreamSkill.name,message});
+            if(!opts.check)skipped++;
+          };
+          if(direction.state==='local-changes')leaveOut(localChangesLine(upstreamSkill.name,comparison),'No action is needed.');
+          else if(review.errors.length){
             failItem(upstreamSkill.name,'scan-high','High findings blocked the upstream update.',
-              'Review the findings and repair the upstream Skill before checking again.');
-          }else if(dirty){
+              review.errors[0].hint);
+          }else if(dirty.length){
             failItem(upstreamSkill.name,'uncommitted-changes','This Skill has uncommitted changes in the workspace.',
-              'Commit or stash the changes, or check again with --force to overwrite them.');
+              dirtyRefusalLine(governedSkill.relDir,dirty));
+          }else if(left){
+            leaveOut('The upstream changed and the workspace has local changes; left out so this batch does not replace them.',
+              `Look at it: pitbox update ${upstreamSkill.name}`);
+          }else if(editedCopies.length){
+            leaveOut(`The installed copy in ${editedCopies.map(copy=>copy.id).join(', ')} holds an edit that this refresh would `+
+              'replace; left out.',`Keep it: ${editedCopies.map(copy=>copy.command).join(' or ')}; or replace it: `+
+              `pitbox update ${upstreamSkill.name}`,'edited-copy');
           }else{
             setItem(upstreamSkill.name,'succeeded');
             prepared.push({name:upstreamSkill.name,sourceDirectory,source,resyncRef,identity,changed:comparison.changed,scanned,resyncBackups});
           }
-          if(!opts.json&&comparison.changed)console.log(`  CHANGE ${upstreamSkill.name} (+${comparison.diff.added.length} ~${comparison.effectiveChanged.length} -${comparison.diff.removed.length})`);
+          if(direction.state==='unknown')allWarnings.push({type:'local-changes-unknown',
+            message:`${unknownDirectionLine(upstreamSkill.name)} `+
+            'Applying replaces the workspace content; the backup and its restore step are printed.'});
+          if(!opts.json&&comparison.changed&&!left&&!editedCopies.length){
+            const {diff:files,effectiveChanged}=comparison;
+            console.log(`  CHANGE ${upstreamSkill.name} (+${files.added.length} ~${effectiveChanged.length} -${files.removed.length})`);
+          }
         }catch(error){
           if(error.code==='scan-limit'){
             skipItem(upstreamSkill.name,'scan-limit','The upstream Skill exceeds a scan limit.',
@@ -520,8 +755,9 @@ async function updateAllCommand(opts){
     const planRef=planReference('update --all',{scope:withOrigin,identities,plan:checkedPlan,items:itemResults().map(item=>[item.skill,item.status,item.error?.code]),options:{force:!!opts.force,noSync:!!opts.noSync,bump:opts.bump||null,strict:scanStrict(opts),allowFindings:opts.allowFindings||null}});
     if(opts.check||!opts.yes){
       const preview={command:'update --all',plan:checkedPlan,errors,warnings:allWarnings,data:{repos:[...repos.keys()],...scopeData,checked:identities.length,plan_ref:planRef,items:itemResults()}};
-      const eligible=prepared.filter(item=>item.changed).length,unchanged=prepared.length-eligible;
-      const blocked=itemResults().filter(item=>item.error&&item.error.code!=='empty');
+      const local=itemResults().filter(item=>item.error?.code==='local-changes');
+      const eligible=prepared.filter(item=>item.changed).length,unchanged=prepared.length-eligible+local.length;
+      const blocked=itemResults().filter(item=>item.error&&!['empty','local-changes'].includes(item.error.code));
       const refreshes=prepared.flatMap(item=>item.resyncBackups);
       const agents=[...new Set(refreshes.map(copy=>copy.target))].sort();
       const refreshLine=opts.noSync?noRefresh:
@@ -529,8 +765,10 @@ async function updateAllCommand(opts){
       const apply=eligible&&previewCommand({apply:true});
       report(opts,preview,[
         `PLAN update --all: Checked ${identities.length} of ${withOrigin.length} Skills. ${eligible} updates ready, ${unchanged} unchanged, ${blocked.length} need attention.`,
-        ...blocked.map(item=>`${item.skill}: ${item.error.message}`),
-        ...new Set(allWarnings.filter(warning=>warning.type!=='scan-finding').map(warning=>`WARN ${warning.message}`)),
+        ...local.map(item=>item.error.message),
+        ...blocked.map(item=>`${item.skill}: ${item.error.message}${LEFT_OUT.includes(item.error.code)?` ${item.error.hint}`:''}`),
+        ...new Set(allWarnings.filter(warning=>!['scan-finding',...LEFT_OUT].includes(warning.type))
+          .map(warning=>`WARN ${warning.message}`)),
         refreshLine,
         ...inboxLines,
         ...(apply?[`Next: ${apply} --yes --expect ${planRef}`]:[])
@@ -539,7 +777,7 @@ async function updateAllCommand(opts){
       return;
     }
     checkPlanReference({...opts,yes:true},planRef);
-    const resyncItems=[];
+    const resyncItems=[],restoreBy=new Map();
     const planned=prepared.filter(item=>item.changed).map(item=>item.name);
     beginOperation('update --all','Update Skills',planned.length,{...opts,operationItems:planned,operationInstallations:[]});
     // Record unchanged scans before any update can replace files in an overlapping bundle.
@@ -553,6 +791,7 @@ async function updateAllCommand(opts){
       if(changed)operationStep(name);
       const previouslyUpdated=updated;
       const previousResyncCount=resyncItems.length;
+      const restoreSink=[];restoreBy.set(name,restoreSink);
       try{
         if(!changed){
           recordScans([scanned]);
@@ -561,7 +800,7 @@ async function updateAllCommand(opts){
           skipped++;
           continue;
         }
-        const outcome=await updateCommand(name,{...opts,expect:undefined,sourceOverride:{...source,workDir:sourceDirectory,src:source.originUrl,resolved:true},yes:true,silent:!!opts.json,batch:true,expectedResyncRef:resyncRef,expectedBatchIdentity:identity,warningSink:allWarnings,backupSink:backups,resyncSink:resyncItems});
+        const outcome=await updateCommand(name,{...opts,expect:undefined,sourceOverride:{...source,workDir:sourceDirectory,src:source.originUrl,resolved:true},yes:true,silent:!!opts.json,batch:true,expectedResyncRef:resyncRef,expectedBatchIdentity:identity,warningSink:allWarnings,backupSink:backups,resyncSink:resyncItems,restoreSink});
         if(outcome==='updated'){updated++;actions.push({type:'update',target:name,result:'updated'});}
         else{
           skipped++;
@@ -583,7 +822,8 @@ async function updateAllCommand(opts){
     errors.push(...resyncItems.filter(item=>item.error).map(item=>item.error));
     operationErrors(errors);
     const cancelled=operationCancelConsumed();
-    const results=itemResults();
+    // Each item names the backups taken before its folder and its agent copies were replaced (plan 0.1.1 statement 1).
+    const results=itemResults().map(item=>item&&restoreBy.get(item.skill)?.length?{...item,restore:restoreBy.get(item.skill)}:item);
     operationSkipped(results.filter(item=>item?.status==='skipped').map(item=>item.skill));
     const result=envelope({command:'update --all',actions,errors,warnings:allWarnings,ok:!cancelled,data:{repos:[...repos.keys()],...scopeData,updated,skipped,backups,plan_ref:planRef,items:[...results,...resyncItems],...(cancelled&&{cancelled:true})}});
     if(cancelled&&!errors.length)operationCancelledExit();
@@ -591,10 +831,14 @@ async function updateAllCommand(opts){
     if(opts.json){emit(result);return;}
     console.log((cancelled?'\nCANCELLED':'\nPASS')+' update --all: '+updated+' updated, '+skipped+' skipped/unchanged, '+errors.length+' error(s)');
     if(errors.length){for(const e of errors)console.log('  ERROR '+e.code+': '+e.message);}
+    for(const item of results.filter(item=>LEFT_OUT.includes(item?.error?.code))){
+      console.log(item.error.code==='local-changes'?item.error.message:`${item.skill}: ${item.error.message} ${item.error.hint}`);
+    }
     for(const line of inboxLines)console.log(line);
+    for(const step of [...restoreBy.values()].flat())console.log(restoreLine(step));
   }finally{
     for(const cloneDirectory of clones){
-      try{fs.rmSync(cloneDirectory,{recursive:true,force:true});}
+      try{removePath(cloneDirectory,{recursive:true,force:true});}
       catch(error){if(!opts.json)console.error(`WARN temporary clone cleanup failed: ${error.message}`);}
     }
     try{fs.rmdirSync(tempRoot);}catch(error){if(!['ENOENT','ENOTEMPTY','EEXIST'].includes(error.code)&&!opts.json)console.error(`WARN temporary root cleanup failed: ${error.message}`);}
@@ -647,9 +891,10 @@ export async function updateCommand(name,opts){
     throw Object.assign(new Error(error.message),error);
   }
   const log=opts.silent||opts.json?()=>{}:console.log;
-  if(!name)fail('Usage: pitbox update <name> [--from <zip|dir|github-url>] [--check] [--force] [--bump patch|minor|major] [--no-sync]');
+  if(!name)fail('Usage: pitbox update <name> [--from <target id|zip|dir|github-url>] [--check] [--force] '
+    +'[--bump patch|minor|major] [--no-sync]');
   if(opts.restoreSnapshot||opts['restore-snapshot']){
-    await restoreSnapshotCommand(name,{...opts,yes:opts.yes||yes,force:opts.force||yes});
+    await restoreSnapshotCommand(name,{...opts,yes:opts.yes||yes,force:opts.force});
     return;
   }
   const rs=records();
@@ -657,23 +902,30 @@ export async function updateCommand(name,opts){
   if(!rec){
     const all=rs.map(r=>r.manifest?.name).filter(Boolean);
     const close=findNearCollisions(name,all);
-    fail(`skill not found: ${name}${close.length?`. Did you mean: ${close.join(', ')}?`:'.'} For a new skill use: pitbox ingest-from <source>`);
+    fail(`skill not found: ${name}${close.length?`. Did you mean: ${close.join(', ')}?`:'.'} For a new Skill, the usage is: pitbox ingest-from <source>`);
   }
   const v0=validateWorkspace(root,rs,{enforceBaseline:false});
   requireValidWorkspace(v0,opts.json);
   const oldVersion=String(rec.manifest.version);
-  const source=opts.sourceOverride||detectUpdateSource(name,opts);
-  if(!source)fail(`no update source found for ${name}: no harness copy differs and no ledger source_path exists. Pass --from <zip|dir|github-url>.`);
+  const copies=opts.from||opts.batch?[]:agentCopies(rec),kept=copies.filter(copy=>copy.edited);
+  // Two agent copies with different edits: the owner picks one first; no update guesses between them.
+  if(new Set(kept.map(hint=>hint.sha)).size>1){
+    throw Object.assign(new Error(`Agent copies of ${name} hold different edits: `+
+      kept.map(hint=>`${hint.id||'other folder'}: ${hint.dir}`).join('; ')+'.'),{code:'divergent-copies',exitCode:1,
+    hint:`Compare each (${kept.map(hint=>`pitbox diff ${name} ${hint.id?`--target ${hint.id}`:`--path "${hint.dir}"`}`).join(', ')}), `+
+      'then keep one (each command previews first): '+
+      `${kept.map(hint=>hint.command).join(' or ')}.`});
+  }
+  const source=opts.sourceOverride||detectUpdateSource(name,opts,rec);
+  if(!source){
+    const copies=kept.map(hint=>`${hint.dir} holds a different edit`).join('; ');
+    throw Object.assign(new Error(`no update source found for ${name}: no recorded upstream is available.${copies?` ${copies}.`:''}`),{
+      code:'no-update-source',exitCode:1,
+      hint:kept.length?`Keep one copy (each command previews first): ${kept.map(hint=>hint.command).join(' or ')}.`
+        :'Pass --from <target id|zip|dir|github-url>.'
+    });
+  }
   try{
-    const workspaceWarning=newerWorkspaceWarning(rec,source);
-    // Local harness recovery is reviewable with an explicit plan; other sources retain the dirty-state guard.
-    // --check only reads, so it reports the dirty state instead of refusing; the apply still refuses.
-    let dirtyLine='';
-    if(!opts.force&&!source.harness){
-      const st=spawnSync(GIT_BIN,['status','--porcelain','--',rec.dir],{cwd:root,encoding:'utf8',shell:false,timeout:10000});
-      dirtyLine=(st.stdout||'').trim()?`${rec.relDir} has uncommitted changes. Commit or stash your changes first, or pass --force.`:'';
-      if(dirtyLine&&!opts.check)fail(dirtyLine);
-    }
     let matched;
     if(source.origin==='github'&&!opts.from&&!source.resolved){
       const normalized=normalizeInput(source.originUrl);
@@ -706,12 +958,29 @@ export async function updateCommand(name,opts){
     }
     const comparison=materialSourceDiff(rec.dir,unitDir,source.origin==='github'?name:undefined);
     const {diff,effectiveChanged,changed}=comparison;
+    const direction=opts.from||source.harness?null:updateDirection(rec,unitDir,comparison,source.gitDir,source.originRef);
+    if(opts.batch&&['local-changes','replaces-local-changes'].includes(direction?.state)){
+      throw Object.assign(new Error('The reviewed Skill changed before the update.'),{code:'plan-stale'});
+    }
+    const olderWarnings=copies.filter(copy=>!copy.edited).map(copy=>olderCopyWarning(name,copy,false,syncRuns(direction)));
+    const keptWarnings=kept.map(hint=>({type:'kept-edit-available',message:`${hint.dir} holds a different edit. `+
+      `This update compares against the upstream; to keep that edit instead: ${hint.command}.`}));
+    if(direction?.state==='local-changes'){
+      const message=localChangesLine(name,comparison);
+      report(opts,{command:'update',warnings:[{type:'local-changes',message},...keptWarnings,...olderWarnings],
+        data:{skill:name,changed:false,version:oldVersion,...direction,files:changedFiles(comparison)}},
+      [`PASS update ${message}`,...[...keptWarnings,...olderWarnings].map(warning=>`NOTE ${warning.message}`)]);
+      return 'local-changes';
+    }
+    const dirtyLine=changed&&!opts.force?dirtyRefusalLine(rec.relDir,dirtyWorkspaceFiles(rec.dir)):'';
+    if(dirtyLine&&!opts.check&&(opts.yes||yes||opts.batch))fail(dirtyLine);
     const {scanned,newVersion,proposedClass,mirrorOnly,oldProv,previousMembers,nextManifest,provenanceFor}=prepareUpdatePreview(rec,unitDir,source,opts,comparison,rs);
-    const review=updateReview(scanned,opts);
+    const active=rec.manifest.lifecycle==='active';
+    const review=updateReview(scanned,opts,{active});
     if(opts.warningSink)opts.warningSink.push(...review.warnings);
     const scanPlan={type:'update',target:name,...scanFields(scanned)};
-    if(opts.batch&&review.errors.length)throw Object.assign(new Error(review.errors.map(error=>error.message).join('; ')),{code:'scan-high'});
-    if(scanBlocked('update',opts,review,[scanPlan]))return 'blocked';
+    if(opts.batch)requireUpdateReview(review);
+    if(updateBlocked('update',opts,review,[scanPlan]))return 'blocked';
     const workspaceHash=updateTreeHash(rec.dir,rs);
      if(!changed){
        const planRef=updatePlanReference(workspaceHash,source,unitDir,[scanPlan],opts);
@@ -722,7 +991,8 @@ export async function updateCommand(name,opts){
          recordScans([scanned]);
        }
        const message=`PASS update ${name}: no changes (source identical up to mirror fields, ${comparison.sourceFiles} file(s)). Version unchanged (${oldVersion}).${mirrorOnly?' (SKILL.md differs only in registry-managed mirror fields)':''}`;
-       const preview={command:'update',plan:[scanPlan],warnings:review.warnings,data:{skill:name,changed:false,version:oldVersion,plan_ref:planRef}};
+       const preview={command:'update',plan:[scanPlan],warnings:[...review.warnings,...keptWarnings,...olderWarnings],
+         data:{skill:name,changed:false,version:oldVersion,plan_ref:planRef,...direction}};
        if(opts.batch)log(message);
        else report(opts,preview,textPlanLines(preview,[...review.lines,message],{applied:opts.yes||yes}));
        return 'unchanged';
@@ -731,7 +1001,21 @@ export async function updateCommand(name,opts){
      const off=offBundleMember(rec,rs);
      const syncedTargets=Object.entries(off?{}:installations).filter(([target,entry])=>rec.manifest.targets?.includes(target)&&!isUnusableInstall(entry.kind)).map(([target])=>target);
      const legacyTargets=Object.keys(installations).filter(isLegacyInstallId);
-     const updateWarnings=[...review.warnings,...(workspaceWarning?[workspaceWarning]:[])];
+     const workspaceWarning=harnessUpdateWarning(rec,source);
+     const directionLine=direction?.state==='replaces-local-changes'?replacesLocalLine(name,comparison)
+       :direction?.state==='unknown'?unknownDirectionLine(name):null;
+     // An edited agent copy that the re-sync would replace is said first, like replaced local changes.
+     const refreshed=new Set(resyncBackupPlans(rec,installations,opts.noSync||!!off).map(backup=>backup.target));
+     const replacedEdits=kept.filter(copy=>refreshed.has(copy.id));
+     const directionWarnings=[...replacedEdits.map(copy=>({type:'replaces-edited-copy',message:'This update replaces an edited '+
+       `installed copy: ${copy.id} (${copy.dir}). Keep it first: ${copy.command}; otherwise its backup and restore step are printed.`,
+       ...(copy.id?{review_command:`pitbox diff ${name} --target ${copy.id}`}:{})})),
+     ...directionLine?[{type:direction.state==='unknown'?'local-changes-unknown':'replaces-local-changes',
+       message:`${directionLine} Applying replaces the workspace content; the backup and its restore step are printed.`}]:[]];
+     const otherCopies=[...keptWarnings.filter((_,index)=>!refreshed.has(kept[index].id)),
+       ...copies.filter(copy=>!copy.edited).map(copy=>olderCopyWarning(name,copy,refreshed.has(copy.id),syncRuns(direction)))];
+     const updateWarnings=[...directionWarnings,...review.warnings,...(workspaceWarning?[workspaceWarning]:[]),...otherCopies];
+     if(dirtyLine)updateWarnings.push({type:'dirty-workspace',message:dirtyLine});
      if(workspaceWarning){
        if(opts.warningSink)opts.warningSink.push(workspaceWarning);
      }
@@ -740,14 +1024,35 @@ export async function updateCommand(name,opts){
        if(opts.warningSink)opts.warningSink.push(warning);
        if(!opts.json)console.error('WARN '+(warning.code?warning.code+': ':'')+message+(warning.hint?' '+warning.hint:''));
      };
-     if(!source.harness&&(oldProv.origin!==source.origin||String(oldProv.origin_url||'')!==String(source.originUrl||''))){
+     if(!source.harness&&(oldProv.origin!==source.origin||String(oldProv.origin_url||'')!==String(source.originUrl||''))&&
+       !sameLocalOrigin(oldProv,source)){
        const previousUrl=sanitizeOriginUrl(oldProv.origin_url);
        warn('source-tracking-change',`Source tracking changes from ${previousUrl||oldProv.origin||'unknown'} to ${source.originUrl||source.origin}.`);
      }
      if(off)warn('off-skill','This update for '+name+' stays local because '+off.manifest.name+' is Off.',{
        code:'off-skill',skill:name,hint:'To roll out the update, review pitbox activate '+off.manifest.name+', then preview pitbox sync '+name+'.'
      });
-     const updatePlan={...scanPlan,from_version:oldVersion,to_version:newVersion,source:source.src||source.originUrl,files:{added:diff.added,changed:effectiveChanged,removed:diff.removed},added_files:diff.added.length,changed_files:effectiveChanged.length,removed_files:diff.removed.length,skill_md_diff:redact(skillTextDiff(rec.dir,unitDir)),resync_targets:opts.noSync?[]:syncedTargets,resync_backups:resyncBackupPlans(rec,installations,opts.noSync||!!off),legacy_targets:legacyTargets};
+     // Another agent's different edit is replaced by the kept one after its backup; say so before the apply.
+     if(source.harness&&!opts.noSync&&!off){
+       const kept=probeInstalledCopy({realpath:source.workDir},{withHash:true}).sha;
+       // Only an edited copy is offered to keep instead; an older or untouched one is just refreshed.
+       for(const copy of agentCopies(rec)){
+         if(directoryIdentity(copy.dir)===directoryIdentity(source.workDir)||copy.sha===kept)continue;
+         if(!copy.edited){const older=olderCopyWarning(name,copy,true);warn(older.type,older.message);continue;}
+         const id=copy.id;
+         const replaced=`the re-sync replaces it with the kept version after a backup.`;
+         warn('other-copy-replaced',`${id||'Another agent folder'} holds a different edit (${copy.dir}); ${replaced}`,
+           {hint:`To keep that edit instead, preview pitbox update ${name} --from ${id||`"${copy.dir}"`}.`,
+             ...(id?{review_command:`pitbox diff ${name} --target ${id}`}:{})});
+       }
+     }
+     const updatePlan={...scanPlan,from_version:oldVersion,to_version:newVersion,source:source.src||source.originUrl,
+       files:{added:diff.added,changed:effectiveChanged,removed:diff.removed},
+       added_files:diff.added.length,changed_files:effectiveChanged.length,removed_files:diff.removed.length,
+       skill_md_diff:redact(skillTextDiff(rec.dir,unitDir)),
+       resync_targets:opts.noSync?[]:syncedTargets,
+       resync_backups:resyncBackupPlans(rec,installations,opts.noSync||!!off),legacy_targets:legacyTargets,
+       ...(direction?{direction:direction.state}:{})};
      const plannedWrites=[{...updatePlan,diff:updatePlan.files},...projectionPlan];
      const currentResyncRef=()=>{
        const current=scanHarnessInstallations().get(name)?.perHarness||{};
@@ -758,17 +1063,26 @@ export async function updateCommand(name,opts){
      const resyncRef=resyncReference(name,expectedDestinations);
      const planRef=updatePlanReference(workspaceHash,source,unitDir,plannedWrites,opts,resyncRef);
      checkPlanReference({...opts,yes:opts.yes||yes||opts.expect!==undefined},planRef);
-     const preview={command:'update',plan:plannedWrites,warnings:updateWarnings,data:{skill:name,changed:true,plan_ref:planRef}};
-     const lines=[...review.lines,`Version: ${oldVersion} -> ${newVersion} (class: ${proposedClass})`,`source: ${source.origin} ${source.src||source.originUrl}`,...updatePlan.skill_md_diff,
+     const preview={command:'update',plan:plannedWrites,warnings:updateWarnings,
+       data:{skill:name,changed:true,plan_ref:planRef,...direction}};
+     // A replacement of local changes or of an edited copy, or an unknown direction, is the first thing the preview says.
+     const lines=[...directionWarnings.map(warning=>`WARN ${warning.message}`),...directionWarnings.length?[`PLAN update: ${name}`]:[],
+       ...[...new Set(updateWarnings.map(warning=>warning.review_command).filter(Boolean))].map(command=>`Compare with ${command}`),
+       ...review.lines,
+       `Version: ${oldVersion} -> ${newVersion} (class: ${proposedClass})`,
+       `source: ${source.origin} ${source.src||source.originUrl}`,...updatePlan.skill_md_diff,
        ...updatePlan.resync_backups.map(backup=>'Backup: '+(backup.backup_dir||backup.backup_note)),
        `Re-sync after update: ${updatePlan.resync_targets.join(', ')||'(none)'}${legacyTargets.length?`; legacy copies require review: ${legacyTargets.join(', ')}`:''}`];
      if(opts.check){
-       if(dirtyLine)lines.push('WARN '+dirtyLine);
        if(!opts.batch)report(opts,preview,textPlanLines(preview,lines));
        return 'checked';
      }
      if(!opts.batch&&await previewOrConfirm(opts,preview,`Apply update ${name} ${oldVersion} -> ${newVersion}?${review.question}`,lines)!=='apply')return 'checked';
-     if(source.harness&&!opts.expect&&!opts.batch)fail('Harness-copy replacement requires --expect <plan_ref>. '+textPlanLines(preview).at(-1));
+     if(dirtyLine)fail(dirtyLine);
+     if(source.harness&&!opts.expect&&!opts.batch)requireExpect(opts,preview,'Harness-copy replacement');
+     if((direction?.state==='replaces-local-changes'||replacedEdits.length)&&!opts.expect&&!opts.batch){
+       requireExpect(opts,preview,'Replacing local changes');
+     }
     // Conflict questions (Q1-Q7; non-TTY/--yes => recommended + logged)
       let shouldSync=!opts.noSync;
      if(legacyTargets.length)warn('legacy-copy',`${name} has legacy copies in ${legacyTargets.join(', ')}; review them manually after updating`);
@@ -802,8 +1116,7 @@ export async function updateCommand(name,opts){
       if(fmName!==name)fail(`candidate SKILL.md name mirror mismatch: ${fmName}`);
       if(!/^\d+\.\d+\.\d+/.test(String(candRec.manifest.version)))fail(`candidate SemVer invalid: ${candRec.manifest.version}`);
       const scannedCandidate=inspectUnit({dir:candidate,name});
-      const candidateReview=updateReview(scannedCandidate,opts);
-      if(candidateReview.errors.length)throw Object.assign(new Error(candidateReview.errors.map(error=>error.message).join('; ')),{code:'scan-high'});
+      requireUpdateReview(updateReview(scannedCandidate,opts,{active}));
       // SWAP (in place, junction-safe)
       assertManifestCurrent(rec);
       const currentWorkspaceHash=updateTreeHash(rec.dir,records()),currentDestinationsRef=currentResyncRef();
@@ -815,23 +1128,30 @@ export async function updateCommand(name,opts){
           code:'plan-stale',hint:'Check the current state and preview the update again.'
         });
       }
+      const currentDirtyLine=opts.force?'':dirtyRefusalLine(rec.relDir,dirtyWorkspaceFiles(rec.dir));
+      if(currentDirtyLine)fail(currentDirtyLine);
       const snapPath=snapshotUnit(rec,name,oldVersion);
       log(`PASS snapshot: ${relPosix(snapPath)}`);
-      writeIntakeScanFingerprints(scannedCandidate);
+      const saved=saveWorkspaceBackup(rec,name);
+      // An outer confirmation of High findings (--allow-findings, checked at the router) covers these bytes: it is
+      // recorded like an approved proposal, so the re-sync of the same run installs exactly them (plan 0.1.1 D1).
+      const approvals=updateApprovals(scannedCandidate,opts,planRef);
       swapTree(candidate,rec.dir);
       const v=validateWorkspace(root,records());
       if(v.errors.length){
         console.error('UPDATE FAILED validate; rolling back...');
         swapTree(snapPath,rec.dir);
-        printV(v);
+        if(!opts.json)printV(v);
         fail('update rolled back from snapshot (validate errors)',1);
       }
       opsAppend({command:'update',skill:name,harnesses:syncedTargets||[],result:0,actor:resolveActor({upstream:source.origin}),...(opts.allowFindings?{allow_findings:opts.allowFindings}:{})});
+      for(const approval of approvals)opsAppend(approval);
       const ingestId=`update-${sanitizeFolder(name)}-${nowHash(`${name}\0${newVersion}\0${source.originUrl}`)}`;
       appendLedger({
         ingest_id:ingestId,
         source_fingerprint:sha256(`${name}\0${newVersion}\0${source.originUrl}\0${source.origin}`),
          source_path:source.src||source.originUrl,
+        origin:source.origin,
         status:'updated',
         candidate_name:name,
         candidate_version:newVersion,
@@ -856,7 +1176,8 @@ export async function updateCommand(name,opts){
         const vS=validateWorkspace(root,records(),{enforceBaseline:false});
          log(`Re-syncing ${name} to previously-installed harnesses: ${syncedTargets.join(', ')}`);
          try{
-           const result=await syncSkillToHarnesses(updatedRec,vS,syncedTargets,{command:'update re-sync',exactTargets:true,jsonMode:!!opts.json,scanOptions:opts,expectedDestinations});
+           const result=await syncSkillToHarnesses(updatedRec,vS,syncedTargets,{command:'update re-sync',exactTargets:true,jsonMode:!!opts.json,printRestore:false,
+             scanOptions:opts,expectedDestinations});
            resyncBackups.push(...(result?.backups||[]).map(backup=>({skill:name,...backup})));
            if(opts.backupSink)opts.backupSink.push(...resyncBackups);
            for(const target of result?.targets||[])resyncItems.push(batchItem({skill:name,target},'succeeded'));
@@ -881,11 +1202,17 @@ export async function updateCommand(name,opts){
       const projections=refreshProjections(updateWarnings);
       if(opts.warningSink)opts.warningSink.push(...projections.warnings.filter(warning=>warning.type==='projection-refresh'));
       if(!projections.warnings.some(warning=>warning.type==='projection-refresh'))log('PASS registry built (baseline refreshed)');
-       if(staleResync)throw staleResync;
+       const restore=[...(saved?[saved]:[]),...resyncRestoreSteps(name,resyncBackups)];
+       opts.restoreSink?.push(...restore);
+       if(!opts.json&&!opts.batch)for(const step of restore)log(restoreLine(step));
+       if(staleResync)throw Object.assign(staleResync,{restore});
        opts.resyncSink?.push(...resyncItems);
        if(resyncErrors.length)process.exitCode=1;
-       if(opts.json&&!opts.batch)emit(envelope({command:'update',actions:[{type:'update',target:name,result:'updated'}],errors:resyncErrors,warnings:updateWarnings,
-         data:{skill:name,from_version:oldVersion,to_version:newVersion,source:source.originUrl,backups:resyncBackups,...(resyncItems.length?{items:resyncItems}:{})}}));
+       if(!opts.batch)report(opts,{
+         command:'update',actions:[{type:'update',target:name,result:'updated'}],errors:resyncErrors,warnings:updateWarnings,
+         data:{skill:name,from_version:oldVersion,to_version:newVersion,source:source.originUrl,
+           backups:resyncBackups,restore,...(resyncItems.length?{items:resyncItems}:{})}
+       },[]);
        return 'updated';
     }finally{
       workspaceLock.release();

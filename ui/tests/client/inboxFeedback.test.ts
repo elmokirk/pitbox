@@ -20,7 +20,8 @@ it('shows the requester and the next step for both recorded decisions', async ()
   expect(html).toMatch(/<details[^>]*aria-label="Done today"/)
   expect(html).toContain('Approved')
   expect(html).toContain('Denied')
-  expect(html).toContain('Review and run the approved action manually')
+  // A record approved before approvals applied the change (Pitbox 0.1.0) still offers its review.
+  expect(html).toContain('Approved without applying the change. Review and run it now.')
   expect(html).toContain('No action will run')
 })
 it('shows durable Imported links instead of another import button', async () => {

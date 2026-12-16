@@ -12,6 +12,8 @@ function fixture(){
   fs.appendFileSync(path.join(f.root,'registry/harnesses.yaml'),'  claude-code: {enabled: true}\n');
   const manifest=path.join(f.root,'skills/active/meta/sample-skill/skill.yaml');
   fs.writeFileSync(manifest,fs.readFileSync(manifest,'utf8').replace('targets: [codex, opencode]','targets: [claude-code, codex, opencode]'));
+  // A reviewed state through the product's own scan path: the review gate serves text only for scanned Skills.
+  expect(f.run(['scan','--all']).ok).toBe(true);
   return f;
 }
 function read(f,name,args={}){
@@ -42,7 +44,11 @@ it('MCP reads reflect CLI sync, removal, edit and lifecycle changes without writ
   expect(detail.updated).toBe(status.skills[0].updated);
   expect(status.skills[0]).toMatchObject({version:detail.version,updated_by:detail.updated_by});
   f.apply(['deactivate',name]);
-  expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'active',enabled:false,path:`skills/active/meta/${name}`,source:'live',stale:false});
+  // Plan 0.1.1 E5: an Off Skill is not servable; detail returns its name and state only, no text or metadata.
+  const off=read(f,'skill_detail',{name});
+  expect(off).toEqual({name,state:'off',servable:false,note:expect.any(String)});
+  expect(read(f,'registry_status',{name}).skills[0]).toMatchObject({name,state:'off',servable:false});
+  expect(read(f,'registry_status',{name}).skills[0]).not.toHaveProperty('description');
   f.apply(['activate',name]);
   expect(read(f,'skill_detail',{name})).toMatchObject({lifecycle:'active',enabled:true,path:`skills/active/meta/${name}`,source:'live',stale:false});
   const before=snapshot(f.base);

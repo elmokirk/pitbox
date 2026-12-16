@@ -34,7 +34,7 @@ it('gives every dialog an accessible title and every icon-only button a label', 
   ])
 })
 
-it('retains library Escape, initial focus, return focus and labelled close-button defaults', () => {
+it('retains Nuxt UI Escape, initial focus, return focus and labelled close-button defaults', () => {
   const source = (path: string) => readFileSync(fileURLToPath(new URL(`../../node_modules/${path}`, import.meta.url)), 'utf8')
   const modal = source('@nuxt/ui/dist/runtime/components/Modal.vue')
   expect(modal).toContain('escapeKeyDown')

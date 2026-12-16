@@ -4,6 +4,7 @@ import {expect,it} from 'vitest';
 import {stressFixture} from './fixture.mjs';
 import {campaignCli,campaignSession,percentile95,bundleSnapshot} from './campaign-helper.mjs';
 import {hashTree} from '../../scripts/lib/hashing.mjs';
+import {isInstalledFile} from '../../scripts/lib/copy-set.mjs';
 
 it('campaign fixture initializes persistent MCP, correlates IDs and uses offline CLI',async()=>{
   const f=stressFixture({count:4});
@@ -12,10 +13,11 @@ it('campaign fixture initializes persistent MCP, correlates IDs and uses offline
     const before=bundleSnapshot(f);
     session=campaignSession(f);
     expect((await session.initialize()).result.protocolVersion).toBe('2024-11-05');
+    expect((await campaignCli(f,['scan','generated-0001'])).ok).toBe(true);
     const first=await session.tool('skill_detail',{name:'generated-0001'});
     const second=await session.tool('registry_status',{name:'generated-0001'});
     expect(first.id).not.toBe(second.id);
-    expect(first.value.name).toBe('generated-0001');
+    expect(first.value).toMatchObject({name:'generated-0001',state:'active',stale:false});
     expect(second.value).toMatchObject({total:1,stale:false});
     expect((await campaignCli(f,['search','generated-0001','--k','1'])).ok).toBe(true);
     expect(bundleSnapshot(f)).toEqual(before);
@@ -61,10 +63,12 @@ it('small command diagnostic verifies reviewed operations without running the ti
     expect((await campaignCli(f,[...args,'--yes','--expect',preview.data.plan_ref])).ok).toBe(false);
     expect(bundleSnapshot(f)).toEqual(committed);
     await reviewed(['deactivate','generated-0001']);
-    expect(bundleSnapshot(f)['generated-0001'].lifecycle).toBe('inbox');
+    expect(bundleSnapshot(f)['generated-0001'].manifest).toMatchObject({lifecycle:'active',enabled:false});
     await reviewed(['activate','generated-0001']);
     await reviewed(['sync','generated-0003','--target','claude-code']);
-    expect(hashTree(path.join(f.home,'.claude/skills/generated-0003'))).toBe(hashTree(path.join(f.root,'skills/active/meta/generated-0003')));
+    const canonical=path.join(f.root,'skills/active/meta/generated-0003');
+    const installed=path.join(f.home,'.claude/skills/generated-0003');
+    expect(hashTree(installed)).toBe(hashTree(canonical,{include:isInstalledFile}));
     await reviewed(['deactivate-selected','--skills','generated-0003','--harness','claude-code']);
     expect((await campaignCli(f,['validate'])).ok).toBe(true);
     expect((await campaignCli(f,['registry','check'])).ok).toBe(true);

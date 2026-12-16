@@ -5,6 +5,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {isolatedCli} from '../fixtures/isolated-cli.mjs';
 import {createWorkspaceFixture} from '../fixtures/workspace.mjs';
+import {recordReviewed} from '../fixtures/reviewed.mjs';
 import {buildConnectPlan,applyConnect} from '../../scripts/lib/connect.mjs';
 import {parsePackManifest} from '../../scripts/lib/pack-ui-checks.mjs';
 
@@ -17,21 +18,25 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
     f.env.PITBOX_ROOT=root;
     fs.appendFileSync(path.join(root,'skills/active/meta/sample-skill/skill.yaml'),'\nenabled: false\n');
     f.run(['registry','report']);
+    recordReviewed(root);
     const events={},tools=[];
     const {default:extension}=await import('../../plugins/pi/extensions/pitbox.js');
     extension({on:(name,handler)=>events[name]=handler,registerTool:tool=>tools.push(tool)});
     const prompt=await events.before_agent_start({systemPrompt:'Existing prompt'});
-    expect(prompt.systemPrompt).toContain('Existing prompt\n\nBefore non-trivial tasks, search the Pitbox registry');
-    expect(prompt.systemPrompt).toContain('pitbox_search, then pitbox_skill_detail');
-    expect(prompt.systemPrompt).toContain('preview `pitbox add <src> --install <targets>`');
-    expect(prompt.systemPrompt).toContain('confirm before `--yes --expect <plan_ref>`');
-    expect(prompt.systemPrompt).toContain('ask before falling back');
+    expect(prompt.systemPrompt).toBe('Existing prompt\n\nPitbox registry Skills. They are not installed, '
+      +'so the Skill loader of this app cannot load them. If one fits the task, read it first with the tool '
+      +'pitbox_skill_detail (name: "<its name>"), then follow it:\nsample-helper: Synthetic fixture skill.');
     const search=await tools.find(t=>t.name==='pitbox_search').execute('id',{query:'sample',k:2},undefined,undefined,{cwd:f.base});
     expect(JSON.parse(search.content[0].text).command).toBe('search');
     const detail=await tools.find(t=>t.name==='pitbox_skill_detail').execute('id',{name:'sample-skill'},undefined,undefined,{cwd:f.base});
     const expected=JSON.parse(f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'sample-skill'}}}])[0].result.content[0].text);
-    expect(JSON.parse(detail.content[0].text)).toMatchObject({name:'sample-skill',enabled:false});
+    // Plan 0.1.1 E5: the Off Skill gives name and state only, through the plugin as through MCP.
+    expect(JSON.parse(detail.content[0].text)).toEqual({name:'sample-skill',state:'off',servable:false,note:expect.any(String)});
     expect(JSON.parse(detail.content[0].text)).toEqual(expected);
+    const served=await tools.find(t=>t.name==='pitbox_skill_detail')
+      .execute('id',{name:'sample-helper'},undefined,undefined,{cwd:f.base});
+    expect(JSON.parse(served.content[0].text))
+      .toMatchObject({name:'sample-helper',state:'active',skill_md_excerpt:expect.stringContaining('# sample-helper')});
     const config=JSON.parse(fs.readFileSync(path.join(repo,'plugins/codex/mcp.json'),'utf8'));
     const request=JSON.stringify({jsonrpc:'2.0',id:1,method:'initialize',params:{clientInfo:{name:'plugin-test'}}})+'\n';
     const mcp=spawnSync(process.execPath,config.mcpServers.pitbox.args,{cwd:f.base,env:{...f.env,PITBOX_PACKAGE:repo},input:request,encoding:'utf8',timeout:10000});
@@ -48,8 +53,8 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
     const resolved=spawnSync(process.execPath,config.mcpServers.pitbox.args,{cwd:f.base,env:lookupEnv,input:request,encoding:'utf8',timeout:10000});
     expect(resolved.status,resolved.stderr).toBe(0);
     expect(JSON.parse(resolved.stdout).result.serverInfo.name).toBe('pitbox-mcp');
-    const {PitboxPlugin}=await import('../../plugins/opencode/pitbox.js');
-    const plugin=await PitboxPlugin({directory:f.base});
+    const {default:opencode}=await import('../../plugins/opencode/pitbox.js');
+    const plugin=await opencode.server({directory:f.base});
     const output={system:['Existing prompt']};
     await plugin['experimental.chat.system.transform']({},output);
     expect(output.system[1]).toBe(prompt.systemPrompt.split('\n\n')[1]);
@@ -60,7 +65,7 @@ it('Pi and OpenCode hooks and tools use the real local workspace without install
       expect(JSON.parse(await plugin.tool.pitbox_search.execute({query:'sample',k:2})).command).toBe('search');
     }finally{process.execPath=nodeExecutable;}
     const openCodeDetail=JSON.parse(await plugin.tool.pitbox_skill_detail.execute({name:'sample-skill'}));
-    expect(openCodeDetail).toMatchObject({name:'sample-skill',enabled:false});
+    expect(openCodeDetail).toMatchObject({name:'sample-skill',state:'off'});
     expect(openCodeDetail).toEqual(expected);
     expect(JSON.parse(await plugin.tool.pitbox_skill_detail.execute({name:'missing'})).error).toContain('unknown skill');
     expect(fs.existsSync(path.join(f.home,'.agents/skills'))).toBe(false);
@@ -82,7 +87,7 @@ it('OpenCode plugin connect previews, creates, repeats and preserves conflicts i
     expect(fs.existsSync(plan.configFile)).toBe(false);
     expect(applyConnect(f.root,'opencode',options).status).toBe('configured');
     const installed=await import(pathToFileURL(plan.configFile).href);
-    expect((await installed.PitboxPlugin({directory:f.base})).tool.pitbox_search.execute).toBeTypeOf('function');
+    expect((await installed.default.server({directory:f.base})).tool.pitbox_search.execute).toBeTypeOf('function');
     expect(applyConnect(f.root,'opencode',options).status).toBe('already');
     expect(f.run(['connect','opencode','--plugin','--yes']).actions[0].result).toBe('already configured');
     fs.writeFileSync(plan.configFile,'// another plugin');

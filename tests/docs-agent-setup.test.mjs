@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import {parse} from 'yaml';
 
 const read = file => fs.readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
-const guidePath = 'docs/site/getting-started/agent-setup.md';
+// Plan 0.1.1: the agent runbook moved to How-To; Getting Started is the runnable human journey (AC-H2).
+const guidePath = 'docs/site/how-to/agent-setup.md';
 
 describe('agent setup documentation', () => {
-  it('ships an agent guide with valid Getting Started frontmatter and related pages', () => {
+  it('ships an agent guide with valid How-To frontmatter and related pages', () => {
     const guide = read(guidePath);
     const header = guide.match(/^---\r?\n([\s\S]*?)\r?\n---/);
     expect(header).not.toBeNull();
@@ -15,18 +16,20 @@ describe('agent setup documentation', () => {
     expect(metadata.title.length).toBeGreaterThan(0);
     expect(metadata.description).toBeTypeOf('string');
     expect(metadata.description.length).toBeGreaterThan(0);
-    expect(metadata.navigation.group).toBe('Getting Started');
+    expect(metadata.navigation.group).toBe('How-To');
     expect(Number.isInteger(metadata.navigation.order)).toBe(true);
     const links = [...guide.matchAll(/\]\(([^)#]+\.md)(?:#[^)]*)?\)/g)].map(([, link]) => link);
     expect(new Set(links).size).toBeGreaterThanOrEqual(3);
   });
 
   it('makes the guide discoverable from the agent index and installation entry points', () => {
-    for (const file of ['llms.txt', 'README.md', 'docs/site/index.md', 'docs/site/getting-started/installation.md']) {
-      expect(read(file), file).toMatch(/\]\([^)]*getting-started\/agent-setup\.md\)|\]\(\.\/agent-setup\.md\)/);
+    for (const file of ['README.md', 'docs/site/index.md', 'docs/site/getting-started/installation.md']) {
+      expect(read(file), file).toMatch(/\]\([^)]*how-to\/agent-setup\.md\)/);
     }
+    // llms.txt may still name the Getting Started path, which keeps a pointer page to the guide.
     expect(read('llms.txt').split(/\r?\n/).find(line => line.startsWith('- ')))
-      .toBe(`- [Agent setup: start here](${guidePath}): install and set up Pitbox safely for your user`);
+      .toMatch(/^- \[Agent setup: start here\]\(docs\/site\/(?:how-to|getting-started)\/agent-setup\.md\): install and set up Pitbox safely for your user$/);
+    expect(read('docs/site/getting-started/agent-setup.md')).toContain('(../how-to/agent-setup.md)');
   });
 
   it('leads the README with installation from npm', () => {

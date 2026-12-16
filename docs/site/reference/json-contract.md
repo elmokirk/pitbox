@@ -37,7 +37,7 @@ Daily reads preview long Skill lists, tag vocabularies and validation errors at 
 | Read | How to get more detail |
 |---|---|
 | `pitbox status --json` | `pitbox status --all --json` lists every governed Skill (name, version, lifecycle, enabled, `source_id`) and validation error. Use its `source_id` with `activate --source`, `sync-all --source` or `remove --source`. |
-| `pitbox search <query> --json` | `--all` includes Inbox and retired Skills and expands matching ungoverned installations. Use `--k N` to change the number of ranked results from the default five. |
+| `pitbox search <query> --json` | For a match withheld by the scan gate, default `data.results[]` carries only `name` and `state`. Use `--all` to inspect descriptions, include Inbox and retired Skills and expand matching ungoverned installations. Use `--k N` to change the number of ranked results from the default five. |
 | `pitbox adopt --json` | `pitbox adopt --verbose --json` lists every discovered installed Skill. `adopt --all` starts the bulk adoption preview. |
 | `pitbox harness audit --json` | `pitbox harness audit --all --json` returns the full audit. Use `--skill <name>` to inspect one Skill. |
 | `pitbox registry report --json` | `pitbox registry report --all --json` returns the full tag vocabulary. |
@@ -83,7 +83,7 @@ when the brief output shows a sample.
 | `data.invocation` | string[] | Single `sync` preview: executable and argument vector for the installer, or `[]` when no installation is needed. Batch `sync-all` previews put `invocation` on each plan entry. Display for review; do not execute it as a shell string. |
 | `data.requested_mode` | string | `sync` and `sync-all`: v0.1 requests `copy`; observed installation modes are verified separately after execution. Older links can still appear in audits. |
 | `data` | any | Command-specific payload (search results, audit rows, etc.) |
-| `data.next_commands` | string[] when present | Suggested commands: bare status returns three workspace actions or init/adopt guidance with an absolute init path; successful Pack export returns Git and GitHub publication commands for the owner to review and run. These commands have not been executed. |
+| `data.next_commands` | string[] when present | Suggested commands: bare status returns three workspace actions or init/adopt guidance with an absolute init path; successful Pack export returns Git and GitHub publication commands to review and run. These commands have not been executed. |
 
 ## Operations
 
@@ -105,13 +105,25 @@ Apply returns `actions: [{type: "edit", target: "your-skill", result: "updated"}
 
 ## Scan data
 
-`add --install` previews mark a Skill with unaccepted High findings `will_skip: "scan-high"` on its `stage` item. It gets no `activate` or `install` item, stays in the Inbox, and the apply lists it in `data.items` with `status: "skipped"` and exit `1`. JSON install previews and `--accept-findings` previews carry findings as `{rule, severity, file, line}` without `excerpt`. In brief mode a plan where every Skill is blocked returns `did: "Nothing to apply: N blocked by High findings"`, `skipped` names and `next: "Ask the owner, then preview again with --accept-findings"`, never a `plan_ref`. Partial results in brief mode carry `done` and `skipped` names, and `next` names the recipe for a skipped High Skill: `pitbox activate <name> --accept-findings`, then `pitbox sync <name> --target <targets>`.
+`inbox --json` identifies withheld findings by `rule`, `severity`, `file`
+and `line` with a fixed `note`. The same note appears in scan reports for
+prompt-injection findings and any match whose line falls in a hidden comment.
 
-Ingest/add, all adopt forms, update, proposal-approval and sync-request-approval plan items carry `scan: {summary: {high, medium, low}, findings: [{rule, severity, file, line, location?}]}`. JSON and brief output never carry an `excerpt`: Skill text there would reach an agent as instructions. Excerpts appear only in human text mode and in the local UI preview. Paths are relative to the Skill, line `0` describes a whole file, secrets are masked and hidden characters escaped. Bundle items also carry `members: [{name, scan}]`. Sync, `harness sync` and library-install plan items include `scan`; batch sync items include `scans: [{name, scan}]`. `scan --json` returns `data.skills: [{name, scan}]` and `data.recorded` after recording hashes. A blocked scan returns the findings in `plan` and writes no receipt.
+After activating one Skill, `activate` and `activate --status` expose
+available installation previews as `suggestions[]` entries of type
+`sync-preview`, with the runnable command in `payload.command`.
+The receipt's informational sentence is in `data.note`.
+
+Workspace selection and conversion warnings use `workspace-not-default` and
+`workspace-upgraded` in the existing `warnings[]` array.
+
+`add --install` previews mark a Skill with unaccepted High findings `will_skip: "scan-high"` on its `stage` item. It gets no `activate` or `install` item, stays in the Inbox, and the apply lists it in `data.items` with `status: "skipped"` and exit `1`. JSON install previews and `--accept-findings` previews carry findings as `{rule, severity, file, line}` without `excerpt`. In brief mode a plan where every Skill is blocked returns `did: "Nothing to apply: N blocked by High findings"`, `skipped` names and `next: "High findings: the owner decides. Show them; the owner runs the preview with --accept-findings in a terminal and ..."` (the brief text addresses the reader; Pitbox checks the terminal, not the person), never a `plan_ref`. Partial results in brief mode carry `done` and `skipped` names, and `next` names the recipe for a skipped High Skill: `pitbox activate <name> --accept-findings`, then `pitbox sync <name> --target <targets>`.
+
+Ingest/add, all adopt forms, update, proposal-approval and sync-request-approval plan items carry `scan: {summary: {high, medium, low}, findings: [{rule, severity, file, line, location?}]}`. JSON and brief output never carry an `excerpt`: Skill text there would reach an agent as instructions. Excerpts appear only in human text mode and in the local UI preview. Paths are relative to the Skill, line `0` describes a whole file, secrets are masked and hidden characters escaped. Bundle items also carry `members: [{name, scan}]`. Sync, `harness sync` plan items include `scan`; batch sync items include `scans: [{name, scan}]`. `scan --json` returns `data.skills: [{name, scan}]` and `data.recorded` after recording hashes. A blocked scan returns the findings in `plan` and writes no receipt.
 
 Preview scan findings use source body line numbers when normalization leaves the body unchanged. Findings in generated frontmatter carry `location: "normalized frontmatter"`; their `line` refers to the normalized header.
 
-Findings also appear as `warnings` with type `scan-finding` and fields `skill`, `rule`, `severity`, `file`, `line` and `location` when set, without `excerpt`. A Skill without a receipt produces a `scan-missing` warning ("never scanned"); a receipt that no longer matches the current bytes produces a `scan-stale` warning ("changed since its last scan"). Both name the rescan command. For `harness sync`, strict errors apply only to Skills selected for installation or refresh; skipped and unchanged Skills keep their warnings. An activation or installation blocked by High findings returns `scan-high` and exit `1`. Batch apply includes failed items with hints alongside independent results. Strict sync also checks for `scan-missing` and `scan-stale`. Read [Security scan](../guide/security-scan.md) before treating a clean scan as evidence of safety.
+Findings also appear as `warnings` with type `scan-finding` and fields `skill`, `rule`, `severity`, `file`, `line` and `location` when set, without `excerpt`. Prompt-injection findings and matches on lines of hidden comments carry a fixed `note` pointing to the file. A Skill without a receipt produces a `scan-missing` warning ("never scanned"); a receipt that no longer matches the current bytes produces a `scan-stale` warning ("changed since its last scan"). Both name the rescan command. For `harness sync`, strict errors apply only to Skills selected for installation or refresh; skipped and unchanged Skills keep their warnings. An activation or installation blocked by High findings returns `scan-high` and exit `1`. Batch apply includes failed items with hints alongside independent results. Strict sync also checks for `scan-missing` and `scan-stale`. Read [Security scan](../guide/security-scan.md) before treating a clean scan as evidence of safety.
 
 ## Copy diffs, batch adoption and proposal application
 
@@ -140,7 +152,7 @@ if(env.schema_version!==1)throw new Error(`unsupported Pitbox JSON contract ${en
 
 From v0.1.0 onward, the published contract evolves through additive changes. A new field is optional and has a documented default. New commands, flags, routes, tools and error codes preserve the meaning of existing ones. Consumers should handle unknown optional fields and error codes while checking `schema_version` before reading the envelope.
 
-Removing or renaming a field, changing its type or meaning, making an optional value required, or removing a command, flag, route or tool breaks compatibility. Record the change and the steps existing consumers need to take under `Breaking` in the [changelog](../../../CHANGELOG.md). Obtain the owner's approval before shipping. Change `schema_version` when the envelope itself breaks. From 1.0 onward, a breaking change also requires a major version.
+Removing or renaming a field, changing its type or meaning, making an optional value required, or removing a command, flag, route or tool breaks compatibility. Record the change and the steps existing consumers need to take under `Breaking` in the [changelog](../../../CHANGELOG.md). Get the maintainer's sign-off before shipping. Change `schema_version` when the envelope itself breaks. From 1.0 onward, a breaking change also requires a major version.
 
 The same release rule applies to the published workspace layout, generated workspace files, lifecycle and provenance, MCP tools, settings, install targets, plugin identifiers and UI deep links. See [Commands](./commands.md), [MCP tools](./mcp-tools.md) and [Local workflows](./local-workflows.md).
 
@@ -159,12 +171,37 @@ Under `--json`, failures still print one envelope on stdout; nothing else is mix
 Mutations follow plan/confirm on every surface:
 
 1. Preview: run the command with `--json`, adding `--require-plan` only where that command supports it. No canonical Skill or installation is changed. Source acquisition and temporary preparation can still occur. The plan is in `plan[]`; commands that bind execution to the preview return `data.plan_ref`, 64 lowercase hex characters.
-2. Review: a human approves the plan.
+2. Review: the plan is shown for approval. Pitbox checks the plan reference, not who approves; for an agent with a shell the gate is the agent host's permission prompt ([trust model](../guide/trust-model.md)).
 3. Execute: repeat the same command, name, options and target with `--expect PLAN_REF --yes --json` (plus `--require-plan` if the preview used it). The result is in `actions[]`.
 
 If the scope changed between preview and execution (source bytes, request, installed copies, selection), the command fails with `ok: false` and exit `1` before it writes anything. Request a fresh preview. See [local workflows](./local-workflows.md) for the commands that use this flow.
 
 Some commands use different confirmation rules. Creation-only `init`, `settings set` and `connect` do not return a reusable plan reference. `scan` records a private receipt without a confirmation step; full audit and registry report commands write generated observations. Check the command reference before adding confirmation flags.
+
+## Restore steps, history and confirmation records
+
+**Restore steps.** A command that deletes or replaces Skill bytes returns `data.restore[]`, for a batch `data.items[].restore[]`. Each entry is `{origin, backup, command}` or `{origin, commit, command}`; `command` is a complete `pitbox restore <backup>` or `git -C <workspace> ...` line, and the text output prints the same command. Brief output carries the first three commands as `restore` and the total as `restore_count`. `remove` adds `data.history[]` (`{folder, commit}`) when a Git commit holds the folder byte for byte. See [Restore a backup](../how-to/restore-a-backup.md).
+
+**History.** With `preferences.history.auto_commit`, a write command makes one commit with the bytes it wrote on paths that had no uncommitted changes before it. History warnings (on stderr in text mode):
+
+- `history-not-committed`: the run applied but made no commit because it touched files with uncommitted changes. `paths[]` names the files, and `message` identifies any index flags that hid their changes. `commands[]` contains inspection steps and, when the checks pass, `git add` and `git commit` for this run. `commits[]` lists exactly the files those steps commit. See [Workspace history](../guide/workspace-history.md).
+- `history-left-out`: `paths[]` names the changes left out and any foreign Skill files holding up generated files. `commands[]` can offer scoped status or commands to compare and print a generated file from the Git index. `hint` explains how to keep that version. `commits[]` is empty.
+- `commit-index-stale`: the commit was made but the index update failed. `paths[]` names its paths. `commands[]` can offer scoped status. `history-index-repaired` reports a later repair with `paths[]`, and `kept[]` for entries you added to the index afterwards. `history-detached-head` reports a commit on no branch.
+- `skill-env-file`: `paths[]` of `.env` files in the Skill (also from `sync`, `sync-all` and `project install`).
+
+After any of these, brief `next` is `pitbox ops show <op>`. See [Workspace history](../guide/workspace-history.md).
+
+**Confirmation channel.** Each line of `registry/operations.jsonl` carries `via`: `terminal`, `ui`, `non-interactive` or `request-approval`. A run that inherits a parent's confirmation adds `inherited: true`; a change that applies an agent request, and the approval itself, add `request_id`. `ops clear` leaves one line with `cleared`. These fields are records of a channel, never of identity; see the [trust model](../guide/trust-model.md).
+
+**High findings.** Without an interactive confirmation, a decision on High findings fails with `owner-confirmation-required`; its `hint` carries the command to run in a terminal and nothing is written.
+
+**One-command add.** `add <source> --install <target> --yes` applies in one command only for exactly one clean Skill. Otherwise it writes nothing and fails with `one-step-refused` (reason in `data.reason`, preview in `data`) or with the refusal's own code, for example `all-collided` for a name conflict.
+
+**Requests.** After `requests approve`, a request file reads `status`, `completed` and `result`. The result is `applied`, `already-active` for a completed activation recorded after the fact, or `partial` with the applied part under `partial`. Proposal approval adds `data.applied`. MCP `request_status` reports the same `result`. Applied lifecycle steps also contribute their warnings and history suggestions to the approval receipt.
+
+**Drift.** `drift.direction` is `diverged` for equal versions with changed content; `behind` and `ahead` mean version differences. `drift.content_changed: true` marks a version difference whose bytes also differ. `harness audit` reports per Skill `folders {installed, total}` (the printed agent folders with a usable copy for a declared agent, plus those in state `missing`; the text column `In N of M folders` reads it), `coverage {installed, total}` per storage group as in 0.1.0, and `storage_groups[].load_estimate {skills, description_chars}` per agent folder. `project status` items carry `state` (content) and `workspace_state` (`active`, `off`, `retired`, `removed`).
+
+**Brief envelope.** Besides `did`, `warn` and `next`, a brief line can carry `note`, including a review command with `--json --verbose` for Medium and Low findings. When High findings block an install or activation and Pitbox can quote the owner's command, `owner_command` gives the exact terminal preview command. An activation preview with `--accept-findings` gives the High count and rule IDs in `did`. `next` carries a runnable command line or an explanation with the next step.
 
 ## Stability tiers
 
@@ -172,8 +209,8 @@ Every top-level command has a tier, shown in `pitbox --help` and in `pitbox --he
 
 | Tier | Commands | Promise |
 |---|---|---|
-| `stable` | `init`, `ingest-from`, `add`, `remove`, `validate`, `sync`, `status`, `doctor` | Documented flags, exit codes and JSON fields follow the release compatibility rule above. |
-| `advanced` | Other commands, including `update`, `deactivate`, `harness`, `registry`, `search` | Published routes and flags follow the same release compatibility rule. Check the command reference for documented `data` fields. |
+| `stable` | `init`, `ingest-from`, `add`, `remove`, `restore`, `validate`, `sync`, `status`, `doctor`, `connect`, `diff`, `harness`, `update` | Documented flags, exit codes and JSON fields follow the release compatibility rule above. `pitbox --help` lists these; `pitbox help all` lists every command. |
+| `advanced` | Other commands, including `deactivate`, `registry`, `search` | Published routes and flags follow the same release compatibility rule. Check the command reference for documented `data` fields. |
 | `experimental` | No public commands in this tier | See the individual feature's documentation for its compatibility guarantees. |
 
 The envelope fields are shared across tiers. Published `data` fields follow the compatibility rule wherever the reference documents them as part of the contract.
@@ -181,7 +218,7 @@ The envelope fields are shared across tiers. Published `data` fields follow the 
 ## Supported behavior and limits
 
 1. `sync --json` and `sync-all --json` provide a plan without `--yes` and actions when executed with `--yes`. `sync-all` execution adds `data.run_id`, `data.pending`, and `data.paused` when `--max-batches N` intentionally stops early; `sync-all --status <run-id> --json` reads the private receipt. Incomplete non-interactive `sync` calls return an error envelope instead of prompting.
-2. `update <skill> --from <source> --json` previews a material change without applying it and returns `data.plan_ref`; `workspace-newer` or `direction-unknown` warnings require `--yes --expect PLAN_REF` to apply. Snapshot restore (`update <skill> --restore-snapshot --json`) also returns `data.plan_ref`, bound to the selected snapshot id and both file trees; non-interactive restore requires `--yes --expect PLAN_REF`. Successful execution reports an action. `requests approve|deny|dedupe`, `settings set`, `metadata-sync`, `registry build` and `ops clear` also have plan/result envelopes. Some commands still need contract work; consult the command reference before scripting them.
+2. `update <skill> --from <source> --json` previews a material change without applying it and returns `data.plan_ref`; `workspace-newer` or `content-diverged` warnings require `--yes --expect PLAN_REF` to apply. Snapshot restore (`update <skill> --restore-snapshot --json`) also returns `data.plan_ref`, bound to the selected snapshot id and both file trees; non-interactive restore requires `--yes --expect PLAN_REF`. Successful execution reports an action. `requests approve|deny|dedupe`, `settings set`, `metadata-sync`, `registry build` and `ops clear` also have plan/result envelopes. Some commands still need contract work; consult the command reference before scripting them.
 3. A `--json` flag on one command is not evidence that another command supports it. Check [commands](./commands.md) and that command's help.
 4. Envelope timestamps and data read from the workspace can vary between calls.
 5. Local UI callers of single `sync`, `deactivate`, `ingest-from`, named `adopt`, and `requests approve|deny` use `--require-plan`: preview `data.plan_ref`, then execute with `--expect PLAN_REF --require-plan --yes --json`. A changed source/request/installation scope produces a failed envelope rather than a successful action. See [local workflows](./local-workflows.md) for remaining concurrency limits.

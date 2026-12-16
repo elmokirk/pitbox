@@ -29,7 +29,7 @@ The CLI uses `--project-dir` first, then `PITBOX_PROJECT`, then the nearest real
   "preferences": {
     "integration": {"enabled": true, "session_reminder": true},
     "ingest": {
-      "prefix_with_library_name": true,
+      "prefix_with_bundle_name": true,
       "auto_bundle_root": true, // reserved; settings set refuses this key
       "internal_drop_folder": true // reserved; settings set refuses this key
     },
@@ -59,20 +59,33 @@ Reserved keys may remain in older files; the comments above mark them for refere
 | Key | Default | Effect |
 |---|---|---|
 | `enabled` | `true` | False blocks Pitbox agent tools and suppresses reminders. |
-| `session_reminder` | `true` | False suppresses the session reminder while leaving tools available when integration is enabled. |
+| `session_reminder` | `true` | False hides the list of unloaded Skills from MCP instructions and plugin reminders. Fixed MCP instructions and tools stay available when integration is enabled. |
+
+### `history`
+
+| Key | Default | Effect |
+|---|---|---|
+| `auto_commit` | `true` for workspaces created by 0.1.1, `false` for existing workspaces | Each write command commits exactly the paths it wrote, when the workspace is its own Git repository. Workspace scope. See [Workspace history](../guide/workspace-history.md). |
+
+### `approval`
+
+| Key | Default | Effect |
+|---|---|---|
+| `high_findings` | `interactive` | Who may accept High scan findings. `interactive`: only a confirmation in a terminal or the local app counts; a non-interactive call fails with `owner-confirmation-required`. `agent`: the 0.1.0 behaviour, a non-interactive call may accept them. Workspace scope; a project or local file may only restrict it to `interactive`, and only while the project is bound. |
+
+Setting `high_findings` to `agent` needs the same interactive confirmation in a terminal; a non-interactive call fails with `owner-confirmation-required`, leaves the file unchanged and names no command in its hint, so an agent that follows the output does not offer the switch. Going back to `interactive` needs no interactive confirmation, only the normal settings plan (`--yes --expect`). The check sees a terminal, not a person: an agent host that runs commands in a pseudo-terminal can answer it, and a process with your rights can edit the settings file. See the [trust model](../guide/trust-model.md).
 
 ### Planned settings
 
-`settings set` rejects `preferences.discovery.suggestions` (planned range 0?10, default 3, with 0 disabling suggestions), `preferences.discovery.min_score`, `preferences.usage.enabled` (planned default false) and `preferences.install_guard` (planned values `off`, `warn`, `block`).
+`settings set` rejects `preferences.discovery.suggestions` (planned range 0 to 10, default 3, with 0 disabling suggestions), `preferences.discovery.min_score`, `preferences.usage.enabled` (planned default false) and `preferences.install_guard` (planned values `off`, `warn`, `block`).
 
 ### `ingest`
 
 | Key | Default | What |
 |---|---|---|
-| `prefix_with_library_name` | `false` | Prints a note at import suggesting a name prefix for a Bundle with nested Skills. Display only; member name prefixes follow in v0.1.1 |
+| `prefix_with_bundle_name` | `false` | Prints a note at import suggesting a name prefix for a Bundle with nested Skills. Display only. |
 | `auto_bundle_root` | `true` | Reserved; not currently read by the CLI. `settings set` refuses it. |
 | `internal_drop_folder` | `true` | Reserved; not currently read by the CLI. `settings set` refuses it. |
-| `library_ask_on_rootless` | `true` | No effect. A Source without a root `SKILL.md` always imports as separate Skills with one [Source key](source-provenance.md). `doctor` warns while the key is set; it is removed in v0.2. |
 
 ### `sync`
 
@@ -81,7 +94,7 @@ Reserved keys may remain in older files; the comments above mark them for refere
 | `default_scope` | `"user"` | Reserved; current sync uses the pinned installer's user/global scope. `settings set` refuses it. |
 | `skills_base_dir` | `""` | Reserved for a later install-layout feature; `settings set` refuses it because it does not affect the current installer destination. |
 
-v0.1 always uses `--copy`. The removed `preferences.sync.link_kind` setting is ignored; doctor warns once per run when it is present. Delete the obsolete key. Native linking follows in v0.2.
+v0.1 always uses `--copy`. The removed `preferences.sync.link_kind` setting is ignored; doctor warns once per run when it is present. Delete the obsolete key. Linking is on the [roadmap](../roadmap.md) for a later release.
 
 ### `scan`
 
@@ -115,7 +128,7 @@ At most 50 requests may remain pending. Preview a change with `pitbox settings s
 | `rate_limit_global` | `20` | Max proposals across all labels per UTC day, including decided requests; accepts whole numbers 1-1000 |
 | `ttl_days` | `7` | Days until a pending proposal expires (stale → deniable via `requests dedupe`); accepts whole numbers 1–365 |
 
-The server also refuses new proposals while 50 unresolved proposal files exist. Owner decisions free pending slots; they do not reset daily limits.
+The server also refuses new proposals while 50 unresolved proposal files exist. Decisions free pending slots; they do not reset daily limits.
 
 ## How to change
 
@@ -125,7 +138,7 @@ pitbox settings show
 ```
 
 Global changes are recorded in `pitbox ops log`.
-`settings set` accepts only keys with current runtime behavior. It rejects unknown or reserved paths and invalid values before writing. Preview the proposed write with `--json`. For project and local changes applied with `--yes`, pass `--expect` with the preview's `data.plan_ref`. Pitbox adds a project-root Git ignore rule before it writes the local settings file.
+`settings set` accepts only keys with current runtime behavior. It rejects unknown or reserved paths and invalid values before writing. Preview with `--check` to print the apply command or with `--json` to read the plan reference. For project and local changes applied with `--yes`, pass `--expect` with the preview's `data.plan_ref`. Pitbox adds a project-root Git ignore rule before it writes the local settings file.
 
 ## Troubleshooting
 

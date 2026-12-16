@@ -1,3 +1,4 @@
+import { CHANGED_COPY_STATES } from './installationHealth'
 /** Age is information, not evidence that files changed. */
 export function snapshotAge(generated?: string, now = Date.now()): string {
   const time = Date.parse(generated || '')
@@ -12,13 +13,15 @@ export function installedAgentIds(rows: Array<{ installed_in?: string[] }>): str
   return [...new Set(rows.flatMap(row => (row.installed_in || []).flatMap(id => id === 'agents' ? ['codex', 'cursor', 'opencode', 'pi'] : [id])))]
 }
 export function snapshotWarning(state: string, rows: Array<{ targets?: Record<string, { state?: string }> }> = []): boolean {
-  return state === 'error' || rows.some(row => Object.values(row.targets || {}).some(target => ['changed', 'differs', 'older_copy', 'broken', 'invalid'].includes(target.state || '')))
+  const attention = [...CHANGED_COPY_STATES, 'broken', 'invalid']
+  return state === 'error' || rows.some(row => Object.values(row.targets || {}).some(target => attention.includes(target.state || '')))
 }
 
 /** Known content differences are separate from an unsuccessful check. Count each Skill once. */
 export function snapshotMessage(state: string, rows: Array<{ targets?: Record<string, { state?: string }> }> = []): string {
   if (state === 'error') return 'Installation check failed. Refresh to retry.'
-  const changed = rows.filter(row => Object.values(row.targets || {}).some(target => ['changed', 'differs', 'older_copy'].includes(target.state || ''))).length
+  const changed = rows.filter(row => Object.values(row.targets || {})
+    .some(target => CHANGED_COPY_STATES.includes(target.state || ''))).length
   if (changed) return `${changed} Skills have installed copies that differ from your workspace, for example copies you chose not to add. Review them on Installations.`
   return snapshotWarning(state, rows) ? 'Installed folders need attention. Review them on Installations.' : ''
 }

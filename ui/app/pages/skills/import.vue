@@ -137,7 +137,7 @@ const {
       <div v-if="action.plan.value" class="flex items-center gap-2">
         <p v-if="highSummary" id="import-high-summary">
           <span class="block">{{ highSummary }}</span>
-          <span>Accepting saves your approval for this exact version. {{ riskSummary }}</span>
+          <span>Accepting records the approval for this exact version. The record shows that it came through this app; it cannot show who clicked. {{ riskSummary }}</span>
         </p>
         <UTooltip text="The scan checks known patterns and has file size, count and depth limits. Review any Skills that could not be fully scanned.">
           <UButton icon="i-lucide-info" aria-label="Scan limit information" variant="ghost" size="sm" />

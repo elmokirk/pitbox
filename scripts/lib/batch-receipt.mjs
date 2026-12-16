@@ -4,7 +4,8 @@ import {randomUUID} from 'node:crypto';
 import {atomicWriteFile} from './concurrency.mjs';
 import {redact} from './redact.mjs';
 import {SKILL_NAME_PATTERN} from './cli/core.mjs';
-import {HARNESS_PATHS,INSTALL_TARGET_IDS} from './harness-paths.mjs';
+import {HARNESS_PATHS,INSTALL_TARGET_IDS,singleSyncPreviewCommands} from './harness-paths.mjs';
+import {loadWorkspace,offBundleMember,portableActiveSkills} from './workspace.mjs';
 import {sha256} from './hashing.mjs';
 
 const ID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -42,7 +43,9 @@ const itemSource=oneOf('Selected Skill');
 const diagnostic=shape({code,message:nonempty,hint:nonempty,skill:optional(name),source:optional(itemSource)});
 const item=shape({skill:optional(name),source:optional(itemSource),target:optional(target),
   status:oneOf('succeeded','skipped','failed'),error:optional(diagnostic)});
-const warning=shape({type:code,message:nonempty,hint:optional(nonempty),code:optional(code),skill:optional(name),source:optional(nonempty)});
+const warning=shape({type:code,message:nonempty,hint:optional(nonempty),code:optional(code),skill:optional(name),source:optional(nonempty),
+  rule:optional(code),severity:optional(oneOf('high','medium','low')),file:optional(nonempty),line:optional(count),
+  note:optional(nonempty)});
 const backup=shape({skill:name,target,backup_dir:nullable(nonempty),pruned_backups:arrayOf(nonempty),restored:optional(flag)});
 const skipped=shape({name,target,action:oneOf('already-installed','skip'),divergent:optional(flag),reason:optional(nonempty)});
 const activationStep=shape({type:oneOf('activate'),target:name,source:nonempty,destination:nonempty,
@@ -63,7 +66,10 @@ const removalPlan=shape({name,manifest_sha256:digest,steps:arrayOf(removalStep),
   warnings:optional(arrayOf(warning)),plan_ref:optional(digest),skip_reason:optional(nonempty)});
 const removalAction=shape({type:oneOf('unsync','deinstall','lifecycle'),
   target:value=>name(value)||removalTarget(value),result:oneOf('removed','already-absent','off',['in','progress'].join('-')),enabled:optional(flag)});
+// The backup of each removed copy and the one command that puts it back (plan 0.1.1 statement 1).
+const restoreStep=shape({origin:nonempty,backup:nonempty,command:nonempty});
 const removalOutcome=shape({name,result:oneOf('completed','failed','skipped'),actions:optional(arrayOf(removalAction)),
+  restore:optional(arrayOf(restoreStep)),
   warnings:optional(arrayOf(warning)),reason:optional(nonempty),error:optional(nonempty),hint:optional(nonempty),
   code:optional(code),diagnostic:optional(diagnostic)});
 
@@ -186,6 +192,18 @@ export function notRunActivation(step){
     'Review the remaining Skills in Inbox before trying again.',identity));
 }
 
+// A finished activation of exactly one portable Skill names one sync preview per folder; the CLI and the UI share it.
+export function activationSuggestions(root,result){
+  const [action]=result.actions;
+  if(result.actions.length!==1||result.data.pending)return [];
+  const inventory=loadWorkspace(root,{withBundleHashes:false});
+  const record=inventory.find(entry=>entry.manifest?.name===action.target);
+  if(!record||offBundleMember(record,inventory)||!portableActiveSkills([record]).length)return [];
+  const commands=singleSyncPreviewCommands(action.target,record.manifest.targets||[]);
+  result.suggestions=commands.map(command=>({type:'sync-preview',target:action.target,payload:{command}}));
+  return commands;
+}
+
 export function activationReceiptResult(root,id){
   const receipt=readBatchReceipt(root,id,'activate');
   let pending=false;
@@ -197,12 +215,22 @@ export function activationReceiptResult(root,id){
         try{process.kill(lock.pid,0);}catch(error){if(error.code==='ESRCH')pending=false;}
       }
     }catch{ /* The writer may already have released the lock. */ }
-    if(!pending)return formatActivationReceipt(readBatchReceipt(root,id,'activate'));
+    if(!pending){
+      const result=formatActivationReceipt(readBatchReceipt(root,id,'activate'));
+      activationSuggestions(root,result);
+      return result;
+    }
   }
-  return formatActivationReceipt(receipt,pending);
+  const result=formatActivationReceipt(receipt,pending);
+  activationSuggestions(root,result);
+  return result;
 }
 
-export const activationSyncNext='Activation does not install. Next: pitbox sync-all';
+export function activationInstallNote(actions){
+  if(!actions.length)return '';
+  const subject=actions.length===1?`${actions[0].target} is`:'Activated Skills are';
+  return `${subject} now findable by connected agents, and activation installed nothing in agent folders.`;
+}
 
 export function formatActivationReceipt(receipt,pending=false){
   const {plan,outcomes,warnings=[],cancelled}=publicBatchReceipt(receipt);
@@ -210,8 +238,9 @@ export function formatActivationReceipt(receipt,pending=false){
   const items=cancelled?rows.map(item=>item.error?.code==='not-run'?{...item,status:'not-run'}:item):rows;
   const actions=plan.flatMap((step,index)=>outcomes[index]?.status==='succeeded'
     ?[{type:'activate',target:step.target,result:'active',enabled:true,members:step.members}]:[]);
-  return {actions,warnings,errors:items.flatMap(item=>item.error&&item.status!=='not-run'&&(item.status!=='skipped'||item.error.code!=='scan-high')?[item.error]:[]),
-    data:{plan_ref:receipt.fingerprint,run_id:receipt.id,items,...(cancelled&&{cancelled:true}),...(pending?{pending:true}:actions.length?{next:activationSyncNext}:{})}};
+  return {actions,warnings,suggestions:[],errors:items.flatMap(item=>item.error&&item.status!=='not-run'&&(item.status!=='skipped'||item.error.code!=='scan-high')?[item.error]:[]),
+    data:{plan_ref:receipt.fingerprint,run_id:receipt.id,items,...(cancelled&&{cancelled:true}),
+      ...(pending?{pending:true}:actions.length?{note:activationInstallNote(actions)}:{})}};
 }
 export function batchFingerprint(plan,skills,linkKind,selection=null){
   const sources=skills.map(skill=>[skill.name,skill.version,skill.contentSha256,...(selection?[skill.manifestSha256]:[])]);
@@ -228,7 +257,7 @@ export function batchItem(identity,status,error){
 
 export function selectionDiagnostic(valid){
   return valid
-    ? {code:'tool-failed',message:'No registered Skill matches name.',hint:'Check the inputs and workspace state, then retry skill_detail.'}
+    ? {code:'tool-failed',message:'No registered Skill matches name.',hint:'Check the Skill name, then retry.'}
     : {code:'invalid-name',message:'The selected Skill name has an invalid format.',hint:'Choose a Skill found by pitbox search and retry.'};
 }
 

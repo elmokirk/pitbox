@@ -1,0 +1,2 @@
+// Managed by pitbox connect opencode --plugin. Keep the Pitbox package installed here.
+export {PitboxPlugin} from <plugin-url>;

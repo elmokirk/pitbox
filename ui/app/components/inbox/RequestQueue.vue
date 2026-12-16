@@ -4,7 +4,7 @@ import RequestChanges from './RequestChanges.vue'
 import AgentTargetLabel from '../brand/AgentTargetLabel.vue'
 import type { CopyDiff, SkillScan, RequestSummary, ActionIntent } from '#shared/types/pitbox'
 import { useFeedback } from '../../composables/useFeedback'
-import { requesterLabel, decisionNextStep, requestFollowUp, requestActionLabel } from '#shared/requestFeedback'
+import { requesterLabel, decisionBadge, decisionNextStep, requestFollowUp, requestActionLabel } from '#shared/requestFeedback'
 import WorkspaceActionTooltip from '../actions/WorkspaceActionTooltip.vue'
 const props = defineProps<{ pending: RequestSummary[]; decided?: RequestSummary[]; approved?: RequestSummary[]; busy: boolean; workspaceBlocked?: boolean }>()
 const emit = defineEmits<{ decide: [id: string, decision: 'approve' | 'deny', answers: string[], reason?: string, acceptFindings?: true]; followUp: [intent: ActionIntent]; blocked: [] }>()
@@ -60,7 +60,10 @@ function decide(decision: 'approve' | 'deny') {
 </script>
 <template>
   <section>
-    <p class="text-sm text-muted mb-5">Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace. Requests to change status or installations need a separate review.</p>
+    <p class="text-sm text-muted mb-5">
+      Your agents propose changes here. Approving a file proposal applies the reviewed files to your workspace.
+      Approving a status or installation request shows the reviewed plan and applies it when you confirm.
+    </p>
     <ul>
       <li v-for="request in pending" :key="request.id" class="request-row">
         <UIcon name="i-lucide-message-square" class="size-4 text-muted" />
@@ -84,16 +87,19 @@ function decide(decision: 'approve' | 'deny') {
         <div><UBadge color="success">Approved</UBadge> <strong>{{ request.skill }}</strong></div>
         <p>Requested by {{ requesterLabel(request.requested_by) }}</p>
         <div v-if="request.targets?.length" class="flex flex-wrap items-center gap-2">Targets: <AgentTargetLabel v-for="target in request.targets" :key="target" :target="target" short /></div>
-        <p>{{ decisionNextStep(request.status, request.action) }}</p>
+        <p>{{ decisionNextStep(request.status, request.action, request.completed) }}</p>
         <div class="sb-action-row"><WorkspaceActionTooltip v-if="requestFollowUp(request)" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton color="neutral" variant="outline" :disabled="operationBusy || busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" /></WorkspaceActionTooltip></div>
       </article>
     </section>
     <details v-if="decided?.length" aria-label="Done today" class="mt-6">
       <summary>Done today</summary>
       <article v-for="request in decided" :key="request.id" class="request-decision">
-        <div><UBadge :color="request.status === 'approved' ? 'success' : 'neutral'">{{ request.status === 'approved' ? request.completed === true ? 'Done' : 'Approved' : 'Denied' }}</UBadge> <strong>{{ request.skill }}</strong></div>
+        <div>
+          <UBadge :color="decisionBadge(request).color">{{ decisionBadge(request).label }}</UBadge> <strong>{{ request.skill }}</strong>
+        </div>
         <p>Requested by {{ requesterLabel(request.requested_by) }}</p>
-        <p>{{ request.completed === true ? 'The approved action is complete.' : decisionNextStep(request.status, request.action) }}</p>
+        <p>{{ request.completed === true ? 'The approved action is complete.'
+          : decisionNextStep(request.status, request.action, request.completed) }}</p>
         <WorkspaceActionTooltip v-if="request.completed !== true && requestFollowUp(request)" :blocked="!!workspaceBlocked" write v-slot="{ busy: operationBusy }"><UButton class="mt-2 justify-self-start" color="neutral" variant="outline" :disabled="operationBusy || busy" :label="requestFollowUp(request)!.label" @click="emit('followUp', requestFollowUp(request)!.intent)" /></WorkspaceActionTooltip>
       </article>
     </details>
@@ -131,7 +137,11 @@ function decide(decision: 'approve' | 'deny') {
             <pre class="draft sb-code mt-3" tabindex="0" aria-label="Complete agent request">{{ JSON.stringify(detail, null, 2) }}</pre>
           </details>
           <p v-if="installSource" class="text-sm text-muted">{{ risksPending ? 'Accept the findings above, or deny the request.' : 'Approval installs these Skills after you confirm the plan.' }}</p>
-          <p v-else class="text-sm text-muted">{{ proposal ? 'Approval applies these files. New Skills go to Inbox. Existing Skills keep their current status. Installed copies stay unchanged.' : 'Approval records this request. Review and run the status or installation change separately.' }}</p>
+          <p v-else-if="proposal" class="text-sm text-muted">
+            Approval applies these files. New Skills go to Inbox.
+            Existing Skills keep their current status. Installed copies stay unchanged.
+          </p>
+          <p v-else class="text-sm text-muted">Approval shows the reviewed plan. Confirming it applies the change.</p>
         </template>
       </template>
       <template #footer>

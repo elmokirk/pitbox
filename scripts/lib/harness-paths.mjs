@@ -78,6 +78,14 @@ export function targetFolderMissing(id,home=homeDir()){
   return Object.assign(new Error(`${label}'s own folder${folder} was not found, so Pitbox cannot install there.`),{
     hint:`Start ${label} once to create it, or install with --target agents (General agents, read by ${[...new Set([id,...AGENTS_TARGET_MEMBERS])].filter(member=>AGENTS_TARGET_MEMBERS.includes(member)).map(member=>HARNESS_PATHS[member].label).join(', ')}).`});
 }
+// One runnable preview per available, unlinked folder that serves a declared agent of the Skill.
+export function singleSyncPreviewCommands(name,allowed,home=homeDir()){
+  return installTargets(home)
+    .filter(target=>target.available&&!target.linked_to&&
+      (target.id==='agents'?target.visible_to.some(id=>allowed.includes(id)):allowed.includes(target.id)))
+    .map(target=>`pitbox sync ${name} --target ${target.id}`);
+}
+
 export function installTargets(home=homeDir()){
   const zones=harnessSyncZones(home);
   const targets=[
@@ -277,8 +285,19 @@ export function scanHarnessInstallations(extraDirs=[],home=homeDir()){
   return scanInstallations([...harnessAuditDirs(home),...legacyHarnessDirs(home),...extraDirs]);
 }
 
-export function scanTargetInstallations(home=homeDir(),names){
-  return scanInstallations([...installTargets(home).filter(target=>!target.linked_to).map(target=>[target.id,target.destination]),...legacyHarnessDirs(home)],names);
+export function scanTargetInstallations(home=homeDir(),names,extraDirs=[]){
+  const targets=installTargets(home).filter(target=>!target.linked_to).map(target=>[target.id,target.destination]);
+  return scanInstallations([...targets,...legacyHarnessDirs(home),...extraDirs],names);
+}
+
+export function scanLoadableInstallations(host,names,home=homeDir()){
+  const dirs=harnessReadDirs(home);
+  // Hermes uses the external installer's opt-in target and has no harness audit row.
+  dirs.hermes=[path.join(process.env.HERMES_HOME?.trim()||path.join(home,'.hermes'),'skills')];
+  if(Object.hasOwn(dirs,host))return scanInstallations(dirs[host].map(dir=>[dir,dir]),names);
+
+  const readDirs=[...new Set(Object.values(dirs).flat())];
+  return scanTargetInstallations(home,names,readDirs.map(dir=>[dir,dir]));
 }
 
 export function scanHarnessSkills(){

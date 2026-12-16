@@ -9,6 +9,8 @@ it('prefills approved follow-ups with exactly the requested Skill, action and ta
   expect(requestFollowUp({ ...request, action: 'unsync', targets: [] })).toBeNull()
   expect(requestFollowUp({ ...request, action: 'sync', status: 'denied' })).toBeNull()
   expect(requestFollowUp({ ...request, action: 'propose' })).toBeNull()
+  // An approval that applied the change needs no second review.
+  expect(requestFollowUp({ ...request, action: 'sync', completed: true })).toBeNull()
 })
 it('has only Manage in agents for target removal', () => {
   const menu = skillMenuItems({ name: 'demo', lifecycle: 'active', installed_in: ['pi'] }, { selected: false }, { toggle() {}, install() {}, action() {} }).flat()

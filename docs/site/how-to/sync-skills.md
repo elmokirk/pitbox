@@ -16,7 +16,7 @@ Supported: Claude Code, Codex, Grok Build, OpenCode and Pi: global skill sync, p
 
 Global targets belong to the OS user, not to the current workspace. Two workspaces with the same Skill name can write the same target; v0.1 has no cross-workspace ownership warning or cross-workspace write lock. Existing drift checks are not proof of workspace ownership.
 
-Use one authoritative workspace per global Skill set. Before switching workspaces, inspect `pitbox status` and `pitbox harness audit`, review the source and destination in the sync plan, and back up changes you need. Use an isolated OS home for automated experiments, not just another workspace folder. Project-local installation is deferred.
+Use one workspace per machine for the global agent folders. Replaced and removed copies are saved first and can be restored ([Restore a backup](./restore-a-backup.md)). Refresh Pitbox-managed Skills with `pitbox sync`, not with the installer's own update command ([Installer updates](./installer-updates.md)). Before switching workspaces, inspect `pitbox status` and `pitbox harness audit`, review the source and destination in the sync plan, and back up changes you need. Use an isolated OS home for automated experiments, not just another workspace folder. Project-local installation is deferred.
 
 ## Select a skill and target
 
@@ -26,7 +26,7 @@ In a terminal, run `pitbox sync` to type a skill search and select active skills
 pitbox sync pitbox --target opencode
 ```
 
-The CLI shows one plan entry per physical destination and names every agent that will load it, plus additional readers. v0.1 always requests `--copy`; native linking follows in v0.2. Only active portable Skills can sync. Copies need a re-sync after source changes.
+The CLI shows one plan entry per physical destination and names every agent that will load it, plus additional readers. v0.1 always requests `--copy`; linking is on the [roadmap](../roadmap.md) for a later release. Only active portable Skills can sync. Copies need a re-sync after source changes.
 
 Text previews show each skipped installation's reason and conflict options. If every entry is skipped or already installed, there is no `Next:` apply command. Compare the copies or request a reviewed replacement instead, for example `pitbox sync pitbox --target pi --replace-divergent`. A replacement preview lists added, changed and removed files and the backup folder before approval. Copy the preview's `Next:` command to apply; successful apply output does not repeat it. Stale references name the exact command for a fresh preview. Batch previews name up to 20 Skills per batch with their actions, followed by the remaining count.
 
@@ -40,7 +40,7 @@ Only old Codex and `~/.opencode/skills` folders remain legacy locations with man
 
 Incomplete installation folders and broken links are marked invalid and also skipped by alignment. Both `harness audit --json` and `harness sync --json` use the same canonical destination mapping; a successful installer exit is verified against a reachable `SKILL.md`.
 
-Copy drift compares the complete installable bundle, including references and scripts, with YAML formatting and mirrored author/version/schema metadata normalized. Versions are checked separately. This avoids false drift immediately after adoption. If an installed copy has changed without a clear version direction, `sync`, `sync-all`, `library install`, and `harness sync` skip it for review. Inspect the differing files before choosing an update; a matching `SKILL.md` alone does not authorize replacement.
+Copy drift compares the complete installable bundle, including references and scripts, with YAML formatting and mirrored author/version/schema metadata normalized. Versions are checked separately. This avoids false drift immediately after adoption. If an installed copy has changed without a clear version direction, `sync`, `sync-all` and `harness sync` skip it for review. Inspect the differing files before choosing an update; a matching `SKILL.md` alone does not authorize replacement.
 
 In scripts, specify both the skill and target. Missing inputs fail with a JSON error; `--json` never prompts:
 
@@ -49,7 +49,11 @@ pitbox sync pitbox --target opencode --json
 pitbox sync pitbox --target opencode --yes --json
 ```
 
-The installer is pinned to `skills@1.7.4`. Its exact package is read as text by offline path contract tests. A warm npm cache is not an offline guarantee. See [supported agents](../reference/harnesses.md) for destinations, telemetry opt-outs and debug overrides.
+Pitbox pins `skills@1.11.0`. It disables installer telemetry and passes `--no-config` on managed add and remove so the installer's YAML settings cannot change the approved operation. npm can contact its configured registry when resolving the installer. See [Installer updates](./installer-updates.md) and [supported agents](../reference/harnesses.md).
+
+During adoption, Pitbox can verify global lock entries with matching hashes from `skills@1.7.4` and `skills@1.11.0`, or with a matching Git tree hash. If Pitbox could not verify the connection between the entry and the copy, a sync that would replace the copy skips that target and reports `foreign-installer-entry`. Review the original installation before previewing another sync.
+
+This can happen even for an unchanged `skills@1.11.0` copy with files in `node_modules`, a `.pyc` file outside excluded directories or a file larger than 1 MiB. Adoption can still stage the local files for review.
 
 ## Sync a batch
 
@@ -113,7 +117,7 @@ pitbox search pitbox --json
 
 If an expected installation is missing, check the target ID in `registry/harnesses.yaml` and the `observed` or `observed_modes` output. See [troubleshooting](./troubleshoot.md) for installer failures, [commands](../reference/commands.md) for flags, and [JSON contract](../reference/json-contract.md) for the machine response.
 
-Deactivation removes only the Skill entry in each reviewed physical target, locally. Installer 1.7.4's remover can also clean an unselected canonical folder or old per-agent folders, so Pitbox does not delegate removal to it. Other copies and legacy/read folders remain untouched. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
+Pitbox backs up the reviewed copies before removing them. It removes native copies locally and calls the pinned installer for installer-owned copies, so the installer can update its own lock. If the lock still points to a Pitbox snapshot, Pitbox keeps that snapshot. A failed removal keeps the lifecycle unchanged. Preview again after repairing a failed action.
 
 The picker offers General agents, Claude Code and available compatible own folders. A plan warns when an agent would see both shared and own copies.
 

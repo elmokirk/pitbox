@@ -35,7 +35,7 @@ pitbox activate --clean-inbox --json
 pitbox activate --clean-inbox --yes --expect PLAN_REF # replace PLAN_REF with the value printed above
 ```
 
-The preview shows eligible Inbox bundles and the reason each blocked bundle stays in Inbox. High findings without approval for the current files block the whole bundle. Activation changes lifecycle. Run `pitbox sync-all` to preview installation.
+The preview shows eligible Inbox bundles and the reason each blocked bundle stays in Inbox. High findings without approval for the current files block the whole bundle. Activation makes eligible Skills findable by connected agents. To load one Skill where you use it often, choose the agent target and preview `pitbox sync <name> --target <agent>`.
 
 ## Activate and install a whole Source
 
@@ -48,10 +48,10 @@ pitbox sync-all --source owner/repo --target claude-code --json
 pitbox sync-all --source owner/repo --target claude-code --yes --expect PLAN_REF # replace PLAN_REF with the value printed above
 ```
 
-Use the `source_id` from `pitbox status --json` for a local folder or archive. If a Skill joins or leaves the Source between preview and apply, the apply stops with `plan-stale`. To import, activate and install in one reviewed plan instead, see [Install a Skill library](install-a-skill-library.md). In the app the same step is **Review N Skills** in the Inbox, then **Activate N Skills** and **Install in agents** ([Use the local UI](use-the-local-ui.md#review-new-skills-in-the-inbox)).
+Use the `source_id` from `pitbox status --json` for a local folder or archive. If a Skill joins or leaves the Source between preview and apply, the apply stops with `plan-stale`. To import, activate and install in one reviewed plan instead, see [Install a whole Source](install-a-whole-source.md). In the app the same step is **Review N Skills** in the Inbox, then **Activate N Skills** and **Install in agents** ([Use the local UI](use-the-local-ui.md#review-new-skills-in-the-inbox)).
 
 ## Troubleshooting
 
-If the CLI reports a stale plan, run the same preview again and review its new reference. Run `pitbox scan your-skill` for the findings. Resolve them, or name the Skill and accept them after review: `pitbox activate your-skill --accept-findings`, then apply with `--yes --expect PLAN_REF`. Clean Inbox, `--source` and `--library` activation never accept findings.
+If the CLI reports a stale plan, run the same preview again and review its new reference. Run `pitbox scan your-skill` for the findings. Resolve them, or name the Skill and accept them after review in a terminal: `pitbox activate your-skill --accept-findings`, then apply with `--yes --expect PLAN_REF` and type `yes` when asked. Clean Inbox and `--source` activation never accept findings.
 
 See [Update all](../reference/update-all.md) for batch output and [Security scan](../guide/security-scan.md) for finding severity.

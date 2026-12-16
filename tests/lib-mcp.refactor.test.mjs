@@ -34,7 +34,9 @@ describe('registry_search argument handling',()=>{
   it('drops option-looking tokens',async()=>{
     const out=await callTool(fixture(),'registry_search',{query:'foo --json -x bar'});
     expect(out.ok).toBe(true);
-    expect(out.data).toMatchObject({query:'foo bar',k:5});
+    // Plan 0.1.1 E5: the reply no longer echoes the query; it carries only what the review gate lets through.
+    expect(out.data).toMatchObject({k:5});
+    expect(out.data).not.toHaveProperty('query');
   });
 
   it.each([[0,5],[-3,1],[1000,50],[2.9,2]])('clamps k=%s to %s',async(k,expected)=>{

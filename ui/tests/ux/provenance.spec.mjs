@@ -21,7 +21,7 @@ for (const width of [1280, 1440]) {
       const row = table.getByRole('row').filter({ hasText: `fixture-provenance-${name}` })
       await expect(row.locator('.cell-author')).toHaveText(author)
       await expect(row.locator('.cell-source_owner')).toHaveText(owner)
-      await expect(row.locator('.cell-library')).toHaveText('fixture-library-1')
+      await expect(row.locator('.cell-bundle')).toHaveText('fixture-source-1')
       await expect(row.locator('.cell-prefix')).toHaveText(prefix)
       await expect(row.locator('.cell-source_date')).toHaveText(date)
     }
@@ -37,7 +37,7 @@ for (const width of [1280, 1440]) {
       const reader = page.getByRole('article')
       await expect(reader.getByRole('heading', { name: `fixture-provenance-${name}` })).toBeVisible()
       const value = label => reader.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')
-      for (const [label, text] of [['Declared author', author], ['Verified owner', owner], ['Bundle', 'fixture-library-1'], ['Prefix', prefix], ['Source date', date]]) {
+      for (const [label, text] of [['Declared author', author], ['Verified owner', owner], ['Bundle', 'fixture-source-1'], ['Prefix', prefix], ['Source date', date]]) {
         await expect(value(label)).toHaveText(text)
       }
       await expect(reader).not.toContainText('packages/example')
@@ -90,25 +90,25 @@ test('keeps Bundle on one line and exposes the full name with a keyboard tooltip
   await open(page, '/?q=fixture-provenance')
   const table = page.getByRole('table', { name: 'Skills list' })
   const row = table.getByRole('row').filter({ hasText: 'fixture-provenance-legacy' })
-  const library = row.getByText('fixture-library-with-a-long-name-for-the-table-tooltip', { exact: true })
+  const bundleCell = row.getByText('fixture-source-with-a-long-name-for-the-table-tooltip', { exact: true })
   const actions = table.getByRole('button', { name: /^Actions for fixture-provenance-/ })
   await expect(actions).toHaveCount(8)
   for (const action of await actions.all()) {
     await expect.soft(action).toBeInViewport({ ratio: 1, timeout: 1_000 })
   }
-  await expect.soft(library).toHaveCSS('white-space', 'nowrap')
-  await expect.soft(library).toHaveCSS('text-overflow', 'ellipsis')
-  await expect.soft.poll(() => library.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
+  await expect.soft(bundleCell).toHaveCSS('white-space', 'nowrap')
+  await expect.soft(bundleCell).toHaveCSS('text-overflow', 'ellipsis')
+  await expect.soft.poll(() => bundleCell.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
   const skillName = row.getByRole('link', { name: 'fixture-provenance-legacy' })
   await skillName.focus()
   await page.keyboard.press('Tab')
-  await expect(library).toBeFocused()
+  await expect(bundleCell).toBeFocused()
   await expect(skillName).not.toHaveAttribute('aria-describedby', /.+/)
-  await expect(library).toHaveAttribute('aria-describedby', /.+/)
-  const tooltipId = await library.getAttribute('aria-describedby')
+  await expect(bundleCell).toHaveAttribute('aria-describedby', /.+/)
+  const tooltipId = await bundleCell.getAttribute('aria-describedby')
   // The closed Skill-name tooltip can briefly remain mounted during its exit animation.
   const tooltip = page.getByRole('tooltip').and(page.locator(`[id=${JSON.stringify(tooltipId)}]`))
-  await expect(tooltip).toHaveText('fixture-library-with-a-long-name-for-the-table-tooltip')
+  await expect(tooltip).toHaveText('fixture-source-with-a-long-name-for-the-table-tooltip')
 })
 
 test('uses the same text style for sortable and plain headers', async ({ page }) => {
@@ -188,31 +188,6 @@ test('keeps legacy attribution and workspace history in the provenance disclosur
   ]) {
     await expect.soft(reader.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]')).toHaveText(value)
   }
-})
-
-test('migrates the old default once and keeps later column choices after reload', async ({ page }) => {
-  await page.addInitScript(() => {
-    if (sessionStorage.getItem('provenance-test-seeded')) return
-    localStorage.setItem('skill-table-columns', '["name","author","version","lifecycle","installations","library"]')
-    sessionStorage.setItem('provenance-test-seeded', 'true')
-  })
-  const route = '/?q=fixture-provenance'
-  await open(page, route)
-  const table = page.getByRole('table', { name: 'Skills list' })
-  const header = label => table.getByRole('columnheader', { name: label })
-  await expect(header('Verified owner')).toBeVisible()
-  await expect(header(/Version/)).toBeVisible()
-  const menu = page.getByRole('button', { name: 'Choose table columns' })
-  for (const column of ['Verified owner', 'Source date', 'Prefix', 'Version']) {
-    await menu.click()
-    await page.getByRole('menuitemcheckbox', { name: column, exact: true }).click()
-    if (await page.getByRole('menu').isVisible()) await page.keyboard.press('Escape')
-  }
-  await expect(header(/Version/)).toHaveCount(0)
-  await expect(header('Verified owner')).toHaveCount(0)
-  await open(page, route)
-  await expect.soft(header(/Version/)).toHaveCount(0)
-  await expect(header('Verified owner')).toHaveCount(0)
 })
 
 test('the registry API and reader suppress sensitive source metadata', async ({ page, request }) => {

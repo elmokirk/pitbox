@@ -19,6 +19,8 @@
     },
     "unknown_detail": {
       "error": "No Skill named pitbox-copy.",
+      "name": "pitbox-copy",
+      "state": "unknown",
       "code": "skill-not-found",
       "message": "No Skill named pitbox-copy.",
       "hint": "Call registry_search to find the exact name."
@@ -38,8 +40,8 @@
   "targetSearch": {
     "inbox": {"name": "sample-skill", "lifecycle": "inbox", "origin_url": null, "origin_kind": "local", "scope": "registry", "copies": []},
     "off": {"name": "pitbox", "lifecycle": "active", "enabled": false, "origin_url": null, "origin_kind": "missing", "scope": "registry", "copies": []},
-    "global": {"name": "pitbox", "library": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "scope": "global"},
-    "exact": {"library": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "matches_canonical": true},
-    "divergent": {"library": "other-library", "origin_url": "https://example.test/divergent", "origin_kind": "remote", "matches_canonical": false}
+    "global": {"name": "pitbox", "bundle": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "scope": "global"},
+    "exact": {"bundle": null, "origin_url": "https://example.test/canonical", "origin_kind": "remote", "matches_canonical": true},
+    "divergent": {"bundle": "other-library", "origin_url": "https://example.test/divergent", "origin_kind": "remote", "matches_canonical": false}
   }
 }

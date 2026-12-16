@@ -38,7 +38,8 @@ it('preserves the workspace layout, required manifest fields and deprecated life
 it('puts imported Skills in Inbox on disk, in CLI JSON and over MCP', () => {
   const f = workspace();
   addDirectory(f);
-  expect.soft(tool(f, 'skill_detail', {name: 'sample-skill'})).toMatchObject({lifecycle: 'inbox'});
+  // An Inbox Skill leaves Pitbox over MCP with name and state only (plan 0.1.1 E5).
+  expect.soft(tool(f, 'skill_detail', {name: 'sample-skill'})).toMatchObject({name: 'sample-skill', state: 'inbox', servable: false});
   expect.soft(f.run(['status']).data.skills).toContainEqual(expect.objectContaining({name: 'sample-skill', lifecycle: 'inbox'}));
   expect.soft(fs.existsSync(path.join(f.root, 'skills/inbox/meta/sample-skill/SKILL.md'))).toBe(true);
   const file = path.join(f.root, 'skills/inbox/meta/sample-skill/skill.yaml');
@@ -75,27 +76,24 @@ it.each([
 
 it('globally deactivates through enabled false while retaining active lifecycle', () => {
   const f = workspace();
-  const manifest = active + '/skill.yaml';
-  fs.writeFileSync(path.join(f.root, manifest), read(f, manifest).replace('library: null', 'library: fixture-library'));
-  const library = () => f.run(['library', 'list']).data.libraries.find(entry => entry.id === 'fixture-library');
-  expect(library()).toMatchObject({active_members:1});
   f.apply(['deactivate', 'pitbox']);
   const off = {name: 'pitbox', lifecycle: 'active', enabled: false};
   expect(yaml(f, active + '/skill.yaml')).toMatchObject(off);
   f.run(['registry', 'report']);
   expect(json(f, 'registry/install-status.json').skills).toContainEqual(expect.objectContaining(off));
-  expect(f.run(['search', 'pitbox']).data.results).toContainEqual(expect.objectContaining(off));
+  // Plan 0.1.1: default search names a Skill the scan gate withholds only by name and state; --all keeps the fields.
+  expect(f.run(['search', 'pitbox']).data.results).toContainEqual({name: 'pitbox', state: 'off'});
+  expect(f.run(['search', 'pitbox', '--all']).data.results).toContainEqual(expect.objectContaining(off));
   expect(callCli(f, ['sync', 'pitbox', '--target', 'pi'], 1).errors).toMatchObject([
     {code: 'failed', message: expect.stringContaining('Off'), hint: expect.stringContaining('activation')}
   ]);
-  expect(library()).toMatchObject({active_members:0});
 });
 
 it('generates versioned registry, audit, install status, scan, pack and receipt files', () => {
   const f = workspace();
   expect(yaml(f, 'registry/skills.yaml')).toMatchObject(expected.registry);
   expect(read(f, 'REPO_MAP.md')).toContain(active);
-  for (const file of ['harnesses', 'libraries']) {
+  for (const file of ['harnesses']) {
     expect(yaml({root: fileURLToPath(new URL('../../', import.meta.url))}, 'registry/' + file + '.yaml'))
       .toMatchObject({schema_version: 1, [file]: expect.any(Object)});
   }
@@ -117,7 +115,8 @@ it('generates versioned registry, audit, install status, scan, pack and receipt 
   const installed = path.join(f.home, '.pi/agent/skills/pitbox/SKILL.md');
   fs.appendFileSync(installed, '\nSynthetic installed edit.\n');
   f.apply(['sync', 'pitbox', '--target', 'pi', '--replace-divergent', '--require-plan']);
-  const backups = fs.readdirSync(path.join(f.root, 'registry/_backups/pitbox'));
+  // provenance set above saved the workspace folder first (plan 0.1.1 statement 1); this row counts the agent copy backups.
+  const backups = fs.readdirSync(path.join(f.root, 'registry/_backups/pitbox')).filter(name => name.startsWith('pi-'));
   expect(backups).toHaveLength(1);
   expect(read(f, 'registry/_backups/pitbox/' + backups[0] + '/SKILL.md')).toContain('Synthetic installed edit.');
 }, 60000);

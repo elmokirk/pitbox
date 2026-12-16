@@ -67,14 +67,13 @@ it('J2 adopts an outside agent install into the registry and preserves the insta
   expect(registrySkill(name)).toMatchObject({ lifecycle: 'inbox' });
   const governed = path.join(f.root, 'skills/inbox/meta', name);
   expect(fs.readFileSync(skillFile(governed), 'utf8')).toContain('Safe fixture instructions.');
-  expect(tool('registry_search', { query: name }).data.results).toContainEqual(
-    expect.objectContaining({ name, lifecycle: 'inbox', origin_url: null })
-  );
+  // Plan 0.1.1 E5: an Inbox Skill is found by name with its state only, never its text or origin.
+  expect(tool('registry_search', { query: name }).data.results).toContainEqual({ name, state: 'inbox', servable: false });
   expect(fs.readdirSync(installed)).toEqual(['SKILL.md']);
   expect(fs.readFileSync(skillFile(installed))).toEqual(original);
 });
 
-it('J4 discovers a registry-only Skill and installs it only after separate CLI apply', () => {
+it('J4 discovers a registry-only Skill and installs it only after the owner approves the reviewed plan', () => {
   const name = 'sample-discovery';
   const source = path.join(f.base, 'source');
   writeSkill(source, name);
@@ -98,16 +97,12 @@ it('J4 discovers a registry-only Skill and installs it only after separate CLI a
   expect(status()).toMatchObject({ skill: name, action: 'sync', status: 'pending', completed: false });
   absent();
 
-  f.apply(['requests', 'approve', queued.request_id, '--require-plan']);
-  expect(status()).toMatchObject({ status: 'approved', completed: false });
+  // Plan 0.1.1 D3: the approval shows the reviewed sync plan and applies it in the same step.
+  const review = f.run(['requests', 'approve', queued.request_id, '--require-plan']);
   absent();
-
-  const sync = ['sync', name, '--target', 'claude-code', '--require-plan'];
-  const preview = f.run(sync);
-  absent();
-  f.run([...sync, '--yes', '--expect', preview.data.plan_ref]);
+  f.run(['requests', 'approve', queued.request_id, '--require-plan', '--yes', '--expect', review.data.plan_ref]);
   const canonical = skillFile(path.join(f.root, 'skills/active/meta', name));
   expect(fs.readFileSync(skillFile(installedDir(name)))).toEqual(fs.readFileSync(canonical));
-  expect(status()).toMatchObject({ status: 'approved', completed: true });
+  expect(status()).toMatchObject({ status: 'approved', completed: true, result: 'applied' });
   expect(search()).toMatchObject([{ name, scope: 'global' }]);
 });

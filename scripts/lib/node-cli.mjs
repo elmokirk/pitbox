@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import path from 'node:path';
 import os from 'node:os';
 import {spawnSync} from 'node:child_process';
@@ -20,7 +21,7 @@ function controlledNpmDirectory(){
   if(!npmDirectory){
     npmDirectory=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-npm-'));
     fs.writeFileSync(path.join(npmDirectory,'package.json'),JSON.stringify({private:true}));
-    process.once('exit',()=>fs.rmSync(npmDirectory,{recursive:true,force:true}));
+    process.once('exit',()=>removePath(npmDirectory,{recursive:true,force:true}));
   }
   return npmDirectory;
 }

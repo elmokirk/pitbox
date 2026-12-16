@@ -17,13 +17,13 @@ npm install --global @pitbox/cli
 pitbox --version
 ```
 
-For a coding agent setting up Pitbox for its user, follow [Agent setup: start here](./agent-setup.md).
+For a coding agent setting up Pitbox for its user, follow [Agent setup: start here](../how-to/agent-setup.md).
 
-The first sync needs network to fetch the pinned `skills@1.7.4` installer through npx. Local workspace operations work offline. Later syncs may contact npm; remote imports, source updates and explicit update checks need network.
+The first sync needs network to fetch the pinned `skills@1.11.0` installer through npx. Local workspace operations work offline. Later syncs may contact npm; remote imports, source updates and explicit update checks need network.
 
-Python is not required for the shipped CLI, MCP server or bundled UI. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported agents](../reference/harnesses.md) for the five global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
+Python is not required for the shipped CLI, MCP server or bundled UI. Paths with spaces or non-ASCII characters, such as a user folder named `Jörg`, work; see [Paths with non-ASCII characters](../how-to/non-ascii-paths.md). Upgrading from 0.1.0? Read [Upgrade](../how-to/upgrade.md) first: the upgrade is one way. CI targets Node 22 and 24 on Windows, Linux and macOS; manual testing has been on Windows 11. Check the reviewed commit's CI results for its actual test status. See [supported agents](../reference/harnesses.md) for the five global Skill-sync integrations; Hermes has a plugin and manual MCP setup, without a dedicated Skill-sync adapter in v0.1.
 
-Configure Git once before your first commit, using your own identity:
+Pitbox commits into the workspace after each write. Configure Git once with your own identity; without one, Pitbox uses a local fallback identity and says so:
 
 ```bash
 git config --global user.name "Your Name"
@@ -32,17 +32,16 @@ git config --global user.email "<your-email>"
 
 Check them with `node --version`, `npm --version` and `git --version`.
 
-The CLI has exactly two direct runtime dependencies: `@clack/prompts` and `yaml`. The optional UI is bundled with [third-party code](../../../THIRD-PARTY-NOTICES.md); the pinned `skills@1.7.4` installer is a separate tool invoked during sync.
+The CLI has exactly two direct runtime dependencies: `@clack/prompts` and `yaml`. The optional UI is bundled with [third-party code](../../../THIRD-PARTY-NOTICES.md); the pinned `skills@1.11.0` installer is a separate tool invoked during sync.
 
 ## Create your workspace
 
 ```bash
-pitbox init
+pitbox init --yes
 pitbox doctor
 ```
 
-`init` defaults to `~/pitbox` and records the new workspace as the default, so Pitbox finds it from any folder. In a terminal you can edit that path and review the
-plan before confirming. To choose another folder, use `pitbox init ./my-skills`.
+`init` defaults to `~/pitbox` (or `PITBOX_ROOT` when it is set) and records the new workspace as the default, so Pitbox finds it from any folder. Without `--yes`, it shows the plan and asks in a terminal, where you can also edit the path. To choose another folder, use `pitbox init ./my-skills`.
 For scripts, preview with `pitbox init --json`, then use `pitbox init --yes --json`
 when you are ready to create it.
 
@@ -73,7 +72,7 @@ For an unpublished candidate, use the exact local `.tgz` archive supplied by the
 Open a fresh terminal in the folder containing your reviewed artifacts. Replace the example archive path below with the supplied local path. First print its SHA-256 checksum and compare it with the maintainer's recorded value; stop if they differ:
 
 ```bash
-node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-cli-0.1.0.tgz"
+node --input-type=module -e "import fs from 'node:fs'; import {createHash} from 'node:crypto'; console.log(createHash('sha256').update(fs.readFileSync(process.argv[1])).digest('hex'))" "./artifacts/pitbox-cli-0.1.1.tgz"
 ```
 
 After the checksum matches, install that same archive. Use `--ignore-scripts` to
@@ -81,7 +80,7 @@ skip npm lifecycle scripts during installation; the reviewed archive already
 contains the built UI, so it does not need an install-time rebuild:
 
 ```bash
-npm install --global --ignore-scripts "./artifacts/pitbox-cli-0.1.0.tgz"
+npm install --global --ignore-scripts "./artifacts/pitbox-cli-0.1.1.tgz"
 pitbox --version
 ```
 

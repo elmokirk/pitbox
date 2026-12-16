@@ -233,7 +233,9 @@ describe('Pack export',()=>{
     const json=run(root,args);expect(json.status).toBe(1);expect(JSON.parse(json.stdout).ok).toBe(false);
     const text=spawnSync(process.execPath,[cli,...args],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:root}});
     expect(text.status).toBe(1);expect(text.stdout).toMatch(/PLAN copy: sample-skill/);
-    expect(text.stdout).toMatch(/prompt-injection.*SKILL.md:\d+.*Ignore all previous instructions/);
+    // Plan 0.1.1: the matched text of a prompt-injection finding is withheld in every output mode.
+    expect(text.stdout).toMatch(/prompt-injection.*SKILL.md:\d+.*\[Text withheld/);
+    expect(text.stdout).not.toContain('Ignore all previous instructions');
     expect(text.stdout.indexOf('Summary')).toBeLessThan(text.stdout.indexOf('prompt-injection'));
     expect(text.stdout.indexOf('prompt-injection')).toBeLessThan(text.stdout.indexOf('BLOCK '));
   });

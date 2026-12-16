@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {installTargets,directoryIdentity,isOwnTarget,HARNESS_PATHS} from './harness-paths.mjs';
-import {readYaml,registryText} from './workspace.mjs';
+import {OLDER_REGISTRY_HINT,normalizedBundleHash,olderRegistryFormat,readYaml,registryText} from './workspace.mjs';
+import {previewCommand} from './cli/core.mjs';
+import {compareSemVer,normalizeVersion} from './naming.mjs';
+import {buildConnectPlan} from './connect.mjs';
+import {doctorHistoryChecks} from './history.mjs';
 
 const LOCAL_STATE=['registry/_backups/','registry/operations.jsonl','registry/install-status.json','registry/harness-audit.json','registry/scan-state.json','registry/pitbox.settings.json','registry/packs.yaml','registry/_requests/'];
 const OPS_LIMIT=10*1024*1024,BACKUP_LIMIT=100*1024*1024;
@@ -16,6 +20,35 @@ function directorySize(dir){
   }
   return size;
 }
+// A workspace keeps the operator Skill it was created with; after an upgrade it may teach removed options. The command
+// takes the shipped copy through the normal update preview, backup and restore step (plan 0.1.1).
+function operatorSkillCheck(records,packageDir){
+  const shipped=path.join(packageDir,'examples','skills','pitbox'),operator=records.find(record=>record.manifest?.name==='pitbox');
+  if(!operator||!fs.existsSync(path.join(shipped,'SKILL.md')))return null;
+  if(normalizedBundleHash(operator.dir)===normalizedBundleHash(shipped)){
+    return ['pass','Operator Skill pitbox matches this package','After an upgrade, run pitbox doctor again to compare it.'];
+  }
+  const command=previewCommand({args:['update','pitbox','--from',shipped]});
+  const version=String(readYaml(path.join(shipped,'skill.yaml'))?.version),current=String(operator.manifest.version);
+  // Same version: the difference is the owner's own edit. Newer: an older package runs on this workspace.
+  const order=compareSemVer(normalizeVersion(current),normalizeVersion(version));
+  const message=order>0?`Operator Skill pitbox ${current} is newer than the one this package ships (${version})`
+    :order===0?'Operator Skill pitbox has local changes against the one this package ships'
+      :`Operator Skill pitbox ${current} is older than the one this package ships (${version})`;
+  const lead=order>0?'The command below replaces it with the older shipped one; upgrade Pitbox instead if you can.'
+    :order===0?'The update replaces your changes; review the diff in its preview.':'Preview the update.';
+  return ['warn',message,`${lead} The old copy is backed up and its restore step printed. `+(command?`Run: ${command}`
+    :'Pass the folder examples/skills/pitbox of this package to pitbox update pitbox --from as an argument array.')];
+}
+// The wrapper `connect opencode --plugin` wrote in 0.1.0 has no default export, which OpenCode 2.x requires.
+// Same detection as connect; a layout connect refuses (link, odd path type, relative XDG_CONFIG_HOME) adds no row.
+function openCodeWrapperCheck(root){
+  let plan;
+  try{plan=buildConnectPlan(root,'opencode',{plugin:true});}catch{return null;}
+  if(plan.kind!=='plugin-upgrade')return null;
+  return ['warn','OpenCode plugin wrapper from 0.1.0 (does not load on OpenCode 2.x)',
+    'Preview with pitbox connect opencode --plugin --json. Apply with pitbox connect opencode --plugin --yes, then restart OpenCode.'];
+}
 function git(root,args,input){return spawnSync('git',['-C',root,...args],{input,encoding:'utf8',timeout:5000,shell:false});}
 
 export function healthChecks({root,packageDir,validation,installerAvailable,nodeOk,gitAvailable}){
@@ -26,11 +59,23 @@ export function healthChecks({root,packageDir,validation,installerAvailable,node
   add('installer',installerAvailable?'pass':'warn',installerAvailable?'Pinned installer resolves locally':'offline: skipped (pinned installer unavailable or probe timed out)','Install the pinned installer when online; doctor never downloads it.');
   if(!root)return checks;
   add('workspace',validation.errors.length?'fail':'pass',validation.errors.length?`${validation.errors.length} validation error(s)`:'Workspace valid','Run pitbox validate for details.');
+  const oldKeys=validation.records.filter(record=>record.legacyManifest).length;
+  add('manifest-keys',oldKeys?'warn':'pass',
+    oldKeys?`${oldKeys} manifest(s) still carry the 0.1.0 key for bundle`:'Every manifest uses the bundle key',
+    'Reads already report bundle; Pitbox stores bundle and drops the 0.1.0 key the next time it writes each manifest. '
+      +'Pitbox 0.1.0 cannot read a manifest that 0.1.1 has written.');
+  const operator=operatorSkillCheck(validation.records,packageDir);
+  if(operator)add('operator-skill',...operator);
+  const wrapper=openCodeWrapperCheck(root);
+  if(wrapper)add('opencode-plugin-wrapper',...wrapper);
   try{
     const file=path.join(root,'registry','skills.yaml'),registry=readYaml(file);
     if(!registry||!Array.isArray(registry.skills))throw new Error('Expected a skills array');
     const fresh=!validation.errors.length&&fs.readFileSync(file,'utf8').replaceAll('\r\n','\n')===registryText(root,validation.records);
-    add('registry',fresh?'pass':'warn',fresh?'Registry readable and fresh':'Registry readable but stale','Review and run pitbox registry build --yes.');
+    const older=!fresh&&olderRegistryFormat(root);
+    add('registry',fresh?'pass':'warn',
+      fresh?'Registry readable and fresh':older?'Registry written by Pitbox 0.1.0':'Registry readable but stale',
+      older?OLDER_REGISTRY_HINT:'Review and run pitbox registry build --yes.');
   }catch(error){add('registry','fail',`Registry unreadable: ${error.message}`,'Repair registry/skills.yaml, then run pitbox registry build --yes.');}
   for(const target of installTargets()){
     try{
@@ -77,6 +122,8 @@ export function healthChecks({root,packageDir,validation,installerAvailable,node
       add(id,bytes>limit?'warn':'pass',`${bytes} bytes (hint threshold ${limit})`,hint);
     }catch(error){add(id,'warn',`Size unavailable: ${error.code||error.message}`,hint);}
   }
+  // The workspace history: Skill files Git ignores, and whether the last commit passes validate (doctor only).
+  for(const row of doctorHistoryChecks(root))checks.push(row);
   const tracked=git(root,['ls-files','--error-unmatch','--','registry/packs.yaml']).status===0;
   add('packs','info',tracked?'Pack membership is tracked in this repository':'Pack membership is private and not tracked (default)','Keep ignored by default. Only in your private repository: git add -f registry/packs.yaml');
   return checks;

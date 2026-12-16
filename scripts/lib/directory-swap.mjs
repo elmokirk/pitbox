@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import {removePath} from './fs-safe.mjs';
 import path from 'node:path';
 import {atomicWriteFile,renameWithRetry,workspaceSwapFile} from './concurrency.mjs';
 
@@ -43,7 +44,7 @@ export function replaceDirectoryFromCopy({source,destination,stagingRoot,copy,re
     }
   }finally{
     if(!preserveBackup){
-      try{fs.rmSync(workspace,{recursive:true,force:true});}
+      try{removePath(workspace,{recursive:true,force:true});}
       catch(error){result.cleanupWarning=`Temporary swap directory remains at ${workspace}: ${error.message}`;}
     }
   }

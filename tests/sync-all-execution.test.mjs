@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
 import {spawn,spawnSync} from 'node:child_process';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mjs';
@@ -8,12 +9,63 @@ import {createWorkspaceFixture,nestHelperInBundle} from './fixtures/workspace.mj
 const cli=fileURLToPath(new URL('../scripts/skillctl.mjs',import.meta.url));
 function harnessRunner(root){
   const bin=path.join(root,'fake-batch-cli');fs.mkdirSync(bin);
-  const executable=path.join(bin,process.platform==='win32'?'npx-cli.js':'npx');
-  fs.writeFileSync(executable,"#!/usr/bin/env node\nconst fs=require('node:fs'),path=require('node:path');const args=process.argv.slice(process.argv[2]==='--prefix'?4:2),target=args[args.indexOf('-a')+1],names=args.slice(args.indexOf('-s')+1,args.indexOf('-a'));fs.appendFileSync(process.env.PITBOX_TEST_INVOCATIONS,`${target}:${names.join(',')}\\n`);if(process.env.PITBOX_TEST_SLEEP_MS)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,Number(process.env.PITBOX_TEST_SLEEP_MS));if(process.env.PITBOX_TEST_FAIL_TARGET===target)process.exit(2);for(const name of names){const dest=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);fs.mkdirSync(path.dirname(dest),{recursive:true});fs.cpSync(path.join(args[2],name),dest,{recursive:true});if(process.env.PITBOX_TEST_OMIT_ASSET===name)fs.rmSync(path.join(dest,'reference.md'),{force:true});}\n");
-  if(process.platform!=='win32')fs.chmodSync(executable,0o755);
-  return {PITBOX_TEST_INVOCATIONS:path.join(root,'invocations.log'),...(process.platform==='win32'?{PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin}:{PATH:`${bin}${path.delimiter}${process.env.PATH}`})};
+  const executable=path.join(bin,'npx-cli.js');
+  fs.writeFileSync(executable,String.raw`#!/usr/bin/env node
+const fs=require('node:fs'),path=require('node:path');
+const args=process.argv.slice(process.argv[2]==='--prefix'?4:2);
+const source=args[2],name=args[args.indexOf('--skill')+1],target=args[args.indexOf('-a')+1];
+const expected=path.join(process.env.PITBOX_ROOT,'registry','_install-src',name);
+if(args[0]!=='skills@1.11.0'||target!=='codex'||path.relative(expected,source))process.exit(4);
+fs.appendFileSync(process.env.PITBOX_TEST_INVOCATIONS,name+'\n');
+const hold=process.env.PITBOX_TEST_HOLD_INSTALLER;
+if(hold&&fs.existsSync(hold)){
+  fs.writeFileSync(hold+'.entered','');
+  const until=Date.now()+15000;
+  while(fs.existsSync(hold)&&Date.now()<until)Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,20);
+  if(fs.existsSync(hold))process.exit(5);
+}
+if(process.env.PITBOX_TEST_FAIL_TARGET===target)process.exit(2);
+const dest=path.join(process.env.USERPROFILE||process.env.HOME,'.agents','skills',name);
+fs.mkdirSync(path.dirname(dest),{recursive:true});
+fs.cpSync(source,dest,{recursive:true});
+if(process.env.PITBOX_TEST_OMIT_ASSET===name)fs.rmSync(path.join(dest,'reference.md'),{force:true});
+`);
+  return {PITBOX_TEST_INVOCATIONS:path.join(root,'invocations.log'),PITBOX_DEBUG:'1',PITBOX_NPM_CLI_DIR:bin};
 }
 function invoke(root,env,...args){return spawnSync(process.execPath,[cli,'sync-all',...args],{encoding:'utf8',timeout:30000,env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...env}});}
+
+const siblings=['sample-helper','sample-skill'];
+const calls=runner=>fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/);
+
+function startSync(root,env,args){
+  return new Promise((resolve,reject)=>{
+    const child=spawn(process.execPath,[cli,'sync-all',...args,'--yes','--json'],{
+      env:{...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...env},stdio:['ignore','pipe','pipe'],timeout:20000
+    });
+    let stdout='',stderr='';
+    child.stdout.on('data',chunk=>stdout+=chunk);
+    child.stderr.on('data',chunk=>stderr+=chunk);
+    child.once('error',reject);
+    child.once('close',status=>resolve({status,stdout,stderr}));
+  });
+}
+
+async function raceWithHeldInstaller(root,runner,args){
+  const hold=path.join(root,'installer-hold');
+  fs.writeFileSync(hold,'');
+  const first=startSync(root,{...runner,PITBOX_TEST_HOLD_INSTALLER:hold},args);
+  let second;
+  try{
+    const until=Date.now()+10000;
+    while(!fs.existsSync(hold+'.entered')&&Date.now()<until)await delay(20);
+    expect(fs.existsSync(hold+'.entered'),'first run entered the installer before starting its competitor').toBe(true);
+    second=await startSync(root,runner,args);
+  }finally{
+    fs.unlinkSync(hold);
+    await first;
+  }
+  return [await first,second];
+}
 
 describe('resumable safe sync batches',()=>{
   it.each(['sample-skill','sample-helper'])('refuses a confirmed batch after %s is turned Off',async name=>{
@@ -70,10 +122,10 @@ describe('resumable safe sync batches',()=>{
       const continued=invoke(root,runner,'--resume',receipt.data.run_id,'--yes','--json');
       expect(continued.status,continued.stdout+continued.stderr).toBe(0);
       expect(JSON.parse(continued.stdout).data).toMatchObject({pending:0,paused:false});
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+      expect(calls(runner)).toEqual(siblings);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);
-  it('uses one upstream process for siblings and does not reinstall a completed receipt',()=>{
+  it('uses one pinned source per sibling in a single batch and does not reinstall a completed receipt',()=>{
     const root=createWorkspaceFixture();
     try{
       const runner=harnessRunner(root);
@@ -82,12 +134,12 @@ describe('resumable safe sync batches',()=>{
       const result=JSON.parse(first.stdout);
       expect(result.actions[0].applied).toEqual(['sample-helper','sample-skill']);
       expect(result.data.batches).toBe(1);
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+      expect(calls(runner)).toEqual(siblings);
       const receipt=invoke(root,runner,'--status',result.data.run_id,'--json');
       expect(JSON.parse(receipt.stdout).data.completed).toBe(1);
       const resumed=invoke(root,runner,'--resume',result.data.run_id,'--yes','--json');
       expect(resumed.status).toBe(0);
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+      expect(calls(runner)).toEqual(siblings);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);
   it('skips a modified copy, keeps its bytes, and resumes after deliberate repair',()=>{
@@ -118,9 +170,12 @@ describe('resumable safe sync batches',()=>{
       const result=invoke(root,{...runner,PITBOX_TEST_OMIT_ASSET:'sample-skill'},'--target','agents','--yes','--json');
       expect(result.status).not.toBe(0);
       const response=JSON.parse(result.stdout);
-      expect(response.errors[0].message).toContain('complete installable bundles: sample-skill');
+      expect(response.errors[0]).toMatchObject({
+        code:'sync-batch-failed',skill:'sample-skill',message:expect.stringContaining('did not copy the reviewed bytes')
+      });
       expect(response.actions[0].applied).toEqual(['sample-helper']);
-      expect(fs.existsSync(path.join(root,'.agents','skills','sample-skill','SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root,'.agents','skills','sample-helper','SKILL.md'))).toBe(true);
+      expect(fs.existsSync(path.join(root,'.agents','skills','sample-skill'))).toBe(false);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);
   it('ignores obsolete link settings when resuming a copy receipt',()=>{
@@ -133,28 +188,20 @@ describe('resumable safe sync batches',()=>{
       fs.writeFileSync(path.join(root,'registry','pitbox.settings.json'),JSON.stringify({preferences:{sync:{link_kind:'copy'}}}));
       const resumed=invoke(root,runner,'--resume',id,'--yes','--json');
       expect(resumed.status,resumed.stdout+resumed.stderr).toBe(0);
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+      expect(calls(runner)).toEqual(siblings);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);
   it('serializes two fresh receipts targeting the same installation',async()=>{
     const root=createWorkspaceFixture();
     try{
       const runner=harnessRunner(root);
-      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...runner,PITBOX_TEST_SLEEP_MS:'900'};
-      const run=()=>new Promise((resolve,reject)=>{
-        const child=spawn(process.execPath,[cli,'sync-all','--target','agents','--yes','--json'],{env,stdio:['ignore','pipe','pipe']});
-        let stdout='',stderr='';
-        child.stdout.on('data',chunk=>stdout+=chunk);
-        child.stderr.on('data',chunk=>stderr+=chunk);
-        child.once('error',reject);
-        child.once('close',status=>resolve({status,stdout,stderr}));
-      });
-      const attempts=await Promise.all([run(),run()]);
-      expect(attempts.filter(attempt=>attempt.status===0)).toHaveLength(1);
-      const refusal=JSON.parse(attempts.find(attempt=>attempt.status!==0).stdout).errors[0];
+      const [winner,blocked]=await raceWithHeldInstaller(root,runner,['--target','agents']);
+      expect(winner.status,winner.stdout+winner.stderr).toBe(0);
+      expect(blocked.status).not.toBe(0);
+      const refusal=JSON.parse(blocked.stdout).errors[0];
       if(refusal.code==='workspace-busy')expect(refusal.message).toContain('Pitbox runs one write at a time.');
       else expect(refusal.message).toContain('Another sync-all run is active');
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(1);
+      expect(calls(runner)).toEqual(siblings);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);
   it('retries a failed batch and prevents concurrent resumes from installing it twice',async()=>{
@@ -164,19 +211,14 @@ describe('resumable safe sync batches',()=>{
       const failed=invoke(root,{...runner,PITBOX_TEST_FAIL_TARGET:'codex'},'--target','agents','--yes','--json');
       expect(failed.status).not.toBe(0);
       const runId=JSON.parse(failed.stdout).data.run_id;
-      const env={...process.env,PITBOX_ROOT:root,HOME:root,USERPROFILE:root,...runner,PITBOX_TEST_SLEEP_MS:'700'};
-      const resume=()=>new Promise((resolve,reject)=>{
-        const child=spawn(process.execPath,[cli,'sync-all','--resume',runId,'--yes','--json'],{env,stdio:['ignore','pipe','pipe']});
-        let stdout='',stderr='';
-        child.stdout.on('data',chunk=>stdout+=chunk);
-        child.stderr.on('data',chunk=>stderr+=chunk);
-        child.once('error',reject);
-        child.once('close',status=>resolve({status,response:JSON.parse(stdout),stderr}));
-      });
-      const attempts=await Promise.all([resume(),resume()]);
-      expect(attempts.some(attempt=>attempt.status===0)).toBe(true);
-      expect(attempts.every(attempt=>attempt.response.command==='sync-all')).toBe(true);
-      expect(fs.readFileSync(runner.PITBOX_TEST_INVOCATIONS,'utf8').trim().split(/\r?\n/)).toHaveLength(2);
+      expect(calls(runner)).toEqual(siblings);
+      const [winner,blocked]=await raceWithHeldInstaller(root,runner,['--resume',runId]);
+      expect(winner.status,winner.stdout+winner.stderr).toBe(0);
+      expect(blocked.status).not.toBe(0);
+      const response=JSON.parse(blocked.stdout);
+      expect(response.command).toBe('sync-all');
+      expect(response.errors[0].message).toMatch(/Another sync-all run is active|Pitbox runs one write at a time/);
+      expect(calls(runner)).toEqual([...siblings,...siblings]);
       expect(JSON.parse(invoke(root,runner,'--status',runId,'--json').stdout).data.completed).toBe(1);
     }finally{fs.rmSync(root,{recursive:true,force:true});}
   },30000);

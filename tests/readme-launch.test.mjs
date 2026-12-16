@@ -22,15 +22,14 @@ it('opens with a centered product panel and links the current hero film',()=>{
   expect(definition).toMatch(/Git-backed.*reviewed Skills/i);
   expect(definition).toMatch(/(?:compare|track).*installed copies/i);
   expect(definition).toMatch(/cannot prove.*safe.*useful/i);
-  const overview=section(text,'What is Pitbox?');
-  for(const term of ['command-line tool','browser app','MCP','Model Context Protocol','`pitbox harness`'])expect(overview).toContain(term);
-  expect(overview).not.toMatch(/workspace|two or more coding agents/);
+  // Plan 0.1.1 AC-H3: the three statements follow the definition, before the badges.
+  for(const statement of ['**Nothing gets lost.**','**Pitbox checks what is applied, not who applies it.**','**Load few, find the rest.**'])
+    expect(text.indexOf(statement),statement).toBeLessThan(text.indexOf('img.shields.io'));
   expect(text.indexOf('two or more coding agents')).toBeLessThan(text.indexOf('img.shields.io'));
   expect(intro).toContain('A Skill is a folder');
   expect(intro).toContain('A workspace is your');
   expect(intro).toContain('two or more coding agents');
   expect(section(text,'Why Pitbox')).toContain('One agent');
-  expect(text).toContain('Every Skill is scanned on ingest, adopt and update, and before sync.');
   expect(text).toContain('src="docs/assets/pitbox-hero-poster.png" width="462" height="260"');
   expect(text).toContain('href="docs/assets/pitbox-hero.mp4"');
   expect(text).toContain('<strong>Watch the launch film</strong>');
@@ -41,7 +40,7 @@ it('opens with a centered product panel and links the current hero film',()=>{
   const poster=fs.readFileSync(path.join(repo,'docs/assets/pitbox-hero-poster.png'));
   expect(poster.subarray(1,4).toString()).toBe('PNG');
   expect(poster.readUInt32BE(16)).toBeLessThanOrEqual(1600);
-  expect(text).toContain('user-attachments URL on its own line');
+  expect(read('docs/assets/README.md')).toContain('user-attachments URL on its own line');
 });
 
 it('ships the documented full-length v6 delivery and matching poster with verifiable identities',()=>{
@@ -77,7 +76,8 @@ it('keeps the installer comparison factual and moves depth to the guide',()=>{
   expect(comparison).toContain('reviewed Git source');
   expect(comparison).toContain('drift comparisons');
   expect(comparison).toContain('(docs/site/guide/why-pitbox.md)');
-  expect(text).toContain('Switch a Skill off without deleting its source');
+  // Vendor statements carry a version or a check date (plan 0.1.1, vendor fact base of 2026-12-15).
+  expect(comparison).toMatch(/checked 2026-\d\d-\d\d/);
   // Removing the stale vendor table also removes date-sensitive, untested comparisons.
   expect(text).not.toContain('Alternatives (checked');
 });
@@ -94,7 +94,9 @@ it('ships optional demo recording sources while the current film leads the READM
 
 it('invites teams to a GitHub Discussion and ships no email address',()=>{
   const text=read('README.md');
-  expect(text).toContain('Teams: setup help and team features, open a [GitHub Discussion](https://github.com/elmokirk/pitbox/discussions).');
+  // Plan 0.1.1: the invitation promises a conversation, not team features (the README names no team access).
+  expect(text).toContain('Teams: let\'s talk in a [GitHub Discussion](https://github.com/elmokirk/pitbox/discussions).');
+  expect(text).not.toMatch(/team features/i);
   expect(text).not.toMatch(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/);
 });
 
@@ -107,37 +109,37 @@ it('lists exactly the stable commands reported by help',()=>{
 });
 
 it('keeps source-folder, shared-target and retired-state limits explicit',()=>{
-  const text=read('README.md');
+  // Plan 0.1.1 AC-H3: the README names the shared folder; the lifecycle limits live in the lifecycle guide.
+  expect(section(read('README.md'),'Quickstart')).toContain('Codex, Grok Build, OpenCode and Pi share one folder');
+  const text=read('docs/site/guide/skill-lifecycle.md');
   expect(text).toContain('marks the Skill **Off**');
   expect(text).toContain('Its source stays under `skills/active/`');
   expect(text).toContain('Retired is a separate manual lifecycle state');
   expect(text).toContain('it does not prove installed copies were removed');
   expect(text).toContain('Codex, Grok Build, OpenCode and Pi together');
-  // Shared-folder details belong beside target selection, outside the diagram.
-  expect(section(text,'Quickstart')).toContain('General agents is the shared Skills folder');
-  expect(text).toContain('Pi reads General agents natively');
+  expect(text).toContain('Pitbox counts Pi as a reader of General agents');
 });
 
-it('offers one four-command first success with a visible audit result',()=>{
-  const text=read('README.md'),install=section(text,'Install'),quick=section(text,'Quickstart');
-  expect(install).toContain('Git is recommended for workspace history');
-  expect(quick).toContain('Review and confirm');
-  expect(quick).toContain('With Git installed');
-  expect(quick).toContain('fresh terminal outside an existing Pitbox workspace');
-  expect(quick).toContain('PITBOX_ROOT` unset');
-  expect(quick).toContain('keep the default `~/pitbox` folder');
-  expect(quick).toContain('Claude Code column should say **In sync**');
-  expect(quick).toContain('Missing installations in other agents are expected');
-  expect(quick).toContain('For the shared target, check **General agents** instead');
+it('adds one Skill to one agent first and compares with a visible audit result',()=>{
+  // Plan 0.1.1 AC-H3: the first run adds one Skill to one agent and compares; Sources and Packs come later.
+  const text=read('README.md'),quick=section(text,'Quickstart');
+  expect(quick).toContain('Git is recommended for workspace history');
+  expect(quick).toContain('a Git repository when Git is installed');
+  expect(quick).toContain('**In sync**');
+  expect(quick).toContain('**Diverged from workspace**');
   expect(quick).not.toMatch(/after.*publication|current candidate|archive/i);
   expect(quick.match(/```bash\n([\s\S]*?)```/)[1].trim().split('\n')).toEqual([
-    'npm install --global @pitbox/cli','pitbox init','pitbox sync pitbox --target claude-code','pitbox harness audit --skill pitbox'
+    'npm install --global @pitbox/cli','pitbox init --yes',
+    'pitbox add anthropics/skills/frontend-design --install claude-code',
+    'pitbox add anthropics/skills/frontend-design --install claude-code --yes',
+    'pitbox harness audit --skill frontend-design'
   ]);
   expect(text).not.toContain('<!-- e2e:maintenance -->');
 });
 
 it('runs the documented strict scan after installation in a temporary workspace',()=>{
-  const command=section(read('README.md'),'Safety model and limits').match(/```bash\npitbox (scan pitbox --strict)\n```/)?.[1];
+  // The strict scan example lives in the security scan guide (README word budget, plan 0.1.1 AC-H3).
+  const command=read('docs/site/guide/security-scan.md').match(/```bash\npitbox (scan pitbox --strict)\n```/)?.[1];
   expect(command).toBeTruthy();
   const parent=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-readme-scan-'));
   const cli=path.join(repo,'scripts/skillctl.mjs'),workspace=path.join(parent,'workspace');
@@ -152,15 +154,17 @@ it('runs the documented strict scan after installation in a temporary workspace'
 
 it('keeps Pack publication details in the Pack guide and plans only in Roadmap',()=>{
   const text=read('README.md');
-  expect(section(text,'Install')).not.toContain('provenance');
-  expect(section(text,'Features')).toContain('(docs/site/how-to/publish-a-pack.md)');
+  expect(section(text,'Quickstart')).not.toContain('provenance');
+  expect(section(text,'Next steps')).toContain('(docs/site/how-to/publish-a-pack.md)');
   expect(read('docs/site/how-to/publish-a-pack.md')).toContain('provenance set');
-  expect(section(text,'Roadmap')).toContain('[public roadmap](docs/site/roadmap.md)');
+  expect(text).toContain('[roadmap](docs/site/roadmap.md)');
+  expect(text).not.toContain('## Roadmap');
   for(const file of ['README.md','SECURITY.md'])expect(read(file)).toContain('The scan is a tripwire, not a review; read a source before you ingest it.');
 });
 
 it('keeps add selection and bare-command guidance with daily management',()=>{
-  const text=section(read('README.md'),'Sync and manage');
+  // Moved from the README to the command reference (README word budget, plan 0.1.1 AC-H3).
+  const text=read('docs/site/reference/commands.md');
   expect(text).toContain('Bare `pitbox` shows status and next steps');
   expect(text).toContain('pitbox add <source> --skill <name>');
 });
@@ -184,7 +188,7 @@ it('leads with npm and confines archive installation to the maintainer pre-relea
   expect(maintainerPath).toContain("createHash('sha256')");
   expect(maintainerPath).toContain('stop if they differ');
   expect(maintainerPath).toContain('npm install --global --ignore-scripts');
-  for(const file of ['docs/site/getting-started/agent-setup.md','docs/site/how-to/new-machine.md']){
+  for(const file of ['docs/site/how-to/agent-setup.md','docs/site/how-to/new-machine.md']){
     expect(read(file),file).not.toMatch(/unpublished candidate|before npm publication|after publication|reviewed local archive/i);
   }
   expect(text).not.toContain('CI is configured for Linux, macOS and Windows');
@@ -207,21 +211,19 @@ it('qualifies Git setup and keeps the README and docs index launch claims curren
   expect(read('docs/site/how-to/new-machine.md')).not.toContain('ready in minutes');
   const readme = read('README.md');
   const index = read('docs/site/index.md');
-  expect(section(readme, 'Roadmap')).toContain([
-    '- Next (v0.1.1) plans a Gemini CLI extension, a Grok Build plugin, a Skill Switch column, an update badge and faster loading.',
-    '- Later (v0.2) plans a local Pitbox service, Pi and Grok Build Connect, project tracking, settings in the app and verified host-side opt-out. A `pitbox bootstrap` command depends on user testing.'
-  ].join('\n'));
-  expect(readme).toContain('The eight MCP tools let agents search, read Skill details, propose Skill edits and request installations.');
+  // Plan 0.1.1: the README no longer restates roadmap lanes; the roadmap page is the one place for plans.
+  expect(read('docs/site/roadmap.md')).not.toContain('Next covers v0.1.1');
+  expect(readme).toContain('In request mode the agent has only the eight MCP tools');
   expect(index).toContain('eight tools for registry reads and reviewed agent requests');
   expect(index).toContain('Open **Review N Skills** from the Inbox to activate new Skills by Source and install them in one pass.');
   expect(readme.trimEnd().split('\n').length).toBeLessThanOrEqual(210);
 });
 
-it('presents the first release as one 0.1.0 section with a product-area overview',()=>{
+it('presents the releases newest first, with 0.1.0 keeping its product-area overview',()=>{
   const text=read('CHANGELOG.md');
-  expect(text.match(/^## /gm)).toEqual(['## ']);
-  expect(text).toContain('## 0.1.0\n');
+  expect(text.match(/^## .+$/gm)).toEqual(['## 0.1.1','## 0.1.0']);
   expect(text).not.toContain('## Unreleased');
-  expect(text.match(/^###+ .+$/gm)).toEqual(['### Added','### Changed','### Removed','### Fixed','### Release overview','#### Security','#### Added','#### Known limitations']);
+  const first=text.split('## 0.1.0\n')[1];
+  expect(first.match(/^###+ .+$/gm)).toEqual(['### Added','### Changed','### Removed','### Fixed','### Release overview','#### Security','#### Added','#### Known limitations']);
   for(const area of ['CLI','Safety','Agents and MCP','Plugins','Local UI','Packs'])expect(text).toContain('**'+area+'**');
 });

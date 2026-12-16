@@ -73,6 +73,17 @@ const LINE_RULES=[
 // Agent-directed wording inside a Markdown HTML comment; the comment is invisible once rendered.
 const HIDDEN_COMMENT=/\b(?:ignore|disregard|override|secretly|silently|you\s+(?:must|should|are|will)|(?:do\s+not|don't|never)\s+(?:tell|mention|reveal|show|inform)|without\s+(?:telling|asking|informing|mentioning)|system\s+prompt|(?:the\s+)?(?:assistant|LLM)\b)/i;
 
+function* commentSpans(text){
+  let depth=0,start;
+  for(const token of text.matchAll(/<!--|-->/g)){
+    if(token[0]==='<!--'){
+      if(depth===0)start=token.index;
+      depth++;
+    }else if(depth&&--depth===0)yield {start,end:token.index+2};
+  }
+  if(depth)yield {start,end:text.length};
+}
+
 function docHost(raw){
   const host=raw.replace(/^.*@/,'').replace(/:\d+$/,'').toLowerCase();
   return DOC_HOSTS.some(allowed=>host===allowed||host.endsWith(`.${allowed}`));
@@ -102,8 +113,10 @@ export function scanSkillFiles(entries){
 }
 
 function scanEntries(visitFiles){
-  const findings=[],counts=new Map(),seen=new Set();
+  const findings=[],counts=new Map(),seen=new Set(),injectionLines=new Set();
   const add=(rule,severity,file,line,text)=>{
+    // Hide co-matching excerpts even if this injection finding exceeds the per-rule display cap.
+    if(rule==='prompt-injection')injectionLines.add(line);
     // The cap counts per severity, so medium noise never hides a later high finding of the same rule.
     const cap=`${rule}\0${severity}\0${file}`,once=`${rule}\0${file}\0${line}`,count=counts.get(cap)||0;
     if(count>=PER_RULE||seen.has(once))return;
@@ -113,6 +126,7 @@ function scanEntries(visitFiles){
   };
   let files=0;
   visitFiles((file,entry,read,size)=>{
+    const firstFinding=findings.length;
     if(file.match(INVISIBLE))add('hidden-unicode','high',file,0,excerpt(file));
     if(!entry.isFile())return add('unscanned','medium',file,0,entry.isSymbolicLink()?'link not followed':'not a regular file');
     if(++files>MAX_FILES)return files===MAX_FILES+1&&add('unscanned','medium',file,0,`file limit (${MAX_FILES}) reached, this and later files not scanned`);
@@ -133,15 +147,32 @@ function scanEntries(visitFiles){
       if(markdown&&/^ {0,3}(?:```|~~~)/.test(line)){fenced=!fenced;return;}
       for(const [rule,severity,patterns] of LINE_RULES){
         const hit=patterns.find(re=>re.test(line));
-        if(hit)add(rule,fenced&&rule==='prompt-injection'?'medium':severity,file,i+1,excerpt(line,hit instanceof RegExp?line.search(hit):0));
+        if(hit){
+          const level=fenced&&rule==='prompt-injection'?'medium':severity;
+          add(rule,level,file,i+1,excerpt(line,hit instanceof RegExp?line.search(hit):0));
+        }
       }
     });
-    // indexOf, not a lazy regex: linear on hostile input. An unclosed comment hides the rest of the page.
-    if(markdown)for(let start=text.indexOf('<!--'),pos=0,line=1;start>=0;){
-      const close=text.indexOf('-->',start+4),end=close<0?text.length:close;
-      line+=text.slice(pos,start).split('\n').length-1;pos=start;
-      if(HIDDEN_COMMENT.test(text.slice(start+4,end)))add('prompt-injection','high',file,line,excerpt(lines[line-1],start-text.lastIndexOf('\n',start)-1));
-      start=close<0?-1:text.indexOf('<!--',close+3);
+    // Hide every excerpt from a hidden comment, including nested and unclosed spans.
+    let newline=text.indexOf('\n'),line=1;
+    const lineAt=offset=>{
+      while(newline>=0&&newline<offset){line++;newline=text.indexOf('\n',newline+1);}
+      return line;
+    };
+    if(markdown)for(const {start,end} of commentSpans(text)){
+      const first=lineAt(start),last=lineAt(end);
+      if(HIDDEN_COMMENT.test(text.slice(start+4,end)))add('prompt-injection','high',file,first);
+      for(let hidden=first;hidden<=last;hidden++)injectionLines.add(hidden);
+    }
+    if(injectionLines.size){
+      for(let index=firstFinding;index<findings.length;index++){
+        const finding=findings[index];
+        if(injectionLines.has(finding.line)){
+          delete finding.excerpt;
+          finding.withheld=true;
+        }
+      }
+      injectionLines.clear();
     }
   });
   // Code-unit order, not localeCompare: the result must not depend on the machine's locale.

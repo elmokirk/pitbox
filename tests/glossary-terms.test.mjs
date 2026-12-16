@@ -25,7 +25,8 @@ const DENY=[
   [/(?<!command |sync-)\bfamil(?:y|ies)\b/i,'retired grouping; use Source'],
   // "command router" in contributor docs names the CLI dispatcher, not a generated SKILL.md.
   [/(?<!command )\brouter\b/i,'Pitbox never generates a router; use Bundle'],
-  [/\bLibrar(?:y|ies)\b/,'user collections are Packs, author bundles are Bundles; `library` stays only as the legacy field and commands'],
+  [/\bLibrar(?:y|ies)\b/,
+    'user collections are Packs, author bundles are Bundles; `library` is only the 0.1.0 manifest key that Pitbox reads as `bundle`'],
   [/\*\*Sync[^*]*\*\*|\bSync (?:button|tab|column|action)\b/,'UI label is Install; sync stays a CLI command name'],
   [/\bskill units?\b/i,'say Skills'],
 ];

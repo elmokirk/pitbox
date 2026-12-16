@@ -4,12 +4,12 @@ import { countClicks } from './clicks.mjs'
 
 const button = (scope, name) => scope.getByRole('button', { name, exact: true })
 const reviewUrl = '/?review=1'
-const source = index => 'skills.example/fixture-library-' + index
+const source = index => 'skills.example/fixture-source-' + index
 const group = (page, index) => button(page, source(index))
 const clearSelection = page => page.getByRole('region', { name: 'Selected skills' }).getByRole('button', { name: 'Clear', exact: true }).click()
 const activateBar = (page, count) => page.getByRole('region', { name: 'Selected skills' }).getByRole('button', { name: `Activate ${count} Skills`, exact: true })
 const memberNames = index => Array.from({ length: 20 }, (_, offset) => 'fixture-candidate-' + index + '-' + String(offset + 1).padStart(2, '0'))
-const groups = page => page.getByRole('button', { name: /^skills\.example\/fixture-library-\d+$/ })
+const groups = page => page.getByRole('button', { name: /^skills\.example\/fixture-source-\d+$/ })
 const tab = (scope, name) => scope.getByRole('tab', { name, exact: true })
 
 test('J1 add a staged archive to Inbox and show its receipt', async ({ page }, info) => {
@@ -48,24 +48,25 @@ test('J8 activates all filtered Skills from the Skills list', async ({ page }, i
   for (const name of memberNames(1)) await expect(items.filter({ hasText: name }).getByText('Done', { exact: true })).toBeVisible()
 })
 
-for (const [library, next] of [[1, 2], [5, 4]]) {
-  test('J8 reviews and activates Source ' + library + ' of five in four clicks', async ({ page }, info) => {
+for (const [sourceNo, next] of [[1, 2], [5, 4]]) {
+  test('J8 reviews and activates Source ' + sourceNo + ' of five in four clicks', async ({ page }, info) => {
     test.setTimeout(150_000)
     const click = countClicks(info)
     await open(page, reviewUrl)
     await expect(groups(page)).toHaveText([1, 2, 3, 4, 5].map(source))
-    const capture = library === 1 && process.env.PITBOX_INBOX_CAPTURE_DIR
+    const capture = sourceNo === 1 && process.env.PITBOX_INBOX_CAPTURE_DIR
     if (capture) {
       await expect(page.getByRole('heading', { level: 1, name: 'Inbox review' })).toBeVisible()
       await expect(page.getByRole('searchbox', { name: 'Search skills' })).toBeVisible()
     }
     if (capture) await page.screenshot({ path: path.join(capture, '54-05-inbox-collapsed-1280x800.png') })
     await click(page.getByRole('region', { name: 'Selected skills' }).getByRole('button', { name: 'Clear', exact: true }), 'Clear the preselection')
-    await click(page.getByRole('checkbox', { name: 'Select ' + source(library), exact: true }), 'Select the Source')
-    await group(page, library).click()
+    await click(page.getByRole('checkbox', { name: 'Select ' + source(sourceNo), exact: true }), 'Select the Source')
+    await group(page, sourceNo).click()
     await expect(page.getByRole('table', { name: 'Skills list' })).toBeVisible()
     await expect(page.getByRole('table').getByRole('checkbox', { name: /^Select fixture-candidate/ })).toHaveCount(20)
-    for (const name of memberNames(library)) await expect(page.getByRole('checkbox', { name: 'Select ' + name, exact: true })).toBeChecked()
+    for (const name of memberNames(sourceNo))
+      await expect(page.getByRole('checkbox', { name: 'Select ' + name, exact: true })).toBeChecked()
     if (capture) await page.screenshot({ path: path.join(capture, '54-05-inbox-expanded-1280x800.png') })
     await click(activateBar(page, 20), 'Review activation')
     const dialog = page.getByRole('dialog', { name: 'Activate Skills', exact: true })
@@ -78,20 +79,20 @@ for (const [library, next] of [[1, 2], [5, 4]]) {
     await expect(result.getByRole('status').filter({ hasText: 'All Skills were activated' })).toBeVisible({ timeout: 90_000 })
     const items = result.getByRole('list', { name: 'Item results' }).getByRole('listitem')
     await expect(items).toHaveCount(20)
-    for (const name of memberNames(library)) await expect(items.filter({ hasText: name }).getByText('Done', { exact: true })).toBeVisible()
+    for (const name of memberNames(sourceNo)) await expect(items.filter({ hasText: name }).getByText('Done', { exact: true })).toBeVisible()
     await button(result, 'Close').last().click()
-    await expect(groups(page)).toHaveText([1, 2, 3, 4, 5].filter(index => index !== library).map(source))
+    await expect(groups(page)).toHaveText([1, 2, 3, 4, 5].filter(index => index !== sourceNo).map(source))
     await expect(group(page, next)).toBeFocused()
     expect(info.annotations.filter(entry => entry.type === 'journey-click')).toHaveLength(4)
   })
 }
 
-for (const [library, next] of [[1, 2], [5, 4]]) {
-  test('J8 returns keyboard focus after activating the selection in library ' + library, async ({ page }) => {
+for (const [sourceNo, next] of [[1, 2], [5, 4]]) {
+  test('J8 returns keyboard focus after activating the selection in Source ' + sourceNo, async ({ page }) => {
     test.setTimeout(150_000)
     await open(page, reviewUrl)
     await clearSelection(page)
-    const selected = page.getByRole('checkbox', { name: 'Select ' + source(library), exact: true })
+    const selected = page.getByRole('checkbox', { name: 'Select ' + source(sourceNo), exact: true })
     await selected.press('Space')
     await expect(selected).toBeChecked()
     await activateBar(page, 20).press('Enter')
@@ -101,7 +102,7 @@ for (const [library, next] of [[1, 2], [5, 4]]) {
     await expect(receipt.getByRole('status').filter({ hasText: 'All Skills were activated' })).toBeVisible({ timeout: 90_000 })
     await button(receipt, 'Close').last().press('Enter')
     await expect(receipt).toBeHidden()
-    await expect(group(page, library)).toHaveCount(0)
+    await expect(group(page, sourceNo)).toHaveCount(0)
     await expect(group(page, next)).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(group(page, next)).toHaveAttribute('aria-expanded', 'true')
@@ -154,10 +155,10 @@ test('J3 deactivation shows Off after its visible receipt', async ({ page }, inf
   expect(info.annotations.filter(entry => entry.type === 'journey-click')).toHaveLength(3)
 })
 
-test.describe('single-library Inbox', () => {
-  test.use({ fixtureProfile: 'single-library' })
+test.describe('single-source Inbox', () => {
+  test.use({ fixtureProfile: 'single-source' })
 
-  test('completes review and focuses the next action when the library disappears', async ({ page }) => {
+  test('completes review and focuses the next action when the Source disappears', async ({ page }) => {
     test.setTimeout(150_000)
     await open(page, reviewUrl)
     await expect(groups(page)).toHaveCount(1)

@@ -2,12 +2,16 @@ import {spawnSync} from 'node:child_process';
 import {GIT_BIN,NO_WORKSPACE_MESSAGE,PACKAGE_DIR,installerOverrideActive,installerOverrideIgnored,installerOverrideWarning,printV,readPreview,records,root,skillsCliSpec} from '../lib/cli/core.mjs';
 import {validateWorkspace} from '../lib/workspace.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
-import {installerEnv,runNodeCli} from '../lib/node-cli.mjs';
 import {comparePins,latestFromNpm} from '../lib/deps.mjs';
 import {healthChecks} from '../lib/doctor-health.mjs';
+import {resolveSkillsInstaller} from '../lib/install-source.mjs';
 import {retiredTargetNotice,withoutRetiredWarning} from '../lib/harness-paths.mjs';
 import {effectiveSettings,loadSettings} from './settings.mjs';
-const ROOTLESS_IGNORED='preferences.ingest.library_ask_on_rootless has no effect; Sources without a root SKILL.md always import as separate Skills. Remove the obsolete setting.';
+import {historyState} from '../lib/history.mjs';
+import {leftoverWarnings} from '../lib/safe-delete.mjs';
+import {projectRoot} from './project.mjs';
+// The project of the current folder, if any: its Skill folders are checked for leftovers too.
+function currentProject(){try{return projectRoot();}catch{return undefined;}}
 export function doctorCommand(opts){
     let integration,integrationError;
     try{integration=effectiveSettings({},true);}
@@ -17,15 +21,14 @@ export function doctorCommand(opts){
     const validationWarnings=withoutRetiredWarning(validation.warnings);
     const nodeOk=comparePins('22.20.0',process.versions.node).status!=='ahead';
     let linkSettingIgnored=false;
-    let rootlessSettingIgnored=false;
     try{
       const preferences=(integration?.global??loadSettings()).preferences;
       linkSettingIgnored=Object.hasOwn(preferences.sync||{},'link_kind');
-      rootlessSettingIgnored=Object.hasOwn(preferences.ingest||{},'library_ask_on_rootless');
     }catch{/* no legacy setting */}
     let installer;
-    try{installer=runNodeCli('npx',['--offline','--no-install',skillsCliSpec,'--help'],{encoding:'utf8',timeout:15000,env:installerEnv()});}
-    catch(error){installer={status:1,error};}
+    // The same resolution as sync (no cmd text carries a path), from the npm cache only, then --help through the entry.
+    try{installer=resolveSkillsInstaller({offline:true,cache:false})(['--help']);}
+    catch(error){installer={status:1,...(/npm CLI not found/.test(error.cause?.message||'')?{error:error.cause}:{})};}
     // npm latest is an explicit opt-in; even the local availability probe is offline.
     const pinned=skillsCliSpec.replace(/^[^@]+@/,'');
     let latest=null;
@@ -37,6 +40,14 @@ export function doctorCommand(opts){
     const npmOverrideWarning=npmOverride?{type:process.env.PITBOX_DEBUG==='1'?'npm-cli-override-active':'npm-cli-override-ignored',message:process.env.PITBOX_DEBUG==='1'?'PITBOX_NPM_CLI_DIR is active; executing npm/npx from the trusted debug directory.':'PITBOX_NPM_CLI_DIR ignored; only honoured with PITBOX_DEBUG=1.'}:null;
     const pin={pinned,latest:latest?.ok?latest.version:null,...(latest?.ok?comparePins(pinned,latest.version):{status:latest?'unknown':'not-checked',breaking:false}),hint:(opts.checkUpdates?'':'Run pitbox doctor --check-updates to query npm latest; ')+'the pin moves with Pitbox releases; update Pitbox when behind.'};
     const tools={git:spawnSync(GIT_BIN,['--version'],{encoding:'utf8',shell:false,timeout:5000}).status===0};
+    const history=root?historyState(root):null;
+    const historyWarning=!history?null:history.reason?{type:'history',message:history.reason,
+      hint:history.inside_larger?'Move the workspace out of the other repository to keep its own history.'
+        :'Install Git and run git init in the workspace to keep history.'}
+      :!history.auto_commit?{type:'history-auto-commit-off',
+        message:'preferences.history.auto_commit is off: Pitbox does not commit its changes in this workspace.',
+        hint:'Preview with pitbox settings set preferences.history.auto_commit true --check. '+
+          'Run the printed Next line to turn it on.'}:null;
     const validationErrors=readPreview(validation.errors,opts.verbose);
     const omittedErrors=validation.errors.length-validationErrors.length;
     const errors=[...(integrationError?[integrationError]:[]),...(!root?[{code:'no-workspace',message:NO_WORKSPACE_MESSAGE}]:[]),...validationErrors.map(message=>({code:'validation-failed',message})),...(!nodeOk?[{code:'node-version',message:'Node 22.20+ required'}]:[])];
@@ -45,12 +56,13 @@ export function doctorCommand(opts){
       ...(npmOverrideWarning?[npmOverrideWarning]:[]),
       ...(installer.error?[{type:'npm-cli-unavailable',message:installer.error.message}]:[]),
       ...(linkSettingIgnored?[{type:'link-setting-ignored',message:'preferences.sync.link_kind is ignored; v0.1 always uses --copy. Remove the obsolete setting.'}]:[]),
-      ...(rootlessSettingIgnored?[{type:'rootless-setting-ignored',message:ROOTLESS_IGNORED}]:[]),
       ...(installerOverrideActive?[{type:'installer-override-active',message:installerOverrideWarning}]:[]),
       ...(installerOverrideIgnored?[{type:'installer-override-ignored',message:'SKILLS_CLI_SPEC ignored; set PITBOX_DEBUG=1 only for a trusted debug installer.'}]:[]),
       ...(opts.verbose?validationWarnings.map(message=>({type:'validation-warning',message})):
         validationWarnings.length?[{type:'validation-warning',message:`${validationWarnings.length} validation warning(s). Run pitbox doctor --verbose for details.`}]:[]),
       ...(retirement?[retirement]:[]),
+      ...(historyWarning?[historyWarning]:[]),
+      ...(root?leftoverWarnings(root,undefined,{project:currentProject()}):[]),
       ...(installer.status!==0?[{type:'skills-cli-unavailable',message:`npx ${skillsCliSpec} is not locally available`}]:[]),
       ...(pin.status==='behind'?[{type:'installer-pin-behind',message:`${skillsCliSpec} is behind npm latest ${pin.latest}${pin.breaking?' (major jump)':''}; the pin moves with Pitbox releases; update Pitbox`}]:[]),
       ...(latest&&!latest.ok?[{type:'registry-unreachable',message:`npm latest for the installer pin unknown: ${latest.error}`}]:[]),
@@ -64,7 +76,8 @@ export function doctorCommand(opts){
     if(opts.json&&retirement)checks.push({id:retirement.type,status:'warn',message:retirement.message,hint:retirement.hint});
     const findings=checks.filter(check=>['fail','warn'].includes(check.status));
     if(opts.json){
-      emit(envelope({command:'doctor',errors,warnings,data:{node:process.versions.node,skills_cli:skillsCliSpec,skills_cli_available:installer.status===0,installer_pin:pin,tools,checks:opts.verbose?checks:findings,integration:integration?{binding:integration.binding,effective:integration.effective}:null,...(omittedErrors?{omitted:{validation_errors:omittedErrors}}:{})}}));
+      const historyData=history?{history}:{};
+      emit(envelope({command:'doctor',errors,warnings,data:{...historyData,node:process.versions.node,skills_cli:skillsCliSpec,skills_cli_available:installer.status===0,installer_pin:pin,tools,checks:opts.verbose?checks:findings,integration:integration?{binding:integration.binding,effective:integration.effective}:null,...(omittedErrors?{omitted:{validation_errors:omittedErrors}}:{})}}));
     }
     else if(!opts.verbose){
       for(const check of findings)console.log(`${check.status.toUpperCase()} ${check.id}: ${check.message}. ${check.hint}`);
@@ -101,12 +114,13 @@ TIP: ${retirement.hint}`);
         console.log(`${check.status.toUpperCase()} ${check.id}: ${check.message}.`);
         if(check.status!=='pass')console.log(`TIP: ${check.hint}`);
       }
+      if(historyWarning)console.log(`WARN ${historyWarning.message} ${historyWarning.hint}`);
+      for(const leftover of warnings.filter(w=>/^(unfinished|unreported)-/.test(w.type)))console.log(`WARN ${leftover.message} ${leftover.hint}`);
       if(npmOverrideWarning)console.log(`WARN ${npmOverrideWarning.type}: ${npmOverrideWarning.message}`);
       if(installer.error)console.log(`WARN npm-cli-unavailable: ${installer.error.message}`);
       console.log(`${nodeOk?'PASS':'FAIL'} node ${process.versions.node}`);
       if(!nodeOk)console.log('FAIL Node 22.20+ required.');
       if(linkSettingIgnored)console.log('WARN preferences.sync.link_kind ignored; v0.1 always uses --copy.');
-      if(rootlessSettingIgnored)console.log(`WARN ${ROOTLESS_IGNORED}`);
       if(installerOverrideActive)console.log(`WARN ${installerOverrideWarning}`);
       if(installerOverrideIgnored)console.log('WARN SKILLS_CLI_SPEC ignored; only honoured with PITBOX_DEBUG=1.');
       console.log(`${installer.status===0?'PASS':'WARN'} npx ${skillsCliSpec}${installer.status===0?'':' (not locally available; sync may fetch after explicit approval)'}`);

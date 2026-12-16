@@ -14,7 +14,7 @@ GitHub folder imports validate the folder path before running Git. Both slash st
 
 If an import reports a linked file, directory or junction, choose an ordinary folder inside the repository or replace the link in the upstream source with the intended regular files. Request a new preview after correcting the source. Changing scan strictness does not bypass this path check.
 
-`ingest-from` (also `add`), all forms of `adopt`, and `update` show findings before approval. The preview, the prompt and the JSON result carry the findings of the exact normalized bytes the command would write (manifests written, frontmatter mirrored), so a finding that only appears after YAML normalisation is reported before any files are written. Each finding names the Skill, file, line, rule and severity. Text output adds a short escaped excerpt; JSON output of every command and `--brief` name findings by rule, severity, file and line (and `location`) only, never by excerpt, so Skill text never reaches an agent as instructions (OWASP LLM01). Only Pitbox's own `unscanned` reasons stay in JSON. The local UI shows excerpts to people. Secret values are masked and hidden characters are made visible in excerpts and finding file names. Invisible or control characters in a file name produce a high `hidden-unicode` finding at line `0`. Text output groups findings by Skill, high severity first, shows high and medium findings, collapses low findings to one `N low (see --json)` line per Skill and ends with a totals line such as `6 Skills: 0 high, 16 medium, 18 low`; JSON keeps every finding. Line `0` describes a whole file. Bundle roots include their member files; JSON also includes scans for each member. `harness sync` and `library install` also scan in the preview, honour `--strict`/`--no-strict` and the workspace default, and return findings and receipt warnings in JSON, including `--yes` results. All sync commands and `library install` print scan output only for Skills with high findings or a missing/stale receipt; unchanged, reviewed Skills stay quiet. Approving an MCP `propose_skill` draft scans its submitted files before recording the decision. Approving a `lifecycle_request` with `action: sync` scans the target Skill's current bytes and checks its receipt in the preview too. Strict settings and overrides apply before a decision is recorded; the approval plan reference covers the current Skill hash. Approval still installs nothing.
+`ingest-from` (also `add`), all forms of `adopt`, and `update` show findings before approval. The preview, the prompt and the JSON result carry the findings of the exact normalized bytes the command would write (manifests written, frontmatter mirrored), so a finding that only appears after YAML normalisation is reported before any files are written. Each finding names the Skill, file, line, rule and severity. Text output adds a short escaped excerpt; JSON output of every command and `--brief` name findings by rule, severity, file and line (and `location`) only, never by excerpt, so JSON and brief output carry no Skill text (OWASP LLM01). Only Pitbox's own `unscanned` reasons stay in JSON. The local UI shows excerpts to people. Pitbox withholds the matched text for prompt-injection findings and for any rule that matches a line inside a hidden Markdown comment. Open the file at the reported line to inspect it. Secret values are masked and hidden characters are made visible in excerpts and finding file names. Invisible or control characters in a file name produce a high `hidden-unicode` finding at line `0`. Text output groups findings by Skill, high severity first, shows high and medium findings, collapses low findings to one `N low (see --json)` line per Skill and ends with a totals line such as `6 Skills: 0 high, 16 medium, 18 low`; JSON keeps every finding. Line `0` describes a whole file. Bundle roots include their member files; JSON also includes scans for each member. `harness sync` also scans in the preview, honours `--strict`/`--no-strict` and the workspace default, and returns findings and receipt warnings in JSON, including `--yes` results. All sync commands print scan output only for Skills with high findings or a missing/stale receipt; unchanged, reviewed Skills stay quiet. Approving an MCP `propose_skill` draft scans its submitted files before recording the decision. Approving a `lifecycle_request` with `action: sync` scans the target Skill's current bytes and checks its receipt in the preview too. Strict settings and overrides apply before the approval applies; the approval plan reference covers the current Skill hash, and approval installs the Skill in the same step.
 
 - [Review or block findings](#review-or-block)
 - [Rescan after editing](#rescan-after-editing)
@@ -40,6 +40,12 @@ pitbox settings set preferences.scan.strict true --yes --json
 
 `--strict` enables the additional scan checks. `--no-strict` overrides the workspace default for that invocation. The High-finding activation and installation guard still applies. Combining the two flags is an error. Pack export retains its own scan policy and `--allow-findings <reason>` convention.
 
+To scan the bundled example Skill after `pitbox init` without installing anything:
+
+```bash
+pitbox scan pitbox --strict
+```
+
 ## Accept reviewed findings for Inbox import
 
 Use these commands only after reviewing the reported findings and deciding to
@@ -54,7 +60,7 @@ pitbox add ./your-skill --accept-findings --yes --expect PLAN_REF --json
 
 Without `--install` the command stages Skills in the Inbox. With
 `--install <targets>` the same reviewed apply also activates and installs every
-accepted Skill; see [Install a Skill library](../how-to/install-a-skill-library.md).
+accepted Skill; see [Install a whole Source](../how-to/install-a-whole-source.md).
 Without `--accept-findings`, an install preview marks Skills with High findings
 `will_skip: "scan-high"`; they stay in the Inbox and the apply exits 1. JSON and
 brief output name findings by rule, file and line, never with excerpts. The manifest records the approval time, and the local operations
@@ -76,12 +82,13 @@ pitbox activate your-skill --accept-findings --yes --expect PLAN_REF
 
 The approval binds to the reviewed bytes like an intake approval, so a later
 install of these bytes passes. If a file changes after the preview, the apply
-stops with `plan-stale`. Name each Skill you accept; `--clean-inbox`,
-`--source` and `--library` never accept findings. In the local UI, choose **Review the risks** on
-a skipped Skill in the activation dialog. Coding agents follow the same rule: they show High
-findings (rule, file and line, never excerpts), ask you once for all affected Skills, and only
-then apply the reviewed plan with `--accept-findings`. An MCP request never carries an
-acceptance. See
+stops with `plan-stale`. Name each Skill you accept; `--source` and
+`--clean-inbox` never accept findings. In the local UI, choose **Review the risks** on
+a skipped Skill in the activation dialog. The operator Skill asks coding agents to show High
+findings by rule, file and line and to hand you the printed command to run in a terminal;
+Pitbox cannot stop an agent with a shell from running `pitbox scan` or answering a pseudo-terminal prompt. Without that confirmation the command fails with
+`owner-confirmation-required` and writes nothing. An MCP request never carries an
+acceptance. See the [trust model](./trust-model.md). See
 [Update or activate a batch](../how-to/update-or-activate-a-batch.md) and
 [Troubleshooting](../reference/troubleshooting.md).
 
@@ -99,7 +106,7 @@ Init records a scan for the example Skill. Successful ingest, adopt and update r
 
 `update --all --json` initially lists source-check scope without fetching. `update --all --check --json` fetches and scans the same normalized candidate as an individual update preview without replacing Skills; each checked plan includes its findings. Batch apply scans changed and unchanged Skills; a failed Skill does not stop independent updates.
 
-Proposal approval scans the complete prepared Skill, including retained files and normalized frontmatter. High findings always block application unless `--allow-findings <reason>` records the owner's review reason, including when strict mode is disabled. See [Review agent requests](../how-to/review-agent-requests.md).
+Proposal approval scans the complete prepared Skill, including retained files and normalized frontmatter. High findings always block application unless `--allow-findings <reason>` records the review reason, including when strict mode is disabled. See [Review agent requests](../how-to/review-agent-requests.md).
 
 ## Rules and severities
 
@@ -119,7 +126,7 @@ The scanner caps findings per rule, severity and file. Binary assets are not int
 
 ## Limits and false positives
 
-This scan is a tripwire, not a sandbox. A clean result does not prove a Skill is safe or useful. It can miss obfuscated or split instructions, indirect downloads, malicious behavior in binaries, large/unreadable content and attacks outside its patterns. Documentation hosts are not trusted code sources. The installation guard checks Skills in the install or refresh set. Unchanged and skipped Skills retain scan warnings. `harness sync` and library install print each scan review once, in the preview; apply still rescans before installation. Medium and low findings need human review too; strict sync blocks stale receipts. Some files can still remain unchecked. Review scripts and provenance before installing, and limit the agent's permissions.
+This scan is a tripwire, not a sandbox. A clean result does not prove a Skill is safe or useful. It can miss obfuscated or split instructions, indirect downloads, malicious behavior in binaries, large/unreadable content and attacks outside its patterns. Documentation hosts are not trusted code sources. The installation guard checks Skills in the install or refresh set. Unchanged and skipped Skills retain scan warnings. `harness sync` prints each scan review once, in the preview; apply still rescans before installation. Medium and low findings deserve a read too; strict sync blocks stale receipts. Some files can still remain unchecked. Review scripts and provenance before installing, and limit the agent's permissions.
 
 For a false positive, open a [GitHub issue](https://github.com/elmokirk/pitbox/issues) with the rule, severity, Pitbox version, expected behavior and a minimal synthetic example. Remove secrets, private paths and customer content. Do not attach your entire Skill or receipt collection. For a security vulnerability, follow [SECURITY.md](../../../SECURITY.md).
 

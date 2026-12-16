@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {afterEach,expect,it,vi} from 'vitest';
 import {backupInstall,pruneInstallBackups,restoreInstall} from '../scripts/lib/target-install.mjs';
+import {fsSafeHooks} from '../scripts/lib/fs-safe.mjs';
 
 const roots=[];
 afterEach(()=>{vi.restoreAllMocks();for(const root of roots.splice(0))fs.rmSync(root,{recursive:true,force:true});});
@@ -53,7 +54,7 @@ it('leaves the old copy intact when a cross-volume backup copy fails',()=>{
     if(from===installed)throw Object.assign(new Error('different device'),{code:'EXDEV'});
     return rename(from,to);
   });
-  vi.spyOn(fs,'cpSync').mockImplementation(()=>{throw new Error('copy failed');});
+  vi.spyOn(fsSafeHooks,'copyPath').mockImplementation(()=>{throw new Error('copy failed');});
   expect(()=>backupInstall(root,'sample-skill','pi',installed)).toThrow('copy failed');
   expect(fs.readFileSync(path.join(installed,'edit.txt'),'utf8')).toBe('preserve me');
   expect(fs.readdirSync(path.join(root,'registry/_backups/sample-skill'))).toHaveLength(0);
@@ -63,4 +64,27 @@ it('does not back up links',()=>{
   fs.symlinkSync(installed,link,process.platform==='win32'?'junction':'dir');
   expect(backupInstall(root,'sample-skill','pi',link,{copy:true})).toBeNull();
   expect(fs.existsSync(path.join(root,'registry/_backups'))).toBe(false);
+});
+
+it('restores on the device behind a linked agent skills folder and removes the swap stage',()=>{
+  const {root,installed:backup}=fixture();
+  const physical=path.join(root,'different-volume'),agent=path.join(root,'agent');
+  const skills=path.join(agent,'skills'),destination=path.join(skills,'sample-skill');
+  fs.mkdirSync(physical);
+  fs.mkdirSync(agent);
+  fs.symlinkSync(physical,skills,process.platform==='win32'?'junction':'dir');
+  fs.mkdirSync(destination);
+  fs.writeFileSync(path.join(destination,'edit.txt'),'replaced bytes');
+  const stat=fs.statSync;
+  // Simulate the mount boundary while using real directory renames and a real link.
+  vi.spyOn(fs,'statSync').mockImplementation((file,options)=>{
+    const info=stat(file,options);
+    if(!info)return info;
+    const real=fs.realpathSync.native(file);
+    if(real===physical||real.startsWith(physical+path.sep))info.dev=info.dev+(typeof info.dev==='bigint'?1n:1);
+    return info;
+  });
+  restoreInstall(destination,backup);
+  expect(fs.readFileSync(path.join(destination,'edit.txt'),'utf8')).toBe('preserve me');
+  expect(fs.readdirSync(physical)).toEqual(['sample-skill']);
 });

@@ -17,4 +17,4 @@ ffprobe -v error -count_frames -show_streams -show_format -of json pitbox-hero.m
 
 Check 2,721 decoded frames, `30/1` frame rate, 90.7 seconds, 1280 × 720 and no audio stream. Compare source and delivery at the same frame numbers, including the opening and final frame, to verify composition and timing. Recheck the original hash afterward. Encoder builds can produce different bytes; verify committed delivery hashes with `npm test -- tests/readme-launch.test.mjs`. A replacement needs fresh probes, frame inspection and a reviewed manifest update.
 
-The [README](../../README.md) links the poster to the MP4. A GitHub attachment upload is a separate manual publication step; see the [release checklist](../site/how-to/release-to-npm.md).
+The [README](../../README.md) links the poster to the MP4. A GitHub attachment upload is a separate manual publication step; see the [release checklist](../site/how-to/release-to-npm.md). After publishing, drag `pitbox-hero.mp4` into the GitHub web editor and replace the README's poster image link with the resulting user-attachments URL on its own line for an inline player.

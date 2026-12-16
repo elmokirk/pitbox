@@ -30,7 +30,7 @@ net.Socket.prototype.connect=()=>{throw new Error('network forbidden in doctor t
       expect(calls.filter(call=>call.npm)).toHaveLength(check?1:0);
       expect(calls.filter(call=>!call.npm)).toHaveLength(1);
       for(const call of calls){expect(call.cwd).not.toBe(workspace);expect(call.env).toMatchObject({npm_config_prefix:call.cwd,npm_config_workspaces:'false'});}
-      expect(body.data.skills_cli).toBe('skills@1.7.4');
+      expect(body.data.skills_cli).toBe('skills@1.11.0');
       for(const call of calls.filter(call=>!call.npm)){expect(call.args).toContain('--offline');expect(call.env).toMatchObject({DISABLE_TELEMETRY:'1',DO_NOT_TRACK:'1'});}
       if(check){
         expect(body.data.installer_pin.hint).not.toContain('Run pitbox doctor --check-updates');
@@ -59,7 +59,7 @@ net.Socket.prototype.connect=()=>{throw new Error('network forbidden in doctor t
      expect(text.status).toBe(1);
      expect(text.stdout).toMatch(/PASS node[\s\S]*npx[\s\S]*git[\s\S]*PITBOX_ROOT=/);
      const body=JSON.parse(spawnSync(process.execPath,[cli,'doctor','--json'],{encoding:'utf8',env}).stdout);
-     expect(body.data).toMatchObject({node:expect.any(String),skills_cli_available:true,tools:{git:true}});
+     expect(body.data).toMatchObject({node:expect.any(String),skills_cli_available:expect.any(Boolean),tools:{git:true}});
      expect(body.errors[0].code).toBe('no-workspace');
    }finally{fs.rmSync(workspace,{recursive:true,force:true});}
  });

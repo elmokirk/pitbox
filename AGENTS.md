@@ -10,10 +10,10 @@ Read [CONTEXT.md](CONTEXT.md) (glossary) and [CONTRIBUTING.md](CONTRIBUTING.md) 
 |---|---|
 | `scripts/skillctl.mjs` | CLI entry point and command router (`pitbox`) |
 | `scripts/commands/` | One module per command family (`ingest`, `sync`, `update`, `adopt`, `lifecycle`, `harness`, `registry`, `init`, `export`, `lab`, `git` and others) |
-| `scripts/lib/` | Shared libraries; `scripts/lib/cli/core.mjs` (workspace root, options, plan/confirm) and `scripts/lib/cli/help.mjs` (help text and stability tiers) |
+| `scripts/lib/` | Shared modules; `scripts/lib/cli/core.mjs` (workspace root, options, plan/confirm) and `scripts/lib/cli/help.mjs` (help text and stability tiers) |
 | `scripts/mcp-server.mjs` | stdio MCP server: registry search, Skill details and a request queue; it never installs or changes Skills |
 | `scripts/templates/`, `schemas/` | `skill.yaml` template and JSON schemas |
-| `registry/*.yaml` | Package defaults for harnesses and libraries |
+| `registry/*.yaml` | Package default for harnesses |
 | `examples/skills/` | Example Skills; `init` copies the `pitbox` operator Skill into new workspaces |
 | `docs/site/` | User documentation (getting started, guide, how-to, reference) |
 | `docs/product/` | Feature map and layer contract |
@@ -42,7 +42,7 @@ Pitbox has two layers. Keep them apart.
 
 Rules:
 
-1. Product files never contain workspace data: no real Skill names, personal paths, handles, e-mail addresses or settings values. Docs and examples use `your-skill`, `your-library` and `your-workspace`.
+1. Product files never contain workspace data: no real Skill names, personal paths, handles, e-mail addresses or settings values. Docs and examples use `your-skill`, `your-bundle` and `your-workspace`.
 2. Do not commit a `skills/`, `ingest/` or `private/` folder, `registry/skills.yaml` or other workspace state to this repository.
 3. Package defaults in `registry/` are read-only fallbacks. A workspace may hold its own copies, which take precedence.
 4. Ask of every change: would this file be correct in a clean install for a stranger?
@@ -53,7 +53,7 @@ Details: [docs/product/LAYER-CONTRACT.md](docs/product/LAYER-CONTRACT.md).
 
 - **The JSON contract is the API.** Every `--json` output uses the envelope in [docs/site/reference/json-contract.md](docs/site/reference/json-contract.md) (`schema_version`, `ok`, `plan`, `actions`, `errors`, `warnings`, `data`, exit codes, `plan_ref`). The MCP server and any UI read that envelope. A breaking change to the envelope or a `stable` command needs a [CHANGELOG](CHANGELOG.md) entry.
 - **Plan before write.** A command that writes shows its plan first and writes only after confirmation or `--yes`. With `--json` and without `--yes` it writes nothing. Never weaken this.
-- **Stability tiers.** Every top-level command has a tier in `scripts/lib/cli/help.mjs` (`stable`, `advanced`, `experimental`). `tests/command-tiers.test.mjs` fails on a routed command without a tier. Only `init`, `ingest-from`, `add`, `validate`, `sync`, `status` and `doctor` are `stable`.
+- **Stability tiers.** Every top-level command has a tier in `scripts/lib/cli/help.mjs` (`stable`, `advanced`, `experimental`). `tests/command-tiers.test.mjs` fails on a routed command without a tier. The stable commands are `init`, `ingest-from`, `add`, `remove`, `restore`, `validate`, `sync`, `status`, `inbox`, `doctor`, `connect`, `diff`, `harness` and `update`.
 - **Feature map.** A new route in `scripts/skillctl.mjs` needs a row in `docs/product/FEATURE-MAPPING.md`; `tests/feature-mapping.test.mjs` checks it.
 - **Docs in the same change.** A new or changed command, flag or MCP tool gets a page or section under `docs/site/` with the frontmatter the other pages use (`title`, `description`, `navigation.group`, `navigation.order`) and a link from `docs/site/index.md`. `tests/docs-site.test.mjs` checks frontmatter and local links.
 - **Claims.** Docs claim only what a test or a reproducible measurement backs. `tests/claims-policy.test.mjs` blocks known overclaims. Never claim that Pitbox vets third-party Skill content or measures triggering.

@@ -279,6 +279,12 @@ it('binds the acceptance choice to the plan reference and redacts finding excerp
   expect(JSON.stringify(p)).not.toContain(home)
   body = { intent: { ...intent, acceptFindings: false }, plan_ref: p.plan_ref }
   await expect(execute(event)).rejects.toMatchObject({ statusCode: expect.any(Number) })
+  // The owner's confirmation travels with this launch's session secret (plan 0.1.1 D1, a UI confirmation).
+  let secret = ''
+  ;(await import('../../server/utils/uiConfirmation')).announceSession(message => { secret = (message as { secret: string }).secret })
+  const headers: Record<string, string> = { host: '127.0.0.1:4341', origin: 'http://127.0.0.1:4341', 'content-type': 'application/json',
+    'content-length': '60000', 'x-pitbox-session': secret }
+  vi.stubGlobal('getRequestHeader', (_: unknown, key: string) => headers[key])
   body = { intent, plan_ref: p.plan_ref }
   const receipt = await execute(event)
   expect(receipt.data.items).toContainEqual({ skill: name, status: 'succeeded' })

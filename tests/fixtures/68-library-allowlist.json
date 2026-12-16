@@ -1,0 +1,30 @@
+{
+  "about": "Allowlist for the legacy rename check (AC-R1). Every place in the shipped tree (scripts, ui, schemas, plugins, examples, docs, README, help, --json) that still names the old group word. `file` is a path, or a folder ending in '/'; `match` is a regex the line must match. An unlisted occurrence or an unused entry fails tests/r-legacy-rename.test.mjs. CHANGELOG.md is outside the scanned tree.",
+  "entries": [
+    {"file": "scripts/lib/legacy-manifest.mjs", "reason": "The one read mapping (AC-R2): 0.1.0 manifests carry the old key and Bundle types; only this module translates them to bundle."},
+    {"file": "scripts/commands/ingest.mjs", "match": "endsWith\\('-library'\\)", "reason": "Skips the import note for names that already carry the 0.1.0 router suffix -library, which users chose in their own workspaces."},
+    {"file": "scripts/commands/harness.mjs", "match": "endsWith\\('-library'\\)", "reason": "Recognises 0.1.0 router Skills by their name suffix, which users chose in their own workspaces; the router check stays for them."},
+    {"file": "scripts/lib/skill-scan.mjs", "match": "Library\\\\/Keychains", "reason": "Generic: the macOS ~/Library/Keychains path in a credential-access scan rule."},
+    {"file": "docs/site/guide/core-concepts.md", "match": "0\\.1\\.0 stored this field under the key `library`", "reason": "Documents the read mapping of AC-R2 for users upgrading from 0.1.0."},
+    {"file": "docs/product/public/CONTEXT.md", "match": "0\\.1\\.0 stored this field under the key `library`", "reason": "Glossary: documents the read mapping of AC-R2."},
+    {"file": "docs/site/how-to/customize-ui-theme.md", "match": "Nuxt UI variants still use library defaults", "reason": "Generic English: the Nuxt UI component library."},
+    {"file": "ui/DESIGN.md", "match": "library's|library defaults|library breakpoints|inherited library|installed library|library rings|control library", "reason": "Generic English: the Nuxt UI component library."},
+    {"file": "ui/.impeccable/design.json", "match": "[Ll]ibrary (?:sizes|variants|neutral|inverted|border|color|accented|xs)|control library", "reason": "Generic English: the Nuxt UI component library in design tokens."},
+    {"file": "examples/skills/agentic-review/assets/REVIEW.template.md", "match": "Persona Library", "reason": "Generic English in the shipped agentic-review Skill: a collection of reviewer personas."},
+    {"file": "examples/skills/agentic-review/references/personas.md", "match": "default library", "reason": "Generic English in the shipped agentic-review Skill: the default persona collection."},
+    {"file": "docs/product/bundle-root-fix.md", "reason": "Internal dated design note (German) about 0.1.0 Bundle roots; not in export-allowlist.txt, so it is not shipped."},
+    {"file": "docs/product/VISION.md", "reason": "Internal vision note (German); not in export-allowlist.txt, so it is not shipped. Uses Skill-Library for a future team catalogue."},
+    {"file": "docs/HANDBOOK.md", "match": "Skill/Library|Skill Library|libraries, (?:modules|sync)|Library ownership", "reason": "Internal operating notes about Skillify, whose own concept is a Skill Library; not in export-allowlist.txt, so not shipped."},
+    {"file": "docs/INSTALL_HANDOFF.md", "match": "Skill/Library engineering", "reason": "Internal note about Skillify (its own Skill Library concept); not shipped."},
+    {"file": "docs/ROADMAP.md", "match": "library-level optimization", "reason": "Internal Skillify roadmap; not shipped."},
+    {"file": "docs/TRUST_AND_REGRESSION.md", "match": "Skill/Library ownership", "reason": "Internal note about Skillify and Skill Lab; not shipped."},
+    {"file": "ui/tests/client/skillTableColumns.test.ts", "match": "'installations', 'library'\\]", "reason": "Seeds the column layout that 0.1.0 really stored, to prove what 0.1.1 does with it (R-F1, risk R-3)."},
+    {"file": "ui/tests/ux/states/54-01a.spec.mjs", "match": "group=library&review=1", "reason": "Opens the review bookmark that 0.1.0 handed out, to prove it still opens the review."},
+    {"file": "docs/site/guide/trust-model.md", "match": "the home's `AppData` and `Library` folders", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."},
+    {"file": "docs/site/how-to/project-skills.md", "match": "the home's `AppData` (?:and|or) `Library` folders", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."},
+    {"file": "docs/site/how-to/restore-a-backup.md", "match": "the home's `AppData` and `Library` folders", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."},
+    {"file": "docs/site/reference/troubleshooting.md", "match": "the home's `AppData` and `Library` folders", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."},
+    {"file": "scripts/commands/restore.mjs", "match": "agent folders, AppData, Library, hidden home folders", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."},
+    {"file": "scripts/lib/backup-location.mjs", "match": "AppData, Library |\\['AppData','Library'\\]", "reason": "The macOS system folder ~/Library, named next to AppData as a place Pitbox never writes into; an operating-system folder name, not the retired Pitbox concept."}
+  ]
+}

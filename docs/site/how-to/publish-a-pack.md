@@ -43,7 +43,9 @@ Pack creation saves member selections in `registry/packs.yaml`, which is git-ign
 
 ## Preview and export
 
-`pack export` writes the repository folder without publishing it. Without `--out` it writes a managed Pitbox folder outside the workspace (`PITBOX_CACHE_DIR`, else `XDG_CACHE_HOME/pitbox`, else `~/.cache/pitbox`) that each export replaces. With `--out`, substitute your intended destination for `example/team-tools`. The output parent must exist; output must be outside the workspace and empty or absent. Linked paths and output paths containing shell expansion characters are refused.
+`pack export` writes the repository folder without publishing it. Without `--out` it uses a managed Pitbox cache folder (`PITBOX_CACHE_DIR`, else `XDG_CACHE_HOME/pitbox`, else `~/.cache/pitbox`). Each export refreshes that cache. With `--out`, choose a local destination with an existing parent that meets the [Pack restore location rules](./restore-a-backup.md#restore-a-folder). Use an empty or new folder for the first export. To update an existing export, use `--replace` with a folder that contains a regular `skillpack.yaml`. The apply saves the previous export and prints its restore command.
+
+Use `--check` to compare a legacy export in a hidden home folder. To update that export, choose a new destination that meets the location rules.
 
 ```bash
 pitbox pack export team-tools --repo example/team-tools --owner "Example Team" --license ./LICENSE --out ../team-tools --json
@@ -60,7 +62,7 @@ High scanner findings block export. Plans print findings from high to low severi
 
 ## Publish to GitHub
 
-Decide first: **private or public?** Private is the default. Agents must ask you and use private unless you say public.
+Decide first: **private or public?** Private is the default. The operator Skill tells agents to ask and to use private unless told public; this depends on the agent following it. Pitbox itself publishes private unless `--public` is given.
 
 ```bash
 pitbox pack publish team-tools --repo example/team-tools --license ./LICENSE --json
@@ -111,7 +113,7 @@ pitbox pack export team-tools --repo example/team-tools --owner "Example Team" -
 
 ## Verify installers
 
-`tests/pack-install.test.mjs` exports and commits a fixture, then installs into an isolated temporary HOME. The test uses the exact `skills@1.7.4` development dependency installed by `npm ci`, with network connections blocked. A missing or mismatched installer fails the test. Claude validation, marketplace registration and plugin installation run when Claude is available, otherwise report an explicit skip.
+`tests/pack-install.test.mjs` exports and commits a fixture, then installs into an isolated temporary HOME. The test uses the exact `skills@1.11.0` development dependency installed by `npm ci`, with network connections blocked. A missing or mismatched installer fails the test. Claude validation, marketplace registration and plugin installation run when Claude is available, otherwise report an explicit skip.
 
 Locally, run `npm ci`, then `npx vitest run tests/pack-install.test.mjs`. Never use normal agent configuration for fixture installs. Before release, have a recipient try the published-repository commands too; local fixtures cannot prove public GitHub access.
 

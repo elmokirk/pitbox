@@ -6,7 +6,7 @@ test.use({ fixtureProfile: 'large-source' })
 test('pages and searches inside a 180-Skill Source and installs it in reviewed chunks of 100', async ({ page }) => {
   test.setTimeout(420_000)
   await open(page, '/?review=1')
-  const title = 'acme/big-library'
+  const title = 'acme/big-source'
   const counts = page.getByLabel(new RegExp(`^${title}: `))
   await expect(counts).toHaveText('180 selected / 180 matching / 180 in Inbox')
 

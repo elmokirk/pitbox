@@ -40,7 +40,9 @@ it('executes only with the reviewed plan_ref and exact safe argv', async () => {
   run.mockResolvedValue(envelope({ actions: [{ target: 'demo', result: 'updated' }] }))
   const execute = (await import('../../server/api/actions/execute.post')).default
   await execute(event)
-  expect(run).toHaveBeenCalledExactlyOnceWith(['update', '--all', '--yes', '--expect', ref, '--json'], 300000)
+  // No session secret in this request: the CLI logs the apply as non-interactive (ui: false).
+  expect(run).toHaveBeenCalledExactlyOnceWith(['update', '--all', '--yes', '--expect', ref, '--json'], 300000,
+    false, undefined, undefined, undefined, { ui: false })
   run.mockClear()
   for (const invalid of [{ intent: { kind: 'updateAll' } }, { intent: { kind: 'updateAll' }, plan_ref: 'bad' }, { intent: { kind: 'updateAll' }, plan_ref: ref, force: true }]) {
     body = invalid

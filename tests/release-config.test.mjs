@@ -35,11 +35,11 @@ describe('release refusal and artifact binding',()=>{
     expect(()=>releaseContext({...env,GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REF:'refs/tags/v0.2.0',PITBOX_BOOTSTRAP:'true'},'0.2.0')).toThrow();
   });
 
-  function fixture(run){
+  function fixture(run,version='0.1.0'){
     const dir=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-release-'));
     try{
-      const context=releaseContext(env,'0.1.0'),bytes=Buffer.from('exact test archive bytes');
-      const packed={id:'@pitbox/cli@0.1.0',name:'@pitbox/cli',version:'0.1.0',filename:'pitbox-cli-0.1.0.tgz',size:bytes.length,unpackedSize:100,integrity:`sha512-${digest('sha512',bytes,'base64')}`,shasum:digest('sha1',bytes),files:[{path:'package.json',size:100}]};
+      const context=releaseContext({...env,GITHUB_REF:`refs/tags/v${version}`},version),bytes=Buffer.from('exact test archive bytes');
+      const packed={id:`@pitbox/cli@${version}`,name:'@pitbox/cli',version,filename:`pitbox-cli-${version}.tgz`,size:bytes.length,unpackedSize:100,integrity:`sha512-${digest('sha512',bytes,'base64')}`,shasum:digest('sha1',bytes),files:[{path:'package.json',size:100}]};
       fs.writeFileSync(path.join(dir,packed.filename),bytes);
       fs.writeFileSync(path.join(dir,'manifest.json'),JSON.stringify([packed]));
       const metadataSha256=writeReleaseMetadata(dir,context);
@@ -57,6 +57,8 @@ describe('release refusal and artifact binding',()=>{
     expected.metadataSha256=writeReleaseMetadata(dir,context);
     expect(verifyReleaseArtifact(dir,context,expected,artifact)).toBe(path.join(dir,packed.filename));
   }));
+  // The workflow reads the version from package.json, so this run follows the version being released.
+  const version=JSON.parse(read('package.json')).version;
   it('runs the workflow Node programs through pack selection, sealing and upload verification',()=>fixture(({dir,context,packed,artifact})=>{
     const workflow=YAML.parse(read('.github/workflows/release.yml'));
     const temp=path.dirname(dir),envFile=path.join(dir,'github-env'),output=path.join(dir,'github-output'),summary=path.join(dir,'github-summary');
@@ -69,10 +71,11 @@ describe('release refusal and artifact binding',()=>{
       const runStep=(job,name,patch={})=>{
         const step=workflow.jobs[job].steps.find(s=>s.name===name);
         const source=step.run.match(/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/)[1];
-        return spawnSync(process.execPath,['--input-type=module','-e',source],{cwd:repo,env:{...process.env,...env,...files,RUNNER_TEMP:runner,...patch},encoding:'utf8'});
+        return spawnSync(process.execPath,['--input-type=module','-e',source],{cwd:repo,
+          env:{...process.env,...env,GITHUB_REF:context.tag,...files,RUNNER_TEMP:runner,...patch},encoding:'utf8'});
       };
       expect(runStep('verify-release','Verify release tag').status).toBe(0);
-      expect(fs.readFileSync(files.GITHUB_OUTPUT,'utf8')).toContain('mode=prepare\n');
+      expect(fs.readFileSync(files.GITHUB_OUTPUT,'utf8')).toContain(`mode=${context.mode}\n`);
       expect(runStep('prepare','Pack release artifact').status).toBe(0);
       expect(fs.readFileSync(files.GITHUB_ENV,'utf8')).toContain(`PITBOX_RELEASE_TARBALL=${path.join(bundle,packed.filename)}\n`);
       expect(runStep('prepare','Record checked artifact identity').status).toBe(0);
@@ -89,7 +92,7 @@ describe('release refusal and artifact binding',()=>{
       fs.renameSync(path.join(runner,'pitbox-release'),dir);
       fs.rmSync(runner,{recursive:true,force:true});
     }
-  }));
+  },version));
   it('refuses extra preparation files before any artifact can be persisted',()=>fixture(({dir,context})=>{
     fs.writeFileSync(path.join(dir,'unapproved.txt'),'unapproved');
     expect(()=>writeReleaseMetadata(dir,context)).toThrow('unexpected preparation files');

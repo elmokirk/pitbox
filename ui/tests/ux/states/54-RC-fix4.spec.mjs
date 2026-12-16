@@ -22,18 +22,18 @@ for (const width of [1280, 1440]) {
   })
 }
 
-test('repairs the automatically stored provenance default while preserving a custom layout', async ({ page }) => {
+test('keeps a stored column layout, also one saved by an earlier version, and saves a change', async ({ page }) => {
   await open(page, '/')
   const table = page.getByRole('table', { name: 'Skills list' })
-  const oldDefault = ['name', 'author', 'source_owner', 'lifecycle', 'installations', 'library', 'prefix', 'source_date']
-  await page.evaluate(columns => localStorage.setItem('skill-table-columns', JSON.stringify({ version: 1, columns })), oldDefault)
-  await open(page, '/')
-  await expect(table.getByRole('columnheader', { name: 'Version' })).toBeVisible()
-  await page.getByRole('button', { name: 'Choose table columns' }).click()
-  await page.getByRole('menuitemcheckbox', { name: 'Version', exact: true }).click()
+  const earlier = ['name', 'author', 'source_owner', 'lifecycle', 'installations', 'bundle', 'prefix', 'source_date']
+  await page.evaluate(columns => localStorage.setItem('skill-table-columns', JSON.stringify({ version: 1, columns })), earlier)
   await open(page, '/')
   await expect(table.getByRole('columnheader', { name: 'Version' })).toHaveCount(0)
   await expect(table.getByRole('columnheader', { name: 'Verified owner' })).toBeVisible()
+  await page.getByRole('button', { name: 'Choose table columns' }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Version', exact: true }).click()
+  await open(page, '/')
+  await expect(table.getByRole('columnheader', { name: 'Version' })).toBeVisible()
 })
 
 async function expectBlockedToolbar(page, names = ['Add a source', 'Check for updates', 'Skills list actions']) {

@@ -31,8 +31,8 @@ export function packPlan(root,action,name,{members,description}={},records=[]){
     const byName=new Map(records.filter(r=>r.manifest?.name).map(r=>[r.manifest.name,r]));
     for(const member of members){
       const rec=byName.get(member);
-      if(rec?.manifest?.library&&members.includes(rec.manifest.library))throw new Error(`Member ${member} overlaps its bundle root ${rec.manifest.library}`);
-      if(rec&&!['skill','library','library-root'].includes(rec.manifest.artifact_type))throw new Error(`Member ${member} is not a Skill or bundle root`);
+      if(rec?.manifest?.bundle&&members.includes(rec.manifest.bundle))throw new Error(`Member ${member} overlaps its bundle root ${rec.manifest.bundle}`);
+      if(rec&&!['skill','bundle','bundle-root'].includes(rec.manifest.artifact_type))throw new Error(`Member ${member} is not a Skill or bundle root`);
     }
   }
   const missing=(members||[]).filter(m=>!records.some(r=>r.manifest?.name===m));

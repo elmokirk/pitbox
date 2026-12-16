@@ -34,9 +34,32 @@ it('discovers a Skill and queues sync for separate owner approval and apply',()=
     expect(fs.existsSync(installed)).toBe(false);
     expect(fs.existsSync(report)).toBe(false);
 
+    // Plan 0.1.1 D3 and E7: the owner's approval applies the reviewed sync; request_status reports it.
     f.apply(['requests','approve',request.request_id]);
-    expect(status()).toMatchObject({status:'approved',completed:false});
-    expect(fs.existsSync(installed)).toBe(false);
+    expect(status()).toMatchObject({status:'approved',completed:true,result:'applied'});
+    expect(fs.existsSync(installed)).toBe(true);
+  }finally{
+    f.cleanup();
+  }
+});
+
+// Plan 0.1.1 E5 and E1: an agent reads a reviewed Skill whole without installing it, and help all lists every command.
+it('reads the reviewed operator Skill with full and file, refuses its manifest, and help all lists every command',()=>{
+  const f=isolatedCli();
+  try{
+    f.apply(['init',f.root,'--adopt','none']);
+    const full=tool(f,'skill_detail',{name:'pitbox',full:true});
+    expect(full).toMatchObject({name:'pitbox',state:'active',skill_md:expect.stringContaining('references/install.md')});
+    expect(full.files.map(file=>file.path)).toEqual(expect.arrayContaining(['SKILL.md','references/install.md']));
+    expect(full.files.map(file=>file.path)).not.toContain('skill.yaml');
+    expect(tool(f,'skill_detail',{name:'pitbox',file:'references/install.md'})).toMatchObject({file:'references/install.md',
+      content:expect.stringContaining('# Install')});
+    const [manifest]=f.mcp([{method:'tools/call',params:{name:'skill_detail',arguments:{name:'pitbox',file:'skill.yaml'}}}]);
+    expect(JSON.parse(manifest.result.content[0].text)).toMatchObject({code:'file-not-served'});
+    expect(fs.existsSync(path.join(f.env.CLAUDE_CONFIG_DIR,'skills','pitbox'))).toBe(false);
+    const all=JSON.stringify(f.run(['help','all']).data.sections);
+    for(const command of ['init','add','harness audit','diff','update','remove','restore','connect','metadata-sync','ops log'])
+      expect(all).toContain(command);
   }finally{
     f.cleanup();
   }

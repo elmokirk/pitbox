@@ -88,6 +88,9 @@ describe('proposal review and application',()=>{
     expect(f.approve('--yes').body.errors[0].code).toBe('scan-high');
     expect(JSON.parse(fs.readFileSync(f.file)).status).toBe('pending');
     const args=['--strict','--allow-findings','Reviewed fixture'];const preview=f.approve(...args);
+    // Non-interactive override needs the agent setting since plan 0.1.1 (the owner confirms interactively otherwise).
+    expect(f.approve(...args,'--yes','--expect',preview.body.data.plan_ref).body.errors[0].code).toBe('owner-confirmation-required');
+    fs.writeFileSync(path.join(f.root,'registry','pitbox.settings.json'),JSON.stringify({schema_version:1,preferences:{approval:{high_findings:'agent'}}}));
     expect(preview.status,preview.stdout).toBe(0);
     const applied=f.approve(...args,'--yes','--expect',preview.body.data.plan_ref);
     expect(applied.status,applied.stdout).toBe(0);

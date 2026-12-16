@@ -34,7 +34,7 @@ for(const target of targets)for(const name of [a[a.indexOf('--skill')+1]]){
 }
 `);
   if(process.platform!=='win32')fs.chmodSync(runner,0o755);
-  fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.7.4"));\n');
+  fs.writeFileSync(path.join(bin,process.platform==='win32'?'npm-cli.js':'npm'),'#!/usr/bin/env node\nconsole.log(JSON.stringify("1.11.0"));\n');
   if(process.platform!=='win32')fs.chmodSync(path.join(bin,'npm'),0o755);
   // ~/.opencode aliases ~/.agents, so ~/.opencode/skills IS the managed destination.
   fs.mkdirSync(path.join(home,'.agents','skills'),{recursive:true});

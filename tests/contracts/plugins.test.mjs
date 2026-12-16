@@ -3,7 +3,7 @@ import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {expect, it} from 'vitest';
 import pi from '../../plugins/pi/extensions/pitbox.js';
-import {PitboxPlugin} from '../../plugins/opencode/pitbox.js';
+import opencodePlugin from '../../plugins/opencode/pitbox.js';
 import {json, workspace} from './fixture.mjs';
 
 const product = {root: fileURLToPath(new URL('../../', import.meta.url))};
@@ -27,7 +27,7 @@ it('pins package, native registries, MCP entries and hook keys', async () => {
   pi({on: name => hooks.push(name), registerTool: tool => registered.push(tool.name)});
   expect(hooks).toContain('before_agent_start');
   expect(registered.sort()).toEqual(tools);
-  const opencode = await PitboxPlugin({directory: product.root});
+  const opencode = await opencodePlugin.server({directory: product.root});
   expect(opencode['experimental.chat.system.transform']).toEqual(expect.any(Function));
   expect(Object.keys(opencode.tool).sort()).toEqual(tools);
 });

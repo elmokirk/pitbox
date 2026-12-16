@@ -78,7 +78,7 @@ test('Clear filters restores results after contradictory Status and Bundle filte
   await page.getByRole('checkbox', { name: 'Active', exact: true }).check()
   await page.keyboard.press('Escape')
   await table.getByRole('button', { name: 'Bundle column options' }).click()
-  await page.getByRole('checkbox', { name: 'fixture-library-1', exact: true }).check()
+  await page.getByRole('checkbox', { name: 'fixture-source-1', exact: true }).check()
   await expect(page.getByText('No skills match your search.')).toBeVisible()
   await expect(table.getByRole('rowgroup').last().getByRole('row')).toHaveCount(0)
   await page.getByRole('button', { name: 'Clear filters' }).click()

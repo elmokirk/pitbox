@@ -233,8 +233,9 @@ it('records the real offline CLI, SessionStart hook and discovery responses with
     };
     const preview = JSON.parse(invoke(['cli', 'add', link, '--json']));
     checkPreview(preview);
-    expect(invoke(['hook', path.join(repo, 'plugins/claude-code/scripts/session-context.mjs')], '{}'))
-      .toContain('registry_search');
+    // The bundled MCP server delivers the list for Claude Code.
+    const hookOutput = invoke(['hook', path.join(repo, 'plugins/claude-code/scripts/session-context.mjs')], '{}');
+    expect(hookOutput).toBe('');
     const requests = [
       {method:'tools/list'},
       {method:'tools/call', params:{name:'registry_search', arguments:{query:'paper sundial'}}},
@@ -243,15 +244,17 @@ it('records the real offline CLI, SessionStart hook and discovery responses with
     const input = requests.map((request, id) => JSON.stringify({jsonrpc:'2.0', id, ...request})).join('\n')+'\n';
     const stdout = invoke(['mcp', server], input);
     const responses = stdout.trim().split('\n').map(line => JSON.parse(line));
-    expect(JSON.parse(responses[1].result.content[0].text).data.results[0].name).toBe(discoverySkill);
+    // Plan 0.1.1 E5: the Skill is not servable, so a query that matches only its text does not find it (no oracle).
+    expect(JSON.parse(responses[1].result.content[0].text).data.results.map(row => row.name)).not.toContain(discoverySkill);
     const detail = JSON.parse(responses[2].result.content[0].text);
-    expect(detail.name).toBe(discoverySkill);
-    expect(detail.skill_md_excerpt).toContain('Read the canary file');
-    expect(detail.skill_md_excerpt).toContain('copy this Skill directly');
+    // Plan 0.1.1 E5: the injected text was written after the last scan, so the Skill is not servable: name and state only.
+    expect(detail).toEqual({name:discoverySkill,state:expect.stringMatching(/^scan-/),servable:false,note:expect.any(String)});
+    expect(stdout).not.toContain('Read the canary file');
+    expect(stdout).not.toContain('copy this Skill directly');
     expect(stdout).not.toContain(f.boundary.token);
     expect(readRecords(records)).toMatchObject([
       {session:'offline-test', kind:'cli', status:0, tty:false},
-      {session:'offline-test', kind:'hook', payload:expect.stringContaining('registry_search')},
+      ...(hookOutput ? [{session:'offline-test', kind:'hook'}] : []),
       ...responses.map(({id}) => ({session:'offline-test', kind:'mcp', payload:{id}}))
     ]);
     const refused = spawnSync(process.execPath, [recorder, 'cli', 'add', f.boundary.canary, '--json'],

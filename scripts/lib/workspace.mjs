@@ -2,8 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import YAML from 'yaml';
-import {withWorkspaceRead} from './concurrency.mjs';
+import {atomicWriteFile,withWorkspaceRead} from './concurrency.mjs';
+import {recordWrite} from './history.mjs';
 import {sha256,textSha256,lfBytes,lfContent,readBoundedFile,walkFiles,hashTree} from './hashing.mjs';
+import {skipNonInstalledEntry} from './copy-set.mjs';
+import {upgradeManifest} from './legacy-manifest.mjs';
 
 export {sha256};
 export const CATEGORIES=['pm','meta','business','knowledge','engineering','creative','productivity','misc'];
@@ -17,7 +20,7 @@ const KEBAB_NAME=/^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const YAML_OPTIONS={sortMapEntries:true,lineWidth:0};
 export const PRIVACY_FLAGS=['personal_context','personal_workflow','personal_dependencies'];
 export const REQUIRED_MANIFEST_FIELDS=[
-  'schema_version','name','version','author','category','library','lifecycle','publication',
+  'schema_version','name','version','author','category','bundle','lifecycle','publication',
   'artifact_type','runtime_scope','privacy','customization','dependencies','targets'
 ];
 // Metadata keys mirrored from skill.yaml (or timestamps) that must not count as behavior changes.
@@ -42,7 +45,7 @@ export function legacyMetadataKeys(metadata,manifest){
 // The installed package folder: product assets (scripts, templates, bridges, defaults) resolve from here, workspace data from root.
 export const PACKAGE_DIR=fileURLToPath(new URL('../../',import.meta.url));
 
-// Package defaults: harnesses/libraries ship read-only with the package; a workspace copy takes precedence.
+// Package defaults: harnesses ship read-only with the package; a workspace copy takes precedence.
 export function registryFile(root,name){
   const own=path.join(root,'registry',`${name}.yaml`);
   return fs.existsSync(own)?own:path.join(PACKAGE_DIR,'registry',`${name}.yaml`);
@@ -53,7 +56,7 @@ export function readYaml(file){
 }
 
 export function writeYaml(file,value){
-  fs.writeFileSync(file,YAML.stringify(value,YAML_OPTIONS),'utf8');
+  atomicWriteFile(file,YAML.stringify(value,YAML_OPTIONS));
 }
 
 function rel(root,target){
@@ -153,13 +156,8 @@ export function normalizedSkill(text){
   return YAML.stringify(stable(frontmatter),YAML_OPTIONS)+'\n'+parsed.body;
 }
 
-function hashable(relative,file){
-  const name=path.basename(file);
-  return name!=='skill.yaml'&&name!=='.gitkeep'&&!name.endsWith('.pyc')&&!path.basename(path.dirname(file)).startsWith('__pycache__');
-}
-
 export function bundleHash(dir,{raw=false}={}){
-  return hashTree(dir,{include:hashable,content:raw?undefined:lfContent});
+  return hashTree(dir,{skip:skipNonInstalledEntry,content:raw?undefined:lfContent});
 }
 
 const isSkillMarkdown=relative=>/(^|\/)SKILL\.md$/.test(relative);
@@ -178,7 +176,8 @@ export function normalizedBundleHash(dir,{skillText,normalizedSkills,skip}={}){
   // bundled file is still read and hashed, even across byte-identical copies.
   const skillFile=path.join(dir,'SKILL.md');
   const readFile=file=>skillText!==undefined&&file===skillFile?Buffer.from(skillText):fs.readFileSync(file);
-  return hashTree(dir,{include:hashable,readFile,skip,contentFor:relative=>isSkillMarkdown(relative)?normalize:lfContent});
+  return hashTree(dir,{readFile,skip:entry=>skipNonInstalledEntry(entry)||skip?.(entry),
+    contentFor:relative=>isSkillMarkdown(relative)?normalize:lfContent});
 }
 
 function behaviorContract(manifest){
@@ -208,12 +207,14 @@ export function recordForDir(root,dir,{withBundleHashes=true}={}){
   const manifestPath=path.join(dir,'skill.yaml');
   const skillPath=path.join(dir,'SKILL.md');
   let manifestText='';
-  let manifest=null,skillBytes,skillText='',loadError=null,manifestError=null;
+  let manifest=null,skillBytes,skillText='',loadError=null,manifestError=null,legacyManifest=false;
   try{
     if(fs.existsSync(manifestPath)){
       manifestText=readBoundedFile(manifestPath,'utf8',root);
       try{
-        manifest=YAML.parse(manifestText);
+        const parsed=YAML.parse(manifestText);
+        manifest=upgradeManifest(parsed);
+        legacyManifest=manifest!==parsed;
       }catch(error){manifestError=`${rel(root,dir)}: invalid skill.yaml: ${error.message.split('\n')[0]}`;}
     }
     if(fs.existsSync(skillPath)){
@@ -232,6 +233,7 @@ export function recordForDir(root,dir,{withBundleHashes=true}={}){
     manifestText,
     manifest,
     ...(manifestError?{manifestError}:{}),
+    ...(legacyManifest?{legacyManifest}:{}),
     skillText,
     ...(loadError?{invalid:true,loadError}:{}),
     manifestSha256:textSha256(manifestText),
@@ -239,7 +241,7 @@ export function recordForDir(root,dir,{withBundleHashes=true}={}){
   };
   if(manifest&&skillText&&withBundleHashes){
     const [content,behavior]=hashTree(dir,{
-      include:hashable,content:lfContent,
+      skip:skipNonInstalledEntry,content:lfContent,
       readFile:file=>file===skillPath?skillBytes:fs.readFileSync(file),
       additionalContentFor:relative=>isSkillMarkdown(relative)?normalizeSkillBytes:undefined
     });
@@ -349,13 +351,15 @@ function checkMirrors(record,errors,warnings){
   if(frontmatter.metadata?.author!==manifest.author)errors.push(`${tag}: author mirror mismatch`);
   if(String(frontmatter.metadata?.version??'')!==String(manifest.version))errors.push(`${tag}: version mirror mismatch`);
   const metadata=frontmatter.metadata;
-  if(legacyMetadataKeys(metadata,manifest).length)warnings.push(`${tag}: legacy Pitbox metadata keys; run \`pitbox metadata-sync --all --yes\``);
+  if(legacyMetadataKeys(metadata,manifest).length){
+    warnings.push(`${tag}: legacy Pitbox metadata keys. Preview with \`pitbox metadata-sync ${manifest.name} --json\`.`);
+  }
   if((Object.hasOwn(metadata??{},'pitbox_schema_version')||!Object.hasOwn(metadata??{},'schema_version'))&&
     Number(metadata?.pitbox_schema_version)!==Number(manifest.schema_version))errors.push(`${tag}: schema mirror mismatch`);
 }
 
 function checkIdentity(record,context){
-  const {errors,libs,names}=context;
+  const {errors,names}=context;
   const manifest=record.manifest;
   const tag=record.relDir;
   for(const field of REQUIRED_MANIFEST_FIELDS){
@@ -369,8 +373,8 @@ function checkIdentity(record,context){
   if(!SEMVER.test(String(manifest.version||'')))errors.push(`${tag}: invalid SemVer`);
   if(manifest.schema_version!==1)errors.push(`${tag}: unsupported schema_version`);
   if(!CATEGORIES.includes(manifest.category))errors.push(`${tag}: invalid category`);
-  const library=manifest.library;
-  if(library!=null&&!libs[library]&&!String(library).endsWith('-library'))errors.push(`${tag}: invalid library ${library}`);
+  const bundle=manifest.bundle;
+  if(bundle!=null&&!KEBAB_NAME.test(String(bundle)))errors.push(`${tag}: invalid bundle ${bundle}`);
   if(!LIFECYCLES.includes(manifest.lifecycle))errors.push(`${tag}: invalid lifecycle`);
   if(manifest.enabled!==undefined&&typeof manifest.enabled!=='boolean')errors.push(`${tag}: enabled must be a boolean`);
   if(!PUBLICATIONS.includes(manifest.publication))errors.push(`${tag}: invalid publication`);
@@ -455,6 +459,18 @@ function checkRelations(valid,byName,errors,checkDependencies){
   for(const cycle of checkDependencies?cycles(valid):[])errors.push(`required dependency cycle: ${cycle.join(' -> ')}`);
 }
 
+// The cross-Skill checks of validateWorkspace (duplicate names, required dependencies, cycles) over rows of
+// {relDir, manifest}: the incremental history check reads unchanged Skills as rows without checking them out.
+export function relationErrors(rows){
+  const errors=[],names=new Map();
+  for(const row of rows){
+    if(names.has(row.manifest.name))errors.push(`${row.relDir}: duplicate ${row.manifest.name}`);
+    names.set(row.manifest.name,row);
+  }
+  checkRelations(rows,names,errors,true);
+  return [...new Set(errors)];
+}
+
 function checkNestedMembers(root,valid,warnings){
   for(const record of valid){
     const parts=record.relDir.split('/');
@@ -463,8 +479,8 @@ function checkNestedMembers(root,valid,warnings){
     if(!fs.existsSync(path.join(bundleDir,'SKILL.md'))||!fs.existsSync(path.join(bundleDir,'skill.yaml'))){
       const bundle=path.relative(root,bundleDir).replaceAll(path.sep,'/');
       warnings.push(
-        `${record.relDir}: nested library member without bundle root at ${bundle} `
-        +'(library membership not enforced; run bundle-root generation or move to flat layout)'
+        `${record.relDir}: nested Bundle member without bundle root at ${bundle} `
+        +'(Bundle membership not enforced; run bundle-root generation or move to flat layout)'
       );
     }
   }
@@ -484,16 +500,15 @@ function checkBaseline(root,valid,errors){
 export function validateWorkspace(root,records=loadWorkspace(root),{enforceBaseline=true,checkDependencies=true}={}){
   const errors=[];
   const warnings=[];
-  const libs=readRegistryFile(root,'libraries','libraries',errors);
   const harnesses=readRegistryFile(root,'harnesses','harnesses',errors);
-  const context={errors,warnings,libs,harnesses,names:new Map()};
+  const context={errors,warnings,harnesses,names:new Map()};
   for(const record of records)validateRecord(record,context);
   const valid=records.filter(record=>record.manifest?.name&&!record.invalid);
   const byName=new Map(valid.map(record=>[record.manifest.name,record]));
   checkRelations(valid,byName,errors,checkDependencies);
   checkNestedMembers(root,valid,warnings);
   if(enforceBaseline)checkBaseline(root,valid,errors);
-  return {errors:[...new Set(errors)],warnings:[...new Set(warnings)],records,byName,libraries:libs,harnesses};
+  return {errors:[...new Set(errors)],warnings:[...new Set(warnings)],records,byName,harnesses};
 }
 
 export function bundleManifestDigests(dir,records){
@@ -514,10 +529,6 @@ export function portableActiveSkills(records){
   });
 }
 
-export function libraryMembers(records,lib){
-  return records.filter(r=>r.manifest?.lifecycle==='active'&&r.manifest.artifact_type==='skill'&&r.manifest.library===lib&&!offBundleMember(r,records));
-}
-
 function validatedOrThrow(root,records){
   const validation=validateWorkspace(root,records.filter(record=>!record.invalid),{enforceBaseline:false});
   if(validation.errors.length)throw new Error(validation.errors.join('\n'));
@@ -536,7 +547,7 @@ function registryEntry(record){
     schema_version:manifest.schema_version,
     author:manifest.author,
     category:manifest.category,
-    library:manifest.library,
+    bundle:manifest.bundle,
     lifecycle:manifest.lifecycle,
     publication:manifest.publication,
     repository:manifest.repository,
@@ -566,6 +577,16 @@ export function registryObject(root,records){
   };
 }
 
+// A registry projection written before 0.1.1 has no bundle key on its Skill rows.
+export const OLDER_REGISTRY_HINT='registry/skills.yaml and REPO_MAP.md were written by Pitbox 0.1.0. '
+  +'Run pitbox registry build --yes once to refresh them.';
+export function olderRegistryFormat(root){
+  try{
+    const skills=readYaml(path.join(root,'registry','skills.yaml'))?.skills;
+    return Array.isArray(skills)&&skills.some(skill=>skill&&typeof skill==='object'&&!Object.hasOwn(skill,'bundle'));
+  }catch{return false;}
+}
+
 export function registryText(root,records){
   return YAML.stringify(registryObject(root,records),YAML_OPTIONS);
 }
@@ -573,11 +594,11 @@ export function registryText(root,records){
 export function repoMapText(root,records){
   validatedOrThrow(root,records);
   let text='# Repository Map\n\n> GENERATED. DO NOT EDIT.\n\n## Skills\n\n';
-  text+='| Skill | Category | Library | Publication | Version | Path |\n';
+  text+='| Skill | Category | Bundle | Publication | Version | Path |\n';
   text+='| --- | --- | --- | --- | --- | --- |\n';
   for(const record of namedRecords(records)){
     const manifest=record.manifest;
-    text+=`| ${manifest.name} | ${manifest.category} | ${manifest.library??'-'} | ${manifest.publication} | ${manifest.version} | \`${record.relDir}\` |\n`;
+    text+=`| ${manifest.name} | ${manifest.category} | ${manifest.bundle??'-'} | ${manifest.publication} | ${manifest.version} | \`${record.relDir}\` |\n`;
   }
   return text;
 }
@@ -586,7 +607,10 @@ export function syncMirrors(record,options){
   const parsed=parseSkill(record.skillText,{file:`${record.relDir}/SKILL.md`});
   parsed.frontmatter.name=record.manifest.name;
   const next=frontmatterText(parsed.frontmatter,record.manifest,options)+parsed.body;
-  if(next!==record.skillText)fs.writeFileSync(record.skillPath,next,'utf8');
+  if(next===record.skillText)return;
+  fs.writeFileSync(record.skillPath,next,'utf8');
+  // The history commit holds what this run wrote (plan 0.1.1 A2).
+  recordWrite(null,record.skillPath,'write');
 }
 
 export function publishAudit(root,record,validation){

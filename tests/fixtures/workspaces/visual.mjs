@@ -9,7 +9,7 @@ import { fakeGh } from '../fake-gh.mjs'
 const markdown = name => `---\nname: ${name}\ndescription: Synthetic fixture Skill.\nmetadata:\n  author: example\n  version: 1.0.0\n  pitbox_schema_version: "1"\n---\n# ${name}\n\nReview example documents.\n`
 
 export async function createCaptureWorkspace(profile = 'standard') {
-  if (!['standard', 'large', 'single-library', 'provenance', 'legacy-layout', 'source-review', 'large-source', 'pack-publish'].includes(profile)) {
+  if (!['standard', 'large', 'single-source', 'provenance', 'legacy-layout', 'source-review', 'large-source', 'pack-publish'].includes(profile)) {
     throw new Error('CAPTURE_PROFILE: Unknown workspace profile. Choose standard or large.')
   }
   const parent = await mkdtemp(path.join(realpathSync.native(os.tmpdir()), 'pitbox-visual-'))
@@ -23,14 +23,14 @@ export async function createCaptureWorkspace(profile = 'standard') {
     await writeFile(destination, data)
   }
 
-  async function skill(name, { lifecycle = 'active', library = null, category = 'meta', extra = '', bundle = name, body = '' } = {}) {
+  async function skill(name, { lifecycle = 'active', bundleOf = null, category = 'meta', extra = '', bundle = name, body = '' } = {}) {
     const directory = `skills/${lifecycle}/${category}/${bundle}`
     const manifest = `schema_version: 1
 name: ${name}
 version: 1.0.0
 author: example
 category: ${category}
-library: ${library}
+bundle: ${bundleOf}
 lifecycle: ${lifecycle}
 publication: private
 repository: null
@@ -49,7 +49,7 @@ ${extra}`
   try {
     await write(root, 'registry/skills.yaml', 'product: pitbox\nskills: []\n')
     await write(root, 'registry/harnesses.yaml', 'harnesses:\n  codex: {enabled: true}\n')
-    // Inbox review fixtures: Skills grouped by Source, no libraries.
+    // Inbox review fixtures: Skills grouped by Source, no Bundles.
     // Intake records the Source key; the synthetic skills.example host keeps its label like a GitHub owner/repo.
     const source = (repository, host = 'github.com') => `provenance_meta: {origin: github, origin_url: 'https://${host}/${repository}', source_id: 'github:${host === 'github.com' ? repository : host + '/' + repository}'}\n`
     if (profile === 'source-review') {
@@ -72,24 +72,23 @@ ${extra}`
       return { root, home, dispose, env: { ...gh.env, PITBOX_DEBUG: '1' } }
     }
     if (profile === 'large-source') {
-      for (let index = 1; index <= 180; index++) await skill(`big-skill-${String(index).padStart(3, '0')}`, { lifecycle: 'inbox', extra: source('acme/big-library') })
+      for (let index = 1; index <= 180; index++) await skill(`big-skill-${String(index).padStart(3, '0')}`, { lifecycle: 'inbox', extra: source('acme/big-source') })
       return { root, home, dispose }
     }
-    const longLibrary = 'fixture-library-with-a-long-name-for-the-table-tooltip'
-    const libraries = Array.from({ length: profile === 'single-library' ? 1 : 5 }, (_, index) =>
-      '  fixture-library-' + (index + 1) + ': {description: Synthetic fixture library}')
-    for (let library = 1; library <= libraries.length; library++) {
+    const longBundle = 'fixture-source-with-a-long-name-for-the-table-tooltip'
+    const sources = Array.from({ length: profile === 'single-source' ? 1 : 5 }, (_, index) =>
+      '  fixture-source-' + (index + 1) + ': {description: Synthetic fixture Bundle}')
+    for (let sourceNo = 1; sourceNo <= sources.length; sourceNo++) {
       for (let index = 1; index <= 20; index++) {
-        await skill(`fixture-candidate-${library}-${String(index).padStart(2, '0')}`, {
-          lifecycle: 'inbox', library: `fixture-library-${library}`,
-          category: library === 2 && index === 20 ? 'engineering' : 'meta',
-          extra: source(`fixture-library-${library}`, 'skills.example'),
+        await skill(`fixture-candidate-${sourceNo}-${String(index).padStart(2, '0')}`, {
+          lifecycle: 'inbox', bundleOf: `fixture-source-${sourceNo}`,
+          category: sourceNo === 2 && index === 20 ? 'engineering' : 'meta',
+          extra: source(`fixture-source-${sourceNo}`, 'skills.example'),
         })
       }
     }
-    if (profile === 'provenance') libraries.push(`  ${longLibrary}: {description: Synthetic fixture library}`)
-    await write(root, 'registry/libraries.yaml', ['schema_version: 1', 'libraries:', ...libraries, ''].join('\n'))
-    if (libraries.length > 1) await skill('fixture-review-member', { lifecycle: 'inbox', library: 'fixture-library-2', bundle: 'fixture-candidate-2-01/skills/fixture-review-member', extra: source('fixture-library-2', 'skills.example') })
+    if (profile === 'provenance') sources.push(`  ${longBundle}: {description: Synthetic fixture Bundle}`)
+    if (sources.length > 1) await skill('fixture-review-member', { lifecycle: 'inbox', bundleOf: 'fixture-source-2', bundle: 'fixture-candidate-2-01/skills/fixture-review-member', extra: source('fixture-source-2', 'skills.example') })
     await skill('fixture-active', { extra: 'provenance_meta:\n  origin: first-party\n' })
     if (profile === 'provenance') {
       const samples = [
@@ -109,7 +108,7 @@ ${extra}`
       }
       await skill('fixture-provenance-' + 'long-name-'.repeat(8) + 'example')
       for (const [name, meta] of samples) {
-        await skill(`fixture-provenance-${name}`, { library: name === 'legacy' ? longLibrary : 'fixture-library-1', extra: `provenance_meta: ${JSON.stringify(meta)}\n` })
+        await skill(`fixture-provenance-${name}`, { bundleOf: name === 'legacy' ? longBundle : 'fixture-source-1', extra: `provenance_meta: ${JSON.stringify(meta)}\n` })
       }
     }
     await skill('fixture-external', { extra: 'provenance_meta:\n  layer: external\n  origin_url: https://example.org/skills\n' })

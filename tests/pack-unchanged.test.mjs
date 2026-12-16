@@ -38,7 +38,8 @@ it.each(['create','update'])('explains missing members for pack %s with an examp
     f.apply(['init',f.root]);
     const result=spawnSync(process.execPath,[cli,'pack',sub,'sample-pack'],{cwd:f.base,env:f.env,encoding:'utf8'});
     expect(result.status).toBe(1);
-    expect(result.stderr.trim()).toBe('--members is required: provide comma-separated skill names.\nTIP: Example: pitbox pack '+sub+' sample-pack --members your-skill,another-skill');
+    expect(result.stderr.trim()).toBe(
+      '--members is required: provide comma-separated Skill names.\nSee the Pack options:\npitbox help pack');
     expect(result.stdout).not.toContain('\u001b');
   }finally{f.cleanup();}
 });

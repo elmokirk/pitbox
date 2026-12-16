@@ -36,4 +36,17 @@ describe('request triage consent',()=>{
     expect(JSON.parse(fs.readFileSync(path.join(queue,'req-stale.json'),'utf8')).status).toBe('denied');
     expect(JSON.parse(fs.readFileSync(path.join(queue,'req-newer.json'),'utf8')).status).toBe('pending');
   },20000);
+  it('lists the partial state of a failed approval and the result of a decided request',()=>{
+    const {root,queue}=fixture();
+    const write=(id,extra)=>{
+      const file=path.join(queue,`${id}.json`);
+      fs.writeFileSync(file,JSON.stringify({...JSON.parse(fs.readFileSync(file,'utf8')),...extra}));
+    };
+    write('req-newer',{partial:{applied:['pitbox sync sample-skill --target codex'],at:new Date().toISOString()}});
+    write('req-older',{status:'approved',decided_at:new Date().toISOString(),completed:false,result:'partial'});
+    const listed=spawnSync(process.execPath,[cli,'requests','list','--json'],{encoding:'utf8',env:{...process.env,PITBOX_ROOT:root}});
+    const data=JSON.parse(listed.stdout).data;
+    expect(data.pending.find(r=>r.id==='req-newer').partial.applied).toEqual(['pitbox sync sample-skill --target codex']);
+    expect(data.decided.find(r=>r.id==='req-older').result).toBe('partial');
+  },20000);
 });

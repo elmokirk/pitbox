@@ -2,25 +2,35 @@ import {readOperationState} from '../lib/operations.mjs';
 import {operationCancelledExit,operationErrors,operationReceipt,trackOperation} from '../lib/operations.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
-import os from 'node:os';
 import {stripVTControlCharacters} from 'node:util';
 import YAML from 'yaml';
+import {upgradeManifest} from '../lib/legacy-manifest.mjs';
 import {withWorkspaceRead} from '../lib/concurrency.mjs';
-import {SKILLS_CLI_TIMEOUT_MS,SKILL_NAME_PATTERN,actionLock,checkPlanReference,confirm,defaultTargets,fail,opsAppend,planReference,previewOrConfirm,records,registryHarnesses,report,requireValidWorkspace,root,skill,skillsCliSpec,textPlanLines} from '../lib/cli/core.mjs';
-import {backupInstall,backupPlan,backupReceipt,restoreInstall,doubleVisibilityWarnings,nativeInstall,replacementDiff} from '../lib/target-install.mjs';
+import {
+  SKILL_NAME_PATTERN,actionLock,checkPlanReference,confirm,defaultTargets,fail,opsAppend,planReference,previewOrConfirm,
+  records,registryHarnesses,report,requireValidWorkspace,root,skill,skillsCliSpec,textPlanLines
+} from '../lib/cli/core.mjs';
+import {
+  backupInstall,backupPlan,backupReceipt,restoreInstall,installRestoreStep,doubleVisibilityWarnings,nativeInstall,replacementDiff
+} from '../lib/target-install.mjs';
 import {bundleHash,bundleManifestDigests,offBundleMember,portableActiveSkills,sha256,validateWorkspace} from '../lib/workspace.mjs';
-import {isSyncHarnessId,unsupportedTarget,targetFolderMissing,targetScopes as installationScopes,installTargets,installTargetInfo,assertWritableTarget,isOwnTarget,defaultFolderTarget,directoryIdentity,targetDestination,zoneFolderOf,scanTargetInstallations as scanHarnessInstallations,targetVisibility as syncVisibility,visibilityLine} from '../lib/harness-paths.mjs';
-import {skipSkillCopyEntry} from '../lib/hashing.mjs';
-import {installerEnv,runNodeCli} from '../lib/node-cli.mjs';
+import {isSyncHarnessId,singleSyncPreviewCommands,unsupportedTarget,targetFolderMissing,targetScopes as installationScopes,installTargets,installTargetInfo,assertWritableTarget,isOwnTarget,defaultFolderTarget,directoryIdentity,targetDestination,zoneFolderOf,scanTargetInstallations as scanHarnessInstallations,targetVisibility as syncVisibility,visibilityLine} from '../lib/harness-paths.mjs';
+import {skipNonInstalledEntry} from '../lib/copy-set.mjs';
+import {
+  discardFailedInstall,foreignInstallerEntry,installerEntryDigest,installSourceDir,needsInstallSource,recoverInstallSnapshots,
+  resolveSkillsInstaller,takeInstallWorkspaceLock,withInstallSnapshot
+} from '../lib/install-source.mjs';
 import {emit,envelope} from '../lib/json-envelope.mjs';
 import {redact} from '../lib/redact.mjs';
+import {installEnvWarning} from '../lib/history.mjs';
 import {applyPack,packName,packPlan,readPacks} from '../lib/packs.mjs';
 import {batchError,batchFingerprint,batchItem,newBatchReceipt,publicBatchReceipt,readBatchReceipt,rejectedSkillItem,splitSkillSelection} from '../lib/batch-receipt.mjs';
 import {groupSyncBatches} from '../lib/sync-batch.mjs';
 import {parseMaxBatches,runReceiptBatches} from './batch-run.mjs';
 import {assessFolderTarget as assessInstallTarget,folderInstallationScope as installationScope,observedTargetInstall as observedInstall} from './harness.mjs';
-import {copyTree,listMemberDirs,relPosix} from './ingest.mjs';
+import {listMemberDirs,relPosix} from './ingest.mjs';
 import {sourceOf,sourceSelector} from '../lib/source-id.mjs';
+import {sourceBytesDigest} from '../lib/ingest.mjs';
 import {assertAcceptedFindings,assertReviewedBytes,exactScanHash,inspectSkill,scanBlocked,scanFields,scanReview} from '../lib/scan-state.mjs';
 
 export function resolveSyncTargets(s,v,requested=[]){
@@ -69,101 +79,69 @@ export function assertSyncEligible(skillRecord,inventory=[skillRecord]){
   if(type!=='skill')fail(`${name} is a ${type||'unknown artifact'}, not a Skill, so it cannot be installed into a harness.`);
   fail(`${name} has runtime_scope ${scope||'unset'}, and only portable Skills can be installed.\nTIP: Set runtime_scope: portable in its skill.yaml after checking it does not depend on this workspace.`);
 }
-function installerArgs(source,names,targets,{batch=false}={}){
-  return [skillsCliSpec,'add',source,...(batch?['--full-depth']:[]),'-g',batch?'-s':'--skill',...names,'-a',...targets.map(t=>t==='agents'?'codex':t),'--copy','-y'];
+function installerArgs(source,name,targets){
+  return ['add',source,'-g','--skill',name,'-a',...targets.map(t=>t==='agents'?'codex':t),'--copy','-y','--no-config'];
 }
 const redactInstaller=value=>redact(stripVTControlCharacters(String(value)),{keepLocalPaths:true,hideUrls:true});
-// External installers need the old copy in place while running. Verify before pruning.
-function externalInstall(items,run,{reject,batch=false}={}){
-  const snapshot=fs.mkdtempSync(path.join(os.tmpdir(),'pitbox-install-source-'));
-  try{
-    const copies=new Map(),ready=[];
-    for(const item of items){
-      const {record,expectedHash,expectedCopyHash}=item,name=record.manifest.name,dir=path.join(snapshot,name);
-      if(!copies.has(name)){
-        try{
-          assertAcceptedFindings(record.dir,name,{expectedHash});
-          const copyHash=expectedCopyHash??exactScanHash(record.dir,undefined,skipSkillCopyEntry);
-          copyTree(record.dir,dir,{rejectSymlinks:true});
-          assertReviewedBytes(record.dir,name,expectedHash);
-          assertReviewedBytes(dir,name,copyHash);
-          copies.set(name,copyHash);
-        }catch(error){
-          if(!reject||!['plan-stale','scan-high','scan-limit'].includes(error.code))throw error;
-          reject(name,error);copies.set(name,false);
-          fs.rmSync(dir,{recursive:true,force:true});
-        }
-      }
-      if(copies.get(name))ready.push(item);
-    }
-    if(!ready.length)return {status:0,backups:[]};
-    return applyExternalInstall(ready,()=>{
-      let verified=ready;
-      for(;;){
-        const stale=new Set();
-        for(const {record} of verified){
-          const name=record.manifest.name;
-          if(stale.has(name))continue;
-          try{assertReviewedBytes(path.join(snapshot,name),name,copies.get(name));}
-          catch(error){
-            if(!reject||!['plan-stale','scan-limit'].includes(error.code))throw error;
-            reject(name,error);
-            stale.add(name);
-            fs.rmSync(path.join(snapshot,name),{recursive:true,force:true});
-          }
-        }
-        if(!stale.size)break;
-        verified=verified.filter(item=>!stale.has(item.record.manifest.name));
-      }
-      const names=[...new Set(verified.map(item=>item.record.manifest.name))];
-      return {names,result:names.length?run(names,batch?snapshot:path.join(snapshot,names[0])):{status:0}};
-    });
-  }finally{fs.rmSync(snapshot,{recursive:true,force:true});}
+function externalInstall(record,targets,{expectedHash,copyHash,destinations,runInstaller}){
+  const name=record.manifest.name;
+  assertAcceptedFindings(record.dir,name,{expectedHash});
+  let invoked=false;
+  return applyExternalInstall(record,targets,destinations,copyHash,()=>withInstallSnapshot(
+    root,record.dir,name,staging=>{
+      assertReviewedBytes(record.dir,name,expectedHash);
+      assertReviewedBytes(staging,name,copyHash);
+    },snapshot=>{
+      assertReviewedBytes(snapshot,name,copyHash);
+      assertSyncDestinations(name,targets,destinations);
+      invoked=true;
+      return runInstaller(installerArgs(snapshot,name,targets));
+    }),()=>invoked);
 }
 
-function applyExternalInstall(items,run){
-  for(const {record,target,expectedDestinations} of items)assertSyncDestinations(record.manifest.name,[target],expectedDestinations);
-  const saved=items.map(({record,target})=>{
-    const name=record.manifest.name,rootPath=targetDestination(target);
-    const [identity]=syncDestinationIdentities(name,[target]);
+function applyExternalInstall(record,targets,expectedDestinations,copyHash,run,wasInvoked){
+  const name=record.manifest.name;
+  assertSyncDestinations(name,targets,expectedDestinations);
+  const saved=expectedDestinations.map(identity=>{
+    const {target}=identity,rootPath=targetDestination(target);
     const destination=path.join(identity.directory.fileId===null?rootPath:fs.realpathSync.native(rootPath),name);
-    return {record,name,target,identity,destination,backup:backupInstall(root,name,target,destination,{copy:true})};
+    return {target,identity,destination,backup:backupInstall(root,name,target,destination,{copy:true})};
   });
-  let result,names;
-  try{({result,names}=run());}
-  catch(error){
-    if(error.code==='plan-stale'||error.code==='scan-limit')return {status:1,error,backups:[]};
-    result={status:1,error,stderr:error.message};
-  }
-  let current;
-  try{current=scanHarnessInstallations();}catch(error){result={...result,status:1,stderr:`Install verification failed: ${error.message}`};}
+  let result;
+  try{result=run();}
+  catch(error){result={status:1,error,stderr:error.message};}
+  if(!wasInvoked())return {...result,started:false,backups:[]};
   const backups=[],restoreErrors=[];
-  let changedName,changedRestoreFailed=false;
-  for(const entry of saved){
-    const {record,name,target,identity,destination,backup}=entry;
-    if(names&&!names.includes(name))continue;
+  let changedDestination=false;
+  for(const {target,identity,destination,backup} of saved){
     const changed=installedDestinationChanged(name,target,identity);
-    if(changed)changedName??=name;
-    const valid=!changed&&result.status===0&&assessInstallTarget(record,target,current).action==='already-installed';
-    let restored=false,restoreCause='';
-    if(!valid&&backup){
+    changedDestination||=changed;
+    let valid=false;
+    if(!changed&&result.status===0){
+      try{assertReviewedBytes(destination,name,copyHash);valid=true;}
+      catch(error){result={...result,status:1,error:new Error('The pinned installer did not copy the reviewed bytes.',{cause:error})};}
+    }
+    let restored=false;
+    if(!valid){
       try{
         const directory=fs.statSync(path.dirname(destination),{bigint:true,throwIfNoEntry:false});
-        if(fileIdentity(directory)===identity.directory.fileId){restoreInstall(destination,backup,root);restored=true;}
-      }catch(error){restoreCause=redactInstaller(error?.message??error);}
-      if(!restored){
-        if(changed)changedRestoreFailed=true;
-        else restoreErrors.push(`${name} in ${target}${restoreCause?': '+restoreCause:''}; backup: ${relPosix(backup)}`);
+        if(!changed||identity.directory.fileId!==null&&fileIdentity(directory)===identity.directory.fileId){
+          if(backup)restoreInstall(destination,backup,root);
+          else discardFailedInstall(root,name,target,destination);
+          restored=true;
+        }
+      }catch(error){
+        // Name the copy and the backup that still holds its bytes (plan 0.1.1 statement 1).
+        restoreErrors.push(`${name} in ${target}: ${redactInstaller(error?.message??error)}${backup?`; backup: ${relPosix(backup)}`:''}`);
       }
     }
-    const receipt=valid?backupReceipt(root,name,target,backup):{target,backup_dir:backup?relPosix(backup):null,pruned_backups:[],restored};
+    const receipt=valid?backupReceipt(root,name,target,backup)
+      :{target,backup_dir:backup?relPosix(backup):null,pruned_backups:[],restored};
     if(backup||receipt.pruned_backups.length)backups.push({skill:name,...receipt});
   }
-  if(changedName){
-    const error=staleDestinationPlan(changedName,changedRestoreFailed
-      ?'Install destination changed during copying. The backup was kept because the original copy could not be restored.'
-      :'Install destination changed during copying.');
-    return {...result,status:1,error,stderr:`${error.message} TIP: ${error.hint}`,backups};
+  if(changedDestination){
+    const error=staleDestinationPlan(name,'Install destination changed during copying.',targets);
+    return {...result,status:1,error,stderr:error.message,backups};
   }
   if(restoreErrors.length){
     const message=`Restore failed: ${restoreErrors.join('; ')}`;
@@ -194,8 +172,12 @@ function installedDestinationChanged(name,target,before){
   }catch{return true;}
 }
 
-function staleDestinationPlan(name,message='Plan changed because the install destination changed.'){
-  return Object.assign(new Error(message),{code:'plan-stale',hint:`Run pitbox sync ${name} to review the current destinations.`});
+// The hint repeats the reviewed target selection, so the printed preview runs as shown.
+function staleDestinationPlan(name,message='Plan changed because the install destination changed.',targets=[]){
+  const ids=targets.filter(target=>/^[a-z][a-z-]*$/.test(target));
+  const hint=ids.length?`Run pitbox sync ${name} --target ${ids.join(',')} to preview the current destinations.`
+    :`Preview sync for ${name} again with the original target selection.`;
+  return Object.assign(new Error(message),{code:'plan-stale',hint});
 }
 
 function assertSyncDestinations(name,targets,expectedDestinations){
@@ -204,10 +186,20 @@ function assertSyncDestinations(name,targets,expectedDestinations){
     const next=current[index];
     return target!==next.target||!sameDestinationDirectory(directory,next.directory)||
       skill.realpath!==next.skill.realpath||skill.fileId!==next.skill.fileId;
-  }))throw staleDestinationPlan(name);
+  }))throw staleDestinationPlan(name,undefined,targets);
 }
 
-export async function syncSkillToHarnesses(skillRecord,validation,requestedTargets=[],{command='sync',exactTargets=false,jsonMode=false,quietScan=false,confirmed=false,scanOptions={},expectedDestinations,expectedHash=exactScanHash(skillRecord.dir),copyHashes}={}){
+export async function syncSkillToHarnesses(skillRecord,validation,requestedTargets=[],options={}){
+  const lock=takeInstallWorkspaceLock(root);
+  try{return await syncSkillUnderLock(skillRecord,validation,requestedTargets,options);}
+  finally{lock.release();}
+}
+
+async function syncSkillUnderLock(skillRecord,validation,requestedTargets,{
+  // printRestore: false when the caller prints the labelled RESTORE lines itself (update's re-sync).
+  command='sync',exactTargets=false,jsonMode=false,quietScan=false,confirmed=false,scanOptions={},printRestore=true,
+  expectedDestinations,expectedHash=exactScanHash(skillRecord.dir),copyHashes
+}={}){
   assertSyncEligible(skillRecord,validation.records);
   const review=scanReview([inspectSkill(skillRecord.dir,skillRecord.manifest.name)],scanOptions,{beforeSync:true});
   if(review.errors.length){
@@ -225,33 +217,48 @@ export async function syncSkillToHarnesses(skillRecord,validation,requestedTarge
   const installations=scanHarnessInstallations();
   const assessments=targets.map(target=>syncAssessment(skillRecord,target,installations,scanOptions));
   const blocked=assessments.filter(assessment=>assessment.action==='skip');
+  const foreign=blocked.find(assessment=>assessment.code==='foreign-installer-entry');
+  if(foreign)throw Object.assign(new Error(foreign.reason),{
+    code:foreign.code,hint:'Review the original installation before changing it.'
+  });
   if(blocked.length)fail(`${skillRecord.manifest.name} has conflicting installs: ${blocked.map(assessment=>`${assessment.target} (${assessment.reason})`).join(', ')}`);
+  assertAcceptedFindings(skillRecord.dir,name,{expectedHash});
   const installing=assessments.filter(assessment=>['install','refresh','replace-divergent'].includes(assessment.action)).map(assessment=>assessment.target);
   const requestedMode='copy';
   if(!installing.length){
+    recoverInstallSnapshots(root,[name]);
     if(!jsonMode)console.log(`PASS ${skillRecord.manifest.name} already installed in ${targets.join(', ')}; no changes.`);
     return {targets,requested_mode:requestedMode,observed:targets.map(target=>({target,mode:observedInstall(target,skillRecord.manifest.name)})),already_installed:true,scanWarnings:review.warnings};
   }
-  const external=installing.filter(target=>!isOwnTarget(target)&&!assessments.some(a=>a.target===target&&a.action==='replace-divergent'));
-  const args=installerArgs(skillRecord.dir,[skillRecord.manifest.name],external);
+  const external=assessments.filter(item=>needsInstaller(item)).map(item=>item.target);
+  const args=installerArgs(installSourceDir(root,name),name,external);
   if(!jsonMode){
-    if(external.length)console.log(`Will run: npx ${args.join(' ')} (requested mode: ${requestedMode})`);
+    if(external.length)console.log(`Will run: npx ${skillsCliSpec} ${args.join(' ')} (requested mode: ${requestedMode})`);
     if(installing.some(target=>!external.includes(target)))console.log(`Will copy workspace files locally into: ${installing.filter(target=>!external.includes(target)).join(', ')}.`);
     for(const scope of scopes)console.log(`  ${scope.label}`);
     console.log(visibilityLine(syncVisibility(targets)));
   }
   if(!jsonMode&&!confirmed&&!await confirm(`Sync ${skillRecord.manifest.name} to ${installing.join(', ')} (${requestedMode})?${review.question}`))return;
   assertSyncDestinations(name,targets,destinations);
+  const runInstaller=external.length?resolveSkillsInstaller({progress:!jsonMode&&!scanOptions.brief}):null;
+  recoverInstallSnapshots(root,[name]);
   const backups=[];
+  const copyHash=copyHashes?.[installing[0]]??exactScanHash(skillRecord.dir,undefined,skipNonInstalledEntry);
   for(const target of installing.filter(target=>!external.includes(target))){
-    const hash=copyHashes?.[target]??expectedHash;
-    const receipt=nativeInstall(skillRecord.dir,target,name,{workspaceRoot:root,checkCopy:staging=>assertAcceptedFindings(staging,name,{expectedHash:hash}),
-      beforeWrite:staging=>assertReviewedBytes(staging,name,hash)});
+    // The staging copy holds installed files only (copy-set), so it is pinned against the
+    // reviewed bytes of exactly that file set. The findings decision reads the source
+    // folder, where skill.yaml holds any recorded approval.
+    const receipt=nativeInstall(skillRecord.dir,target,name,{workspaceRoot:root,
+      checkCopy:()=>assertAcceptedFindings(skillRecord.dir,name,{expectedHash}),
+      beforeWrite:staging=>{
+        assertReviewedBytes(staging,name,copyHash);
+        assertSyncDestinations(name,[target],destinations.filter(entry=>entry.target===target));
+      }});
     if(receipt.backup_dir||receipt.pruned_backups.length)backups.push(receipt);
   }
-  const installerResult=external.length?externalInstall(external.map(target=>({
-    record:skillRecord,target,expectedHash,expectedCopyHash:copyHashes?.[target],expectedDestinations:destinations.filter(entry=>entry.target===target)
-  })),(names,source)=>runNodeCli('npx',installerArgs(source,names,external),{timeout:SKILLS_CLI_TIMEOUT_MS,env:installerEnv(),encoding:'utf8'})):{status:0};
+  const installerResult=external.length?externalInstall(skillRecord,external,{
+    expectedHash,copyHash,runInstaller,destinations:destinations.filter(entry=>external.includes(entry.target))
+  }):{status:0};
   if(external.length&&!jsonMode){
     const plain=redactInstaller(installerResult.stdout||'').trimEnd();
     if(plain)console.log(plain);
@@ -259,11 +266,19 @@ export async function syncSkillToHarnesses(skillRecord,validation,requestedTarge
     if(diagnostic&&installerResult.error?.code!=='plan-stale')console.error(diagnostic);
   }
   backups.push(...(installerResult.backups||[]));
+  const restore=restoreSteps(name,backups);
   const exitCode=installerResult.status??1;
   if(exitCode!==0){
     opsAppend({command,skill:skillRecord.manifest.name,harnesses:installing,result:exitCode});
-    if(installerResult.error?.code==='plan-stale')throw installerResult.error;
-    fail(`sync failed (${exitCode})${installerResult.error?`: ${redactInstaller(installerResult.error.message)}`:jsonMode?`: ${redactInstaller(installerResult.stderr||installerResult.stdout||'').trim().slice(-500)}`:''}; backups: ${JSON.stringify(backups)}`);
+    const error=installerResult.error;
+    if(error?.code==='plan-stale')throw Object.assign(error,{restore});
+    // Text mode has printed the installer's own output above; the error repeats it only in JSON.
+    const detail=redactInstaller(error?.message||(jsonMode?installerResult.stderr||installerResult.stdout:'')||'').trim().slice(-500);
+    const message=installerResult.started===false||error
+      ?detail||'Sync stopped before the installer ran.':`The pinned installer failed (exit ${exitCode}). ${detail}`;
+    throw Object.assign(new Error(message.trim()),{
+      code:error?.code||'sync-failed',hint:error?.hint||'Review the affected target and preview sync again.',restore
+    });
   }
   const observed=targets.map(target=>({target,mode:observedInstall(target,skillRecord.manifest.name)}));
   const current=scanHarnessInstallations();
@@ -272,12 +287,19 @@ export async function syncSkillToHarnesses(skillRecord,validation,requestedTarge
   if(incomplete.length)fail(`Installer exited 0 but ${skillRecord.manifest.name} did not match its complete installable bundle in ${incomplete.join(', ')}. Backups: ${JSON.stringify(backups)}`);
   if(!jsonMode)for(const receipt of backups)console.log(`Backup: ${receipt.backup_dir}; pruned: ${receipt.pruned_backups.join(', ')||'none'}`);
   if(!jsonMode)for(const entry of observed)console.log(`INFO ${entry.target}: installed mode ${entry.mode} (requested ${requestedMode})`);
-  return {targets,requested_mode:requestedMode,observed,backups,scanWarnings:review.warnings};
+  if(!jsonMode&&printRestore)for(const step of restore)console.log(step.command);
+  return {targets,requested_mode:requestedMode,observed,backups,restore,scanWarnings:review.warnings};
+}
+// Every replaced copy names its backup and the one command that puts the bytes back
+// (plan 0.1.1 statement 1). A copy the installer run restored already holds its bytes again.
+function restoreSteps(name,backups){
+  return backups.filter(receipt=>receipt.backup_dir&&!receipt.restored)
+    .map(receipt=>installRestoreStep(receipt.origin??path.join(targetDestination(receipt.target),name),receipt.backup_dir,{replace:true,root}));
 }
 export function loadRecord(dir){
   const mf=path.join(dir,'skill.yaml'),sf=path.join(dir,'SKILL.md');
   const mt=fs.readFileSync(mf,'utf8');
-  let m=null;try{m=YAML.parse(mt);}catch{}
+  let m=null;try{m=upgradeManifest(YAML.parse(mt));}catch{}
   const st=fs.readFileSync(sf,'utf8');
   return {dir,relDir:relPosix(dir),manifestPath:mf,skillPath:sf,manifestText:mt,manifest:m,skillText:st};
 }
@@ -285,27 +307,58 @@ export function loadMembers(dest){
   return listMemberDirs(dest).map(d=>loadRecord(d));
 }
 
+const installActions=new Set(['install','refresh','replace-divergent']);
+const needsInstaller=assessment=>!isOwnTarget(assessment.target)&&!assessment.native&&installActions.has(assessment.action);
+
+function matchesAdoptedInstall(provenance,foreign,target,entry){
+  if(provenance?.origin!=='harness-adoption'||entry?.kind!=='copy')return false;
+  const adopted=provenance.adopted_installer;
+  if(adopted)return Array.isArray(adopted.targets)&&adopted.targets.includes(target)&&adopted.digest===installerEntryDigest(foreign);
+  // Older manifests may already prove the original install through its upstream revision and raw bytes.
+  const source=provenance.source_digest;
+  if(source?.algorithm!=='sha256'||!provenance.origin_ref||provenance.origin_ref!==foreign.ref)return false;
+  try{return source.value===sourceBytesDigest(entry.realpath);}
+  catch{return false;}
+}
+
 function syncAssessment(rec,target,installed,opts={}){
   const assessment=assessInstallTarget(rec,target,installed);
-  const entry=installed.get(rec.manifest.name)?.perHarness[target];
-  const replaceable=entry?.kind==='copy'||entry?.kind==='invalid'&&!fs.lstatSync(path.join(installTargetInfo(target).destination,rec.manifest.name)).isSymbolicLink();
-  if(opts.replaceDivergent&&assessment.divergent&&replaceable){
-    return {target,action:'replace-divergent',diff:replacementDiff(entry.realpath,rec.dir),backup_dir:backupPlan(rec.manifest.name,target)};
-  }
-  return {...assessment,...(assessment.action==='refresh'?{backup_dir:entry?.kind==='copy'?backupPlan(rec.manifest.name,target):null,backup_note:entry?.kind==='copy'?'Preserve installed copy before overwrite.':'Links are not backed up.'}:{})};
+  const name=rec.manifest.name,entry=installed.get(name)?.perHarness[target];
+  const replaceable=entry?.kind==='copy'||entry?.kind==='invalid'&&
+    !fs.lstatSync(path.join(installTargetInfo(target).destination,name)).isSymbolicLink();
+  const replace=opts.replaceDivergent&&assessment.divergent&&replaceable;
+  const action=replace?'replace-divergent':assessment.action;
+  if(!isOwnTarget(target)&&action==='already-installed'&&needsInstallSource(root,name,rec.dir))
+    return {...assessment,action:'refresh'};
+  const foreign=!isOwnTarget(target)&&installActions.has(action)&&foreignInstallerEntry(root,name);
+  const native=foreign&&matchesAdoptedInstall(rec.manifest.provenance_meta,foreign,target,entry);
+  if(foreign&&!native)return {target,action:'skip',code:'foreign-installer-entry',reason:
+    `Pitbox could not verify that the installer entry for ${name} belongs to the adopted copy on ${target}. `+
+    'Review the original installation before previewing sync again.'};
+  if(replace)return {target,action,...(native?{native:true}:{}),
+    diff:replacementDiff(entry.realpath,rec.dir),backup_dir:backupPlan(name,target)};
+  return {...assessment,...(native?{native:true}:{}),
+    ...(action==='refresh'?{backup_dir:entry?.kind==='copy'?backupPlan(name,target):null,
+      backup_note:entry?.kind==='copy'?'Preserve installed copy before overwrite.':'Links are not backed up.'}:{})};
 }
 function singleSyncPlan(rec,inventory,targets,opts={}){
   const destinations=syncDestinationIdentities(rec.manifest.name,targets);
   const installed=scanHarnessInstallations();
   const copyHashes={};
-  let nativeHash,externalHash;
-  const plan=installationScopes(targets).map(scope=>{
+  // One hash per Skill: the reviewed bytes of the file set every install copies (copy-set).
+  let installHash;
+  const installing=[];
+  const scopes=installationScopes(targets);
+  const plan=scopes.map(scope=>{
     const target=scope.target;
     const assessment=syncAssessment(rec,target,installed,opts);
-    copyHashes[target]=isOwnTarget(target)||assessment.action==='replace-divergent'
-      ? (nativeHash??=exactScanHash(rec.dir))
-      : (externalHash??=exactScanHash(rec.dir,undefined,skipSkillCopyEntry));
-    return {type:assessment.action,...scope,target:`${rec.manifest.name} -> ${scope.target}`,...(assessment.reason?{reason:assessment.reason}:{}),...(assessment.diff?{diff:assessment.diff}:{}),...(assessment.backup_dir!==undefined?{backup_dir:assessment.backup_dir,backup_note:assessment.backup_note}:{})};
+    if(needsInstaller(assessment))installing.push(target);
+    copyHashes[target]=installHash??=exactScanHash(rec.dir,undefined,skipNonInstalledEntry);
+    return {type:assessment.action,...scope,target:rec.manifest.name+' -> '+scope.target,
+      ...(assessment.native?{detail:'Refresh the adopted copy locally and preserve the original installer entry.'}:{}),
+      ...(assessment.code?{code:assessment.code}:{}),...(assessment.reason?{reason:assessment.reason}:{}),
+      ...(assessment.diff?{diff:assessment.diff}:{}),
+      ...(assessment.backup_dir!==undefined?{backup_dir:assessment.backup_dir,backup_note:assessment.backup_note}:{})};
   });
   const observedTargets=targets;
   const observed=observedTargets.map(target=>{
@@ -315,11 +368,25 @@ function singleSyncPlan(rec,inventory,targets,opts={}){
     return {target,kind:entry?.kind||'missing',realpath:entry?.realpath||null,hash};
   });
   const requestedMode='copy';
-  const installing=targets.filter(target=>!isOwnTarget(target)&&['install','refresh'].includes(assessInstallTarget(rec,target,installed).action));
-  const invocation=installing.length?['npx',...installerArgs(rec.dir,[rec.manifest.name],installing)]:[];
+  const invocation=installing.length
+    ?['npx',skillsCliSpec,...installerArgs(installSourceDir(root,rec.manifest.name),rec.manifest.name,installing)]:[];
+  const expectedHash=exactScanHash(rec.dir);
   const manifest_digests=bundleManifestDigests(rec.dir,inventory);
-  const ref=planReference('sync',{name:rec.manifest.name,copyHashes,manifest_digests,targets,plan,observed,destinations,requested_mode:requestedMode});
-  return {plan,plan_ref:ref,copyHashes,destinations,invocation,visibility:syncVisibility(targets),requested_mode:requestedMode,warnings:[...plan.filter(action=>action.type==='skip').map(action=>({type:'install-conflict',message:`${action.target}: ${action.reason}`})),...doubleVisibilityWarnings(rec.manifest.name,targets,installed)]};
+  // The reference binds the copied file set (copyHashes); files the install never copies (caches, skill.yaml) do not
+  // stale the plan. A High finding added in such a file is still refused when the apply re-scans the folder.
+  const ref=planReference('sync',{name:rec.manifest.name,copyHashes,manifest_digests,targets,plan,observed,destinations,
+    requested_mode:requestedMode});
+  const warnings=plan.filter(action=>action.type==='skip')
+    .map(action=>({type:'install-conflict',message:`${action.target}: ${action.reason}`}));
+  for(const [index,entry] of plan.entries()){
+    if(entry.type!=='replace-divergent'&&(entry.type!=='refresh'||!entry.reason||!entry.backup_dir))continue;
+    const review_command=`pitbox diff ${rec.manifest.name} --target ${scopes[index].target}`;
+    warnings.push({type:'replaces-installed-content',message:`This sync replaces installed content. Compare with ${review_command}.`,
+      review_command});
+  }
+  warnings.push(...doubleVisibilityWarnings(rec.manifest.name,targets,installed));
+  return {plan,plan_ref:ref,expectedHash,copyHashes,destinations,invocation,
+    visibility:syncVisibility(targets),requested_mode:requestedMode,warnings};
 }
 export function syncTargetOptions(allowed){
   return installTargets().filter(target=>target.available&&target.visible_to.some(id=>allowed.includes(id))).map(target=>({value:target.id,label:target.label}));
@@ -353,7 +420,10 @@ async function runSyncCommand(name,opts,locksHeld=false){
     return selected;
   };
   const names=name?[name]:interactive?await choose('Search and select skills (Space to select, Enter to continue)',portableActiveSkills(rs).map(r=>r.manifest.name).sort(),true):null;
-  if(!names||!names.length){if(process.exitCode===130)return;fail('A skill is required. Use pitbox sync <name> --target <harness>, or run pitbox sync in a terminal.');}
+  if(!names||!names.length){
+    if(process.exitCode===130)return;
+    fail('A Skill is required. Choose one interactively in a terminal, or see the syntax:\npitbox help sync');
+  }
   if(opts.requirePlan&&(!name||!opts.target))fail('A UI sync requires one named Skill and explicit --target');
   for(const chosen of (Array.isArray(names)?names:[names])){
     const rec=rs.find(record=>record.manifest?.name===chosen);
@@ -368,7 +438,12 @@ async function runSyncCommand(name,opts,locksHeld=false){
     const allowed=rec.manifest.targets||[];
     let targets=opts.target?String(opts.target).split(',').map(x=>x.trim()).filter(Boolean):null;
     if(!targets){
-      if(!interactive)fail(`Target required for ${chosen}. Use --target <harness>, or use pitbox sync-all --yes to select all enabled targets explicitly. Compatible targets: ${allowed.join(', ')||'none'}.`);
+      if(!interactive){
+        const commands=singleSyncPreviewCommands(chosen,allowed);
+        if(!commands.length)fail(`No configured, compatible target for ${chosen}. See the sync options:\npitbox help sync`);
+        throw Object.assign(new Error(`Target required for ${chosen}. Run one of these previews:\n${commands.join('\n')}`),
+          {exitCode:1,suggestions:commands.map(command=>({type:'sync-preview',target:chosen,payload:{command}}))});
+      }
       targets=await choose(`Select target folders for ${chosen} (Space to select)`,syncTargetOptions(allowed));
       if(!targets)return;
     }
@@ -383,6 +458,9 @@ async function runSyncCommand(name,opts,locksHeld=false){
     preview.warnings.push(...rs.filter(record=>record.loadError).map(record=>({type:'scan-limit',message:record.loadError.message})));
     preview.plan=preview.plan.map(entry=>({...entry,...scanFields(scanned)}));
     preview.warnings.push(...review.warnings);
+    // A .env file in the Skill is copied like every other file; preview and apply name it (plan 0.1.1).
+    const envFile=installEnvWarning(root,[rec.dir]);
+    if(envFile)preview.warnings.push(envFile);
     if(scanBlocked('sync',opts,review,preview.plan,{plan_ref:preview.plan_ref}))return;
     checkPlanReference(opts,preview.plan_ref);
     if(opts.json&&!opts.yes){
@@ -396,7 +474,6 @@ async function runSyncCommand(name,opts,locksHeld=false){
         lock=actionLock('sync-runs/install.lock');
         workspaceLock=actionLock();
       }
-      const expectedHash=exactScanHash(rec.dir);
       const fresh=records(),validation=validateWorkspace(root,fresh.filter(record=>!record.invalid||record.manifest?.name===chosen));
       requireValidWorkspace(validation,opts.json);
       const current=skill(chosen,fresh);
@@ -405,18 +482,21 @@ async function runSyncCommand(name,opts,locksHeld=false){
       if(resolveFolderTargets(current,validation,targets).length!==targets.length)fail('Sync target scope changed');
       const currentRef=singleSyncPlan(current,fresh,targets,opts).plan_ref;
       checkPlanReference({...opts,yes:true,expect:preview.plan_ref},currentRef);
-      result=await syncSkillToHarnesses(current,validation,targets,{jsonMode:!!opts.json,confirmed:true,scanOptions:opts,expectedDestinations:preview.destinations,expectedHash,copyHashes:preview.copyHashes});
+      result=await syncSkillToHarnesses(current,validation,targets,{jsonMode:!!opts.json,confirmed:true,scanOptions:opts,
+        expectedDestinations:preview.destinations,expectedHash:preview.expectedHash,copyHashes:preview.copyHashes});
     }catch(error){
-      if(!['scan-high','plan-stale','scan-limit'].includes(error.code))throw error;
-      const diagnostic=batchError(error.code,error.message,error.hint,{skill:chosen});
+      if(!['scan-high','plan-stale','scan-limit','sync-failed','foreign-installer-entry'].includes(error.code))throw error;
+      // The owner's own terminal output keeps local paths, as the router's error output does: a failed restore names
+      // the copy and its backup (plan 0.1.1 statement 1). Credentials and URLs stay masked.
+      const diagnostic=redact({code:error.code,message:error.message,hint:error.hint,skill:chosen},{keepLocalPaths:true,hideUrls:true});
       report(opts,{command:'sync',errors:[diagnostic],warnings:review.warnings,
-        data:{items:targets.map(target=>batchItem({skill:chosen,target},'failed',diagnostic))}},
-        [`${chosen}: ${diagnostic.code}: ${diagnostic.message}`,`TIP: ${diagnostic.hint}`]);
+        data:{items:targets.map(target=>batchItem({skill:chosen,target},'failed',diagnostic)),restore:error.restore??[]}},
+        [`${chosen}: ${diagnostic.code}: ${diagnostic.message}`,`TIP: ${diagnostic.hint}`,...(error.restore??[]).map(step=>step.command)]);
       process.exitCode=1;
       continue;
     }finally{workspaceLock?.release();lock?.release();}
     if(!result)return;
-    report(opts,{command:'sync',actions:result.already_installed?[]:[{type:'sync',target:chosen,result:'completed',...(result.backups?.length?{backups:result.backups}:{})}],warnings:[...review.warnings,...result.observed.filter(o=>o.mode==='unverified'||o.mode==='copy'&&result.requested_mode!=='copy').map(o=>({type:o.mode==='unverified'?'installation-unverified':'mode-mismatch',message:`${o.target}: observed ${o.mode}, requested ${result.requested_mode}`}))],data:{install_targets:installTargets(),skill:chosen,...result}},[]);
+    report(opts,{command:'sync',actions:result.already_installed?[]:[{type:'sync',target:chosen,result:'completed',...(result.backups?.length?{backups:result.backups}:{})}],warnings:[...review.warnings,...(envFile?[envFile]:[]),...result.observed.filter(o=>o.mode==='unverified'||o.mode==='copy'&&result.requested_mode!=='copy').map(o=>({type:o.mode==='unverified'?'installation-unverified':'mode-mismatch',message:`${o.target}: observed ${o.mode}, requested ${result.requested_mode}`}))],data:{install_targets:installTargets(),skill:chosen,...result}},[]);
   }
 }
 export async function packCommand(sub,args,opts){
@@ -424,7 +504,7 @@ export async function packCommand(sub,args,opts){
     if(args.length)fail('Usage: pitbox pack list [--json]');
     const store=readPacks(root);
     const lines=store.packs.length?store.packs.map(pack=>`${pack.name.padEnd(16)} ${pack.members.length} ${pack.members.length===1?'Skill':'Skills'}  ${pack.description||''}`.trimEnd())
-      :['No Packs yet. Create one: pitbox pack create <name> --members a,b'];
+      :['No Packs yet. See the options for creating one:', 'pitbox help pack'];
     report(opts,{command:'pack list',data:{...store,...readOperationState(root)}},lines);
     return;
   }
@@ -445,7 +525,9 @@ export async function packCommand(sub,args,opts){
   // --skills reads as --members, the word agents reach for first.
   if(opts.skills!==undefined){if(opts.members!==undefined)fail('Choose --members or --skills, not both.');opts={...opts,members:opts.skills};}
   if(sub==='delete'&&(opts.members!==undefined||opts.description!==undefined))fail('Delete accepts no Pack content');
-  if(sub!=='delete'&&opts.members===undefined)fail(`--members is required: provide comma-separated skill names.\nTIP: Example: pitbox pack ${sub} ${name} --members your-skill,another-skill`);
+  if(sub!=='delete'&&opts.members===undefined){
+    fail('--members is required: provide comma-separated Skill names.\nSee the Pack options:\npitbox help pack');
+  }
   const currentDescription=sub==='update'?readPacks(root).packs.find(p=>p.name===name)?.description||'':'';
   const input=sub==='delete'?{}:{members:String(opts.members).split(',').map(s=>s.trim()).filter(Boolean),description:String(opts.description??currentDescription)};
   const rs=records(),plan=packPlan(root,sub,name,input,rs);
@@ -490,7 +572,7 @@ function syncSkillResults(receipt, map=(row)=>row){
   }));
 }
 function syncItems(receipt,cancelled=false){
-  return syncSkillResults(receipt,({name,target,result,reason},outcome)=>{
+  return syncSkillResults(receipt,({name,target,result,reason,backups=[]},outcome)=>{
     if(cancelled&&result==='not-attempted')return batchItem({skill:name,target},'not-run');
     const status=result==='completed'?'succeeded':result==='failed'?'failed':'skipped';
     const rejected=outcome?.items?.find(item=>item.skill===name);
@@ -499,10 +581,11 @@ function syncItems(receipt,cancelled=false){
       outcome?.code==='plan-stale'?'plan-stale':status==='failed'?'sync-batch-failed':'selection-conflict',
       result==='already-installed'?'The installed copy already matches the workspace.':
         result==='not-attempted'?'This item has not been attempted.':
-          status==='failed'&&outcome?.code!=='plan-stale'?'The installer did not complete a verified copy.':reason||'The installed copy needs review.',
+          status==='failed'&&outcome?.code!=='plan-stale'?'Pitbox could not verify the copy.':reason||'The installed copy needs review.',
       outcome?.hint||(result==='already-installed'?'No action is needed. Preview sync again after changing the source.':
         'Open Installations, check the affected agent copy, then preview sync again.'),{skill:name});
-    return batchItem({skill:name,target},status,error);
+    const restore=restoreSteps(name,backups);
+    return batchItem({skill:name,target,...(restore.length?{restore}:{})},status,error);
   });
 }
 async function syncAllCommand(opts){
@@ -513,7 +596,8 @@ async function syncAllCommand(opts){
     const pending=receipt.plan.length-completed-failed;
     report(opts,
       {command:'sync-all status',data:Object.assign(receipt,{completed,failed,pending,skill_results:syncSkillResults(receipt),items:[...syncItems(receipt),...(receipt.scan_items||[])]})},
-      `Batch ${receipt.id}: ${completed} completed, ${failed} failed, ${pending} pending.\nTIP: Resume: pitbox sync-all --resume ${receipt.id} --yes`
+      [`Batch ${receipt.id}: ${completed} completed, ${failed} failed, ${pending} pending.`,
+        ...(pending||failed?['Preview resuming this batch:',`  pitbox sync-all --resume ${receipt.id}`]:[])]
     );
     return;
   }
@@ -589,6 +673,8 @@ async function syncAllCommand(opts){
   }
   const recordsByName=new Map(rs.map(record=>[record.manifest?.name,record]));
   const reviewedHashes=new Map(reviewedSkills.map(({name,dir})=>[name,exactScanHash(dir)]));
+  // The hash of the file set a copy holds (copy-set); a staging copy is pinned against it.
+  const installHashes=new Map(skills.map(({name,dir})=>[name,exactScanHash(dir,undefined,skipNonInstalledEntry)]));
   const batches=groupSyncBatches(skills);
   const reviewedDestinations=batches.map(({target,skills:names})=>new Map(
     names.map(name=>[name,syncDestinationIdentities(name,[target])])
@@ -596,11 +682,22 @@ async function syncAllCommand(opts){
   const plan=batches.map(({source,target,skills:names})=>({type:'sync-batch',target,source,...installationScope(target),label:installationScopes([target])[0].label,skills:names}));
   const visiblePlan=plan.map(batch=>{
     const assessments=assessSyncBatch(batch,recordsByName);
-    const pending=assessments.filter(item=>['install','refresh'].includes(item.action)).map(item=>item.name);
-    const invocation=pending.length&&!isOwnTarget(batch.target)?['npx',...installerArgs(batch.source,pending,[batch.target],{batch:true})]:[];
-    return {...batch,assessments,invocation,scans:scanned.filter(unit=>batch.skills.includes(unit.name)).map(unit=>({name:unit.name,...scanFields(unit)}))};
+    const pending=assessments.filter(needsInstaller).map(item=>item.name);
+    const invocations=pending.map(name=>
+      ['npx',skillsCliSpec,...installerArgs(installSourceDir(root,name),name,[batch.target])]);
+    const scans=scanned.filter(unit=>batch.skills.includes(unit.name)).map(unit=>({name:unit.name,...scanFields(unit)}));
+    return {...batch,assessments,invocation:invocations[0]??[],invocations,scans};
   });
-  const warnings=[...review.warnings,...skills.flatMap(s=>doubleVisibilityWarnings(s.name,s.targets,scanHarnessInstallations())),...visiblePlan.flatMap(batch=>batch.assessments.filter(assessment=>assessment.action==='skip').map(assessment=>({type:'install-conflict',message:`${assessment.name} -> ${batch.target}: ${assessment.reason}`})))];
+  const envFile=installEnvWarning(root,skills.map(({dir})=>dir));
+  const warnings=[...review.warnings,...(envFile?[envFile]:[]),...skills.flatMap(s=>doubleVisibilityWarnings(s.name,s.targets,scanHarnessInstallations())),...visiblePlan.flatMap(batch=>batch.assessments.filter(assessment=>assessment.action==='skip').map(assessment=>({type:'install-conflict',message:`${assessment.name} -> ${batch.target}: ${assessment.reason}`})))];
+  for(const [index,batch] of visiblePlan.entries()){
+    if(previous?.outcomes[index]?.result==='completed')continue;
+    for(const entry of batch.assessments.filter(assessment=>assessment.action==='refresh'&&assessment.reason&&assessment.backup_dir)){
+      const review_command=`pitbox diff ${entry.name} --target ${batch.target}`;
+      warnings.push({type:'replaces-installed-content',message:`This sync replaces installed content. Compare with ${review_command}.`,
+        review_command});
+    }
+  }
   const linkKind='copy';
   const fingerprint=batchFingerprint(plan,skills,linkKind,selection);
   const planRef=sha256(JSON.stringify([fingerprint,visiblePlan,[...reviewedHashes],reviewedDestinations.map(entries=>[...entries]),scanItems]));
@@ -624,6 +721,16 @@ async function syncAllCommand(opts){
     for(const line of review.notableLines)console.log(line);
     if(await previewOrConfirm(opts,preview,'Continue?')!=='apply')return;
   }
+  const remainingBatches=visiblePlan.filter((_,i)=>previous?.outcomes[i]?.result!=='completed');
+  const remainingInstallerBatches=remainingBatches.filter(batch=>batch.invocations.length);
+  const progress=!opts.json&&!opts.brief;
+  if(progress)for(const batch of remainingBatches){
+    if(batch.invocations.length)console.error(`Installing ${batch.invocations.length} Skills into ${batch.target} with ${skillsCliSpec}.`);
+    const native=batch.assessments.filter(item=>installActions.has(item.action)&&!needsInstaller(item)).length;
+    if(native)console.error(`Copying ${native} Skills into ${batch.target} with Pitbox.`);
+  }
+  const runInstaller=remainingInstallerBatches.length?resolveSkillsInstaller({progress}):null;
+  const staleBatchHint='Run pitbox sync-all to preview the current destinations.';
   const step=i=>{
     let workspaceLock;
     try{
@@ -650,7 +757,7 @@ async function syncAllCommand(opts){
     let result={status:0};const backups=[],items=[];
     const reject=(name,error)=>items.push(batchItem({skill:name,target:batch.target},'failed',
       batchError(error.code,error.hint?error.message:'The Skill could not be verified before installation.',
-        error.hint||'Review the source and preview sync again.',{skill:name})));
+        error.code==='plan-stale'?staleBatchHint:error.hint||'Review the source and preview sync again.',{skill:name})));
     const eligible=pendingNames.filter(name=>{
       const error=scanBlocks.get(name);
       if(error)reject(name,error);
@@ -660,22 +767,44 @@ async function syncAllCommand(opts){
     const expectedDestinations=reviewedDestinations[i];
     try{
       for(const name of batch.skills)assertSyncDestinations(name,[batch.target],expectedDestinations.get(name));
-      if(eligible.length){
-        if(isOwnTarget(batch.target))for(const name of eligible){
-          assertSyncDestinations(name,[batch.target],expectedDestinations.get(name));
-          let receipt;
-          try{receipt=nativeInstall(freshByName.get(name).dir,batch.target,name,{workspaceRoot:root,
-            checkCopy:staging=>assertAcceptedFindings(staging,name,{expectedHash:reviewedHashes.get(name)}),
-            beforeWrite:staging=>assertReviewedBytes(staging,name,reviewedHashes.get(name))});}
-          catch(error){if(!['plan-stale','scan-high','scan-limit'].includes(error.code))throw error;reject(name,error);continue;}
-          if(receipt.backup_dir||receipt.pruned_backups.length)backups.push({skill:name,...receipt});
-          if(installedDestinationChanged(name,batch.target,expectedDestinations.get(name)[0]))throw staleDestinationPlan(name,'Install destination changed during copying.');
-        }
-        else{
-          result=externalInstall(eligible.map(name=>({
-            record:freshByName.get(name),target:batch.target,expectedHash:reviewedHashes.get(name),expectedDestinations:expectedDestinations.get(name)
-          })),(names,source)=>runNodeCli('npx',installerArgs(source,names,[batch.target],{batch:true}),
-            {encoding:'utf8',timeout:SKILLS_CLI_TIMEOUT_MS,env:installerEnv()}),{reject,batch:true});
+      recoverInstallSnapshots(root,batch.skills);
+      const byName=new Map(assessments.map(item=>[item.name,item]));
+      for(const [index,name] of eligible.entries()){
+        const useInstaller=needsInstaller(byName.get(name));
+        const reportProgress=status=>{
+          if(!opts.json&&!opts.brief)console.error(`[${index+1}/${eligible.length}] ${name} -> ${batch.target}: ${status}`);
+        };
+        try{
+          if(useInstaller){
+            if(!runInstaller)throw staleSyncPlan(name);
+            const next=externalInstall(freshByName.get(name),[batch.target],{
+              expectedHash:reviewedHashes.get(name),copyHash:installHashes.get(name),
+              destinations:expectedDestinations.get(name),runInstaller
+            });
+            backups.push(...next.backups);
+            if(next.status!==0){
+              result=next;
+              const code=next.error?.code||'sync-batch-failed';
+              reject(name,batchError(code,next.error?.message||'The pinned installer did not complete the copy.',
+                next.error?.hint||'Review the affected target and preview sync again.',{skill:name}));
+              reportProgress(`failed (${code})`);
+              if(code==='plan-stale')break;
+              continue;
+            }
+          }else{
+            assertSyncDestinations(name,[batch.target],expectedDestinations.get(name));
+            const receipt=nativeInstall(freshByName.get(name).dir,batch.target,name,{workspaceRoot:root,
+              checkCopy:()=>assertAcceptedFindings(freshByName.get(name).dir,name,{expectedHash:reviewedHashes.get(name)}),
+              beforeWrite:staging=>assertReviewedBytes(staging,name,installHashes.get(name))});
+            if(receipt.backup_dir||receipt.pruned_backups.length)backups.push({skill:name,...receipt});
+            if(installedDestinationChanged(name,batch.target,expectedDestinations.get(name)[0]))
+              throw staleDestinationPlan(name,'Install destination changed during copying.',[batch.target]);
+          }
+          reportProgress('done');
+        }catch(error){
+          reportProgress(`failed (${error.code||'sync-batch-failed'})`);
+          if(!['plan-stale','scan-high','scan-limit','copy-unverified','delete-unverified'].includes(error.code))throw error;
+          reject(name,error);
         }
       }
     }catch(error){result={status:1,error,stderr:error.message};}
@@ -686,11 +815,11 @@ async function syncAllCommand(opts){
       const mode=observedInstall(batch.target,name);
       observedModes[mode]=(observedModes[mode]||0)+1;
     }
-    const verified=stale?[]:assessSyncBatch(batch,freshByName);
+    const verified=assessSyncBatch(batch,freshByName);
     const applied=pendingNames.filter(name=>!items.some(item=>item.skill===name)&&verified.find(item=>item.name===name)?.action==='already-installed');
     const missing=pendingNames.filter(name=>!applied.includes(name));
     const outcome={
-      type:'sync-batch',target:batch.target,source:batch.source,skills:batch.skills,applied,backups:[...backups,...(result.backups||[])],
+      type:'sync-batch',target:batch.target,source:batch.source,skills:batch.skills,applied,backups,
       ...(items.length?{items}:{}),
       skipped:stale?[]:assessments.filter(assessment=>assessment.action==='already-installed'||assessment.action==='skip'),
       result:code===0&&!missing.length&&!conflicting.length?'completed':'failed',
@@ -699,10 +828,10 @@ async function syncAllCommand(opts){
     if(stale){
       outcome.code='plan-stale';
       outcome.error=result.error.message;
-      outcome.hint='Run pitbox sync-all to preview the current destinations.';
-    }else if(code!==0)outcome.error='The installer exited before completing verified copies.';
+      outcome.hint=staleBatchHint;
+    }else if(code!==0)outcome.error=result.error?.message||'Pitbox stopped before completing verified copies.';
     else if(items.length&&missing.length===items.length)outcome.error='Installation was blocked for the reported Skills.';
-    else if(missing.length)outcome.error=`Installer exited 0 but these skills did not match their complete installable bundles: ${missing.join(', ')}`;
+    else if(missing.length)outcome.error=`These copies did not match their complete installable bundles: ${missing.join(', ')}`;
     else if(conflicting.length)outcome.error=`${conflicting.map(entry=>entry.name).join(', ')} need existing-copy review before installation`;
     for(const name of stale?batch.skills:pendingNames)opsAppend({command:'sync-all',skill:name,harnesses:[batch.target],result:applied.includes(name)?0:1});
     if(opts.json)return outcome;
@@ -728,8 +857,9 @@ async function syncAllCommand(opts){
   const errors=[...scanErrors,...blocks.values(),...actions.flatMap(a=>a.items?.map(item=>item.error)||[]),
     ...actions.filter(a=>a.result==='failed'&&(!a.items||a.skills.length>a.items.length+a.applied.length+a.skipped.length)).map(a=>a.code==='plan-stale'
     ?{code:a.code,message:a.error,hint:a.hint}
-    :batchError('sync-batch-failed',a.error||'The installer did not complete all copies for this target.','Review the failed items and preview sync again.',{source:a.target}))];
-  const finalWarnings=[...review.warnings,...actions.flatMap(batch=>batch.skipped.filter(item=>item.action==='skip').map(item=>({type:'install-conflict',message:`${item.name} -> ${batch.target}: ${item.reason}`})))];
+    :batchError('sync-batch-failed',a.error||'Pitbox could not verify all copies for this target.',
+      'Review the failed items and preview sync again.',{source:a.target}))];
+  const finalWarnings=[...review.warnings,...(envFile?[envFile]:[]),...actions.flatMap(batch=>batch.skipped.filter(item=>item.action==='skip').map(item=>({type:'install-conflict',message:`${item.name} -> ${batch.target}: ${item.reason}`})))];
   const pending=receipt.plan.length-actions.length;
   const cancelled=run.cancelled||run.interrupted;
   operationErrors(errors);
@@ -739,9 +869,23 @@ async function syncAllCommand(opts){
     const data={install_targets:installTargets(),run_id:receipt.id,skills:skills.length,batches:batches.length,pending,paused,requested_mode:linkKind,skill_results:syncSkillResults(receipt),items:[...syncItems(receipt,cancelled),...scanItems],...(cancelled&&{cancelled:true})};
     emit(envelope({command:'sync-all',actions,errors,warnings:finalWarnings,data,ok:!cancelled}));
   }else{
-    const summary=`${actions.filter(action=>action.result==='completed').length}/${batches.length} batches succeeded, ${actions.filter(action=>action.result==='failed').length} failed, ${scanItems.length} Skill(s) blocked or skipped before installation, ${pending} pending${paused?' (paused by batch limit)':''}`;
+    const blockedSkills=new Set(scanItems.map(item=>item.skill??item.source));
+    for(const outcome of actions){
+      for(const item of outcome.items||[])blockedSkills.add(item.skill);
+      for(const item of outcome.skipped)if(item.action==='skip')blockedSkills.add(item.name);
+    }
+    const completed=actions.filter(action=>action.result==='completed').length;
+    const failed=actions.filter(action=>action.result==='failed').length;
+    const summary=`${completed}/${batches.length} batches succeeded, ${failed} failed, `
+      +`${blockedSkills.size} Skill(s) blocked or skipped, ${pending} pending${paused?' (paused by batch limit)':''}`;
     console.log(`Batch ${receipt.id}: ${summary}.`);
-    if(!actions.some(action=>action.code==='plan-stale'))console.log(`TIP: Resume: pitbox sync-all --resume ${receipt.id} --yes`);
+    for(const outcome of actions)for(const backup of outcome.backups??[]){
+      for(const step of restoreSteps(backup.skill,[backup]))console.log(step.command);
+    }
+    if((pending||failed)&&!actions.some(action=>action.code==='plan-stale')){
+      console.log('Preview resuming this batch:');
+      console.log(`  pitbox sync-all --resume ${receipt.id}`);
+    }
   }
   if(cancelled)operationCancelledExit();
   else if(errors.length)process.exitCode=1;

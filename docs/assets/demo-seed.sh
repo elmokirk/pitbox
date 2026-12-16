@@ -39,6 +39,6 @@ EOF
 
 # Warm the pinned skills installer (package.json devDependencies) so the
 # on-camera sync stays quick; the download would eat the time budget.
-npx --yes skills@1.7.4 --help >/dev/null 2>&1
+npx --yes skills@1.11.0 --help >/dev/null 2>&1
 
 echo "Seeded $DEMO_HOME (isolated demo home)."

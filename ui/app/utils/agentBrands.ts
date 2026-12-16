@@ -14,7 +14,7 @@ export interface AgentBrand {
 
 // Other agents that read ~/.agents/skills according to their own docs (checked 2026-12-04).
 // Re-check the sources before changing this list: docs/site/how-to/install-targets.md.
-export const generalFolderReaders = 'Also read by Amp, Gemini CLI, GitHub Copilot CLI, Goose, Junie, Kimi Code CLI, Kiro CLI (3.7.1 and later), Roo Code, Warp, Windsurf and Zed, according to their docs (checked 2026-12-04).'
+export const generalFolderReaders = 'Also read by GitHub Copilot and Gemini CLI according to their docs (checked 2026-12-15), and by other agents listed by the skills installer. Pitbox does not test them.'
 
 export const agentBrands: Record<string, AgentBrand> = {
   agents: { icon: 'i-lucide-bot', label: 'General agents', short: 'Agents', readers: 'Codex, Grok Build, OpenCode, Pi', description: `Codex, Grok Build, OpenCode, Pi. ${generalFolderReaders}`, monogram: 'A', color: 'currentColor', iconLabel: 'General agents · shared Skills folder' },

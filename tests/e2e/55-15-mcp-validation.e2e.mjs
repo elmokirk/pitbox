@@ -5,6 +5,7 @@ import {acquireLock} from '../../scripts/lib/concurrency.mjs';
 import {startOperation, trackOperation} from '../../scripts/lib/operations.mjs';
 import {isolatedCli} from '../fixtures/isolated-cli.mjs';
 import {createWorkspaceFixture} from '../fixtures/workspace.mjs';
+import {recordReviewed} from '../fixtures/reviewed.mjs';
 
 const request = (name, args) => ({method:'tools/call', params:{name, arguments:args}});
 const payload = reply => JSON.parse(reply.result.content[0].text);
@@ -32,6 +33,7 @@ it('validates all eight stdio tools while a tracked writer holds the workspace l
   const f = isolatedCli();
   try {
     const root = f.env.PITBOX_ROOT = createWorkspaceFixture(f.base);
+    recordReviewed(root);
     delete f.env.PITBOX_PROJECT;
     const [missingAudit] = f.mcp([request('drift_report', {})]);
     expect(missingAudit.result.isError).toBe(true);

@@ -259,7 +259,7 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected, 
     <template v-else-if="catalog.data.value && !catalog.packsError.value && !catalog.searchError.value">
       <div class="sb-toolbar table-mode-bar">
         <USelect v-if="!groupedInbox" v-model="catalog.installMode.value" :disabled="!catalog.auditRows.value" :items="INSTALL_MODE_ITEMS" aria-label="Installation type" class="w-40" />
-        <USelect v-if="!groupedInbox" v-model="groupBy" :items="[{ label: 'No grouping', value: 'none' }, { label: 'Group by Source', value: 'source' }, { label: 'Group by Bundle', value: 'library' }, { label: 'Group by Status', value: 'lifecycle' }]" aria-label="Group Skills" />
+        <USelect v-if="!groupedInbox" v-model="groupBy" :items="[{ label: 'No grouping', value: 'none' }, { label: 'Group by Source', value: 'source' }, { label: 'Group by Bundle', value: 'bundle' }, { label: 'Group by Status', value: 'lifecycle' }]" aria-label="Group Skills" />
         <div class="ml-auto"><ColumnsMenu :key="String(groupedInbox)" :review="groupedInbox" /></div>
       </div>
       <section v-for="(group, index) in groups" :key="group.id" class="skill-group-block">
@@ -312,7 +312,7 @@ const actionCtx = { openPackWizard, installOpen: openInstall, activateSelected, 
           :update-names="updates.names.value"
           :facet-rows="catalog.rows.value"
           :facets="catalog.facets.value"
-          :hide-library="groupBy === 'library'"
+          :hide-bundle="groupBy === 'bundle'"
           @facets="updateFacets"
           @sort="catalog.sort.value = $event"
           @group="groupBy = $event"
