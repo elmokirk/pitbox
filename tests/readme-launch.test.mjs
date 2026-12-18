@@ -43,12 +43,12 @@ it('opens with a centered product panel and links the current hero film',()=>{
   expect(read('docs/assets/README.md')).toContain('user-attachments URL on its own line');
 });
 
-it('ships the documented full-length v6 delivery and matching poster with verifiable identities',()=>{
+it('ships the documented full-length v7 delivery and matching poster with verifiable identities',()=>{
   const manifest=JSON.parse(read('docs/assets/pitbox-hero.json'));
   expect(manifest.source).toMatchObject({
-    file:'pitbox-launch-v6-16x9.mp4',
-    sha256:'004d6ee1839758d661b1619ca97b362dc0dbda434fda8472b814d68abeb16d88',
-    bytes:15_100_954,width:1920,height:1080,frames:2721,frameRate:'30/1',durationSeconds:90.7,audio:false
+    file:'pitbox-launch-v7-16x9.mp4',
+    sha256:'9df8949bf9ea248cf1a3e398213fea6ca42e168eaf4b0da19719551b6a26d7bb',
+    bytes:47_120_826,width:1920,height:1080,frames:2700,frameRate:'30/1',durationSeconds:90,audio:true
   });
   const {source,delivery,poster}=manifest;
   expect(delivery.file).toBe('pitbox-hero.mp4');
@@ -62,7 +62,7 @@ it('ships the documented full-length v6 delivery and matching poster with verifi
   for(const key of ['frames','frameRate','durationSeconds','audio'])expect(delivery[key],key).toBe(source[key]);
   expect(delivery.width*source.height).toBe(delivery.height*source.width);
   expect(poster.width).toBe(delivery.width);expect(poster.height).toBe(delivery.height);
-  expect(poster.frameIndex).toBeGreaterThanOrEqual(0);expect(poster.frameIndex).toBeLessThan(delivery.frames);
+  expect(poster.frameIndex).toBe(0);expect(poster.timeSeconds).toBe(0);
   const png=fs.readFileSync(path.join(repo,'docs/assets',poster.file));
   expect(png.readUInt32BE(16)).toBe(poster.width);expect(png.readUInt32BE(20)).toBe(poster.height);
   expect(read('docs/assets/README.md')).toContain('pitbox-hero.json');

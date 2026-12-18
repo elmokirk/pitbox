@@ -24,9 +24,9 @@ A Skill is a folder containing `SKILL.md` instructions for an agent. A workspace
 -->
 
 <p align="center">
-  <a href="docs/assets/pitbox-hero.mp4"><img src="docs/assets/pitbox-hero-poster.png" width="462" height="260" alt="Frame from the Pitbox launch film"></a><br>
+  <a href="docs/assets/pitbox-hero.mp4"><img src="docs/assets/pitbox-hero-poster.png" width="462" height="260" alt="Same Skill. Two results? One agent is missing Rule 3."></a><br>
   <a href="docs/assets/pitbox-hero.mp4"><strong>Watch the launch film</strong></a><br>
-  <sub>Recorded with 0.1.0: no Copilot, Cursor is now Grok Build, the grouping column says Bundle, the scan is a tripwire.</sub>
+  <sub>90 seconds · Music and sound effects · No narration</sub>
 </p>
 
 ## Why Pitbox
